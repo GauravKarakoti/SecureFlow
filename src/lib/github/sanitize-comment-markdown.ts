@@ -13,6 +13,14 @@
  *   inline code spans, and fenced code blocks).
  */
 
+import {
+  enforceGithubCommentCharBudget,
+  GITHUB_MAX_COMMENT_CHARS,
+  GITHUB_STICKY_MARKER,
+  stripSpoofedStickyMarkers,
+  type StickyCommentSanitizeResult,
+} from "./annotation-markdown-guard";
+
 interface MarkdownSegment {
   kind: "code" | "text";
   value: string;
@@ -246,4 +254,25 @@ export function sanitizeModelCommentMarkdown(raw: string | null | undefined): st
       segment.kind === "code" ? segment.value : sanitizeProseSegment(segment.value),
     )
     .join("");
+}
+
+export function sanitizeStickyCommentBody(
+  raw: string | null | undefined,
+  options: { maxChars?: number; includeStickyMarker?: boolean } = {},
+): StickyCommentSanitizeResult {
+  const stripped = stripSpoofedStickyMarkers(raw ?? "");
+  const sanitized = sanitizeModelCommentMarkdown(stripped.cleaned);
+  const prefixed =
+    options.includeStickyMarker === false
+      ? sanitized
+      : `${GITHUB_STICKY_MARKER}\n${sanitized}`;
+  const budgeted = enforceGithubCommentCharBudget(
+    prefixed,
+    options.maxChars ?? GITHUB_MAX_COMMENT_CHARS,
+  );
+  return {
+    body: budgeted.body,
+    markerCountRemoved: stripped.removedCount,
+    truncated: budgeted.truncated,
+  };
 }

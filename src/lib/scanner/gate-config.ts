@@ -469,6 +469,12 @@ export interface GateConfig {
   missingAuthRouteRulesEnabled?: boolean;
   /** Custom auth helper names allowed for route auth checks (#3192). */
   missingAuthRouteHelpers?: string[];
+  /** Toggle deterministic WebSocket CSWSH origin & auth rules (#3194). Default true. */
+  websocketRulesEnabled?: boolean;
+  /** Toggle deterministic AndroidManifest.xml security rules (#3195). Default true. */
+  androidManifestRulesEnabled?: boolean;
+  /** Toggle deterministic dependency confusion & registry configuration rules (#3198). Default true. */
+  dependencyConfusionRulesEnabled?: boolean;
   /** Toggle deterministic password manager export rules (#3062). Default true. */
   passwordManagerRulesEnabled?: boolean;
   /** Allowlisted sample/template paths for password manager exports (#3062). */
@@ -886,7 +892,7 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-  dockerAuth?:
+    dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -901,6 +907,27 @@ export interface RulesConfig {
         disabledRules?: string[];
         authHelpers?: string[];
         helpers?: string[];
+      };
+  websocket?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  androidManifest?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dependencyConfusion?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   passwordManagers?:
     | boolean
@@ -1243,7 +1270,7 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-  dockerAuth?:
+    dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -1258,6 +1285,27 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
         authHelpers?: string[];
         helpers?: string[];
+      };
+  websocket?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  androidManifest?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dependencyConfusion?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
       };
   passwordManagers?:
     | boolean
@@ -2252,6 +2300,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
         .filter(Boolean);
     }
   }
+  const websocketRulesEnabled = ruleDisable.familyEnabled.websocket;
+  const androidManifestRulesEnabled = ruleDisable.familyEnabled.androidManifest;
+  const dependencyConfusionRulesEnabled = ruleDisable.familyEnabled.dependencyConfusion;
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
   const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
@@ -2933,6 +2984,9 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(missingAuthRouteHelpers && missingAuthRouteHelpers.length > 0
       ? { missingAuthRouteHelpers }
       : {}),
+    ...(websocketRulesEnabled !== undefined ? { websocketRulesEnabled } : {}),
+    ...(androidManifestRulesEnabled !== undefined ? { androidManifestRulesEnabled } : {}),
+    ...(dependencyConfusionRulesEnabled !== undefined ? { dependencyConfusionRulesEnabled } : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
       ? { passwordManagerAllowlist }
@@ -3666,6 +3720,45 @@ export function resolveMissingAuthRouteRuleOptions(config?: GateConfig | null): 
     ...base,
     authHelpers: config?.missingAuthRouteHelpers ?? [],
   };
+}
+
+/**
+ * Resolves options for deterministic WebSocket CSWSH origin & auth rules (#3194).
+ */
+export function resolveWebSocketRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "websocket",
+  );
+}
+
+/**
+ * Resolves options for deterministic AndroidManifest.xml security rules (#3195).
+ */
+export function resolveAndroidManifestRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "androidManifest",
+  );
+}
+
+/**
+ * Resolves options for deterministic dependency confusion & registry config rules (#3198).
+ */
+export function resolveDependencyConfusionRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dependencyConfusion",
+  );
 }
 
 /**

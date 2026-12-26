@@ -50,6 +50,44 @@ export interface AiModelConfig {
   model: string;
   baseUrl?: string | undefined;
   apiKey?: string | undefined;
+  selfHostedOnly?: boolean;
+}
+
+const KNOWN_EXTERNAL_AI_HOSTS = new Set(["api.groq.com", "api.openai.com"]);
+
+function parseBooleanFlag(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const norm = raw.trim().toLowerCase();
+  return norm === "true" || norm === "1";
+}
+
+/**
+ * Returns true when external/third-party AI calls are disabled (`AI_SELF_HOSTED_ONLY=true`
+ * or `AI_DISABLE_EXTERNAL_CALLS=true`).
+ */
+export function isExternalAiDisabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return (
+    parseBooleanFlag(env.AI_SELF_HOSTED_ONLY) || parseBooleanFlag(env.AI_DISABLE_EXTERNAL_CALLS)
+  );
+}
+
+/**
+ * Validates that a URL targets a self-hosted endpoint rather than a known
+ * third-party cloud inference domain.
+ */
+export function isSelfHostedEndpointUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    return !KNOWN_EXTERNAL_AI_HOSTS.has(hostname);
+  } catch {
+    return false;
+  }
 }
 
 export class AiConfigError extends Error {
@@ -206,11 +244,29 @@ export function resolveAiConfig(
     apiKey = env.LOCAL_AI_API_KEY?.trim() || env.AI_API_KEY?.trim() || "local";
   }
 
+  // 5. Enforce self-hosted-only / external AI egress policy (#3207)
+  const selfHostedOnly = isExternalAiDisabled(env);
+  if (selfHostedOnly) {
+    if (provider === "groq" || provider === "openai") {
+      throw new AiConfigError(
+        `External AI provider "${provider}" is blocked because external AI calls are disabled (AI_SELF_HOSTED_ONLY=true). Configure AI_PROVIDER=ollama, vllm, or custom with a self-hosted AI_BASE_URL.`,
+      );
+    }
+    if (!baseUrl || !isSelfHostedEndpointUrl(baseUrl)) {
+      throw new AiConfigError(
+        `Self-hosted AI mode requires a valid private/self-hosted AI_BASE_URL for provider "${provider}".`,
+      );
+    }
+  } else if (provider === "custom" && !baseUrl) {
+    throw new AiConfigError(`AI_BASE_URL (or LOCAL_AI_URL) is required when AI_PROVIDER=custom.`);
+  }
+
   return {
     provider,
     model,
     baseUrl,
     apiKey,
+    selfHostedOnly,
   };
 }
 

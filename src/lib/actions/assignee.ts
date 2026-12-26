@@ -4,7 +4,10 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import { invalidateCachedUserFilters } from "@/lib/audit/user-filter-cache";
 import { hasAdminRole } from "@/lib/admin/role-guard";
+import { can } from "@/lib/auth/permissions";
+import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { notifyFindingAssignment } from "@/lib/actions/notifications";
 
 export interface AssignableUser {
@@ -27,14 +30,42 @@ export interface AssignFindingResult {
   assigneeId?: string | null;
 }
 
+async function getUserOrganizationSlug(userId: string): Promise<string | null> {
+  const findUnique = (
+    prisma as unknown as {
+      organizationMember?: {
+        findUnique?: (args: {
+          where: { userId: string };
+          select: { organizationSlug: boolean };
+        }) => Promise<{ organizationSlug?: string | null } | null>;
+      };
+    }
+  )?.organizationMember?.findUnique;
+  if (typeof findUnique !== "function") {
+    return null;
+  }
+  try {
+    const member = await findUnique({
+      where: { userId },
+      select: { organizationSlug: true },
+    });
+    return member?.organizationSlug ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Checks whether a user has access to a specific repository.
+ * Checks whether a user belongs to and has access to a specific repository's installation.
  *
  * A user has access if:
  * 1. The repository exists and is active.
  * 2. AND either:
- *    - The user is the owner/installer of the repository (repo.userId === userId).
- *    - OR the user holds an administrative role in the system.
+ *    - The user is the owner/installer of the repository (`repo.userId === userId`).
+ *    - If the repository owner belongs to an installation (`OrganizationMember`),
+ *      the user belongs to that same `organizationSlug`.
+ *    - Otherwise (standalone / legacy setup without `OrganizationMember`), the
+ *      user holds an administrative or triager role in the system.
  */
 export async function checkUserRepoAccess(userId: string, repositoryId: string): Promise<boolean> {
   if (!userId || !repositoryId) return false;
@@ -52,6 +83,12 @@ export async function checkUserRepoAccess(userId: string, repositoryId: string):
     return true;
   }
 
+  const ownerOrgSlug = await getUserOrganizationSlug(repo.userId);
+  if (ownerOrgSlug) {
+    const userOrgSlug = await getUserOrganizationSlug(userId);
+    return Boolean(userOrgSlug && userOrgSlug === ownerOrgSlug);
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -66,12 +103,12 @@ export async function checkUserRepoAccess(userId: string, repositoryId: string):
 
   if (!user) return false;
 
-  const roleNames = user.roles.map((r: any) => r.role.name);
-  return hasAdminRole(roleNames);
+  const roleNames = user.roles.map((r: { role: { name: string } }) => r.role.name);
+  return hasAdminRole(roleNames) || roleNames.includes("TRIAGER");
 }
 
 /**
- * Retrieve all users eligible to be assigned findings in a given repository.
+ * Retrieve all members of the repository's installation eligible to be assigned findings.
  */
 export async function getAssignableUsers(repositoryId: string): Promise<AssignableUser[]> {
   const session = await auth();
@@ -81,6 +118,11 @@ export async function getAssignableUsers(repositoryId: string): Promise<Assignab
 
   const callerHasAccess = await checkUserRepoAccess(session.user.id, repositoryId);
   if (!callerHasAccess) {
+    throw new Error("Repository not found or access denied");
+  }
+
+  const effectiveCaller = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveCaller, repositoryId, "findings:read")) {
     throw new Error("Repository not found or access denied");
   }
 
@@ -102,12 +144,62 @@ export async function getAssignableUsers(repositoryId: string): Promise<Assignab
 
   if (!repo) return [];
 
-  // Admins also have access to all repositories
-  const admins = await prisma.user.findMany({
+  const userMap = new Map<string, AssignableUser>();
+  if (repo.user) {
+    userMap.set(repo.user.id, repo.user);
+  }
+
+  const ownerOrgSlug = await getUserOrganizationSlug(repo.userId);
+  const findOrgMembers = (
+    prisma as unknown as {
+      organizationMember?: {
+        findMany?: (args: {
+          where: { organizationSlug: string };
+          select: {
+            user: {
+              select: {
+                id: boolean;
+                name: boolean;
+                email: boolean;
+                codename: boolean;
+                image: boolean;
+              };
+            };
+          };
+        }) => Promise<Array<{ user?: AssignableUser | null }>>;
+      };
+    }
+  )?.organizationMember?.findMany;
+
+  if (ownerOrgSlug && typeof findOrgMembers === "function") {
+    const orgMembers = await findOrgMembers({
+      where: { organizationSlug: ownerOrgSlug },
+      select: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            codename: true,
+            image: true,
+          },
+        },
+      },
+    });
+    for (const member of orgMembers) {
+      if (member.user) {
+        userMap.set(member.user.id, member.user);
+      }
+    }
+    return Array.from(userMap.values());
+  }
+
+  // Fallback for standalone setups without OrganizationMember: admins and triagers have installation access
+  const privilegedUsers = await prisma.user.findMany({
     where: {
       roles: {
         some: {
-          role: { name: "ADMIN" },
+          role: { name: { in: ["ADMIN", "TRIAGER"] } },
         },
       },
     },
@@ -120,12 +212,8 @@ export async function getAssignableUsers(repositoryId: string): Promise<Assignab
     },
   });
 
-  const userMap = new Map<string, AssignableUser>();
-  if (repo.user) {
-    userMap.set(repo.user.id, repo.user);
-  }
-  for (const admin of admins) {
-    userMap.set(admin.id, admin);
+  for (const u of privilegedUsers) {
+    userMap.set(u.id, u);
   }
 
   return Array.from(userMap.values());
@@ -152,18 +240,48 @@ export async function assignFinding(input: AssignFindingInput): Promise<AssignFi
     return { ok: false, error: "Missing required finding parameters" };
   }
 
-  // Verify caller repository access
+  // Verify caller permission (must have findings:assign on the installation)
+  const effectiveCaller = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveCaller, repositoryId, "findings:assign")) {
+    return {
+      ok: false,
+      error: "Permission denied: your role does not allow assigning findings",
+    };
+  }
+
+  // Verify caller repository/installation access
   const callerHasAccess = await checkUserRepoAccess(actorId, repositoryId);
   if (!callerHasAccess) {
     return { ok: false, error: "You do not have access to this repository" };
   }
 
-  // If assigning to a user, verify the target user has repository access
+  // Check existing triage state: only OPEN findings may be assigned
+  let previousAssigneeId: string | null = null;
+  if (typeof prisma.findingTriage?.findUnique === "function") {
+    const existingTriage = await prisma.findingTriage.findUnique({
+      where: {
+        repositoryId_fingerprint: {
+          repositoryId,
+          fingerprint,
+        },
+      },
+      select: { status: true, assigneeId: true },
+    });
+    previousAssigneeId = existingTriage?.assigneeId ?? null;
+    if (assigneeId && existingTriage?.status && existingTriage.status !== "OPEN") {
+      return { ok: false, error: "Only open findings can be assigned" };
+    }
+  }
+
+  // If assigning to a user, verify the target user belongs to the same installation
   let targetUser: { id: string; email: string | null; name: string | null } | null = null;
   if (assigneeId) {
     const targetHasAccess = await checkUserRepoAccess(assigneeId, repositoryId);
     if (!targetHasAccess) {
-      return { ok: false, error: "Assignee does not have access to this repository" };
+      return {
+        ok: false,
+        error: "Assignee does not have access to this repository installation",
+      };
     }
 
     targetUser = await prisma.user.findUnique({
@@ -194,17 +312,23 @@ export async function assignFinding(input: AssignFindingInput): Promise<AssignFi
     },
   });
 
-  // Record assignment change in AuditLog
+  // Record assignment change in AuditLog (Vault Logs) and refresh filter cache
+  const actorLabel =
+    (session.user as { name?: string | null; email?: string | null })?.name ||
+    (session.user as { name?: string | null; email?: string | null })?.email ||
+    actorId;
   try {
     await prisma.auditLog.create({
       data: sanitizeAuditLogInput({
         userId: actorId,
+        actor: actorLabel,
         action: "FINDING_ASSIGN",
         resource: `repository:${repositoryId}:finding:${fingerprint}`,
         decision: assigneeId ? "ASSIGNED" : "UNASSIGNED",
         metadata: {
           repositoryId,
           fingerprint,
+          previousAssigneeId,
           assigneeId: assigneeId ?? null,
           assigneeName: targetUser?.name ?? null,
           assigneeEmail: targetUser?.email ?? null,
@@ -212,6 +336,7 @@ export async function assignFinding(input: AssignFindingInput): Promise<AssignFi
         },
       }),
     });
+    invalidateCachedUserFilters(actorId);
   } catch (err) {
     console.error("Failed to create audit log for assignment:", err);
   }
@@ -248,7 +373,9 @@ export async function assignFinding(input: AssignFindingInput): Promise<AssignFi
   }
 
   revalidatePath("/dashboard/findings");
+  revalidatePath("/dashboard/my-findings");
   revalidatePath(`/dashboard/findings/[id]`);
+  revalidatePath("/dashboard/audit");
 
   return { ok: true, assigneeId: assigneeId ?? null };
 }

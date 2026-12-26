@@ -93,7 +93,20 @@ function extractAddedLines(patch: string): Array<{ number: number; content: stri
   return result;
 }
 
+function isDockerfile(filename: string): boolean {
+  const base = (filename.replace(/\\/g, "/").split("/").pop() || "").toLowerCase();
+  return (
+    base === "dockerfile" ||
+    base === "containerfile" ||
+    base.startsWith("dockerfile.") ||
+    base.endsWith(".dockerfile")
+  );
+}
+
 function isTargetFileForClientEnv(filename: string): boolean {
+  if (isDockerfile(filename)) {
+    return true;
+  }
   const lower = filename.toLowerCase();
   const base = lower.split("/").pop() || lower;
   if (
@@ -178,10 +191,64 @@ interface ExtractedEnvCandidate {
   rawValue: string | null;
 }
 
-function extractClientEnvCandidates(
+function extractDockerfileEnvCandidates(
   line: string,
   prefixes: readonly string[],
 ): ExtractedEnvCandidate[] {
+  const prefixAlternation = prefixes.map(escapeRegExp).join("|");
+  if (!prefixAlternation) return [];
+
+  const trimmed = line
+    .trim()
+    .replace(/\s*\\$/, "")
+    .trim();
+  if (!trimmed) return [];
+
+  const results: ExtractedEnvCandidate[] = [];
+  const seenNames = new Set<string>();
+
+  // 1. Key=Value pairs across ENV, ARG, or RUN lines (supports multiple pairs per line)
+  const kvRegex = new RegExp(
+    `(?:^|\\s)["']?((?:${prefixAlternation})[A-Za-z0-9_]+)["']?=((?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s#]+))`,
+    "g",
+  );
+  let match: RegExpExecArray | null;
+  while ((match = kvRegex.exec(trimmed)) !== null) {
+    const varName = match[1]!;
+    const rawValue = match[2]!.trim();
+    const matchedPrefix = prefixes.find((p) => varName.startsWith(p)) || "";
+    if (!matchedPrefix) continue;
+    seenNames.add(varName);
+    results.push({ varName, matchedPrefix, rawValue });
+  }
+
+  // 2. Legacy whitespace `ENV <VAR> <VALUE>` syntax without `=`
+  const legacyEnvRegex = new RegExp(
+    `^ENV\\s+((?:${prefixAlternation})[A-Za-z0-9_]+)\\s+([^\\s=#][^#\\r\\n]*)$`,
+    "i",
+  );
+  const legacyMatch = legacyEnvRegex.exec(trimmed);
+  if (legacyMatch) {
+    const varName = legacyMatch[1]!;
+    const rawValue = legacyMatch[2]!.trim();
+    const matchedPrefix = prefixes.find((p) => varName.startsWith(p)) || "";
+    if (matchedPrefix && !seenNames.has(varName)) {
+      seenNames.add(varName);
+      results.push({ varName, matchedPrefix, rawValue });
+    }
+  }
+
+  return results;
+}
+
+function extractClientEnvCandidates(
+  line: string,
+  prefixes: readonly string[],
+  dockerfileMode = false,
+): ExtractedEnvCandidate[] {
+  if (dockerfileMode) {
+    return extractDockerfileEnvCandidates(line, prefixes);
+  }
   const prefixAlternation = prefixes.map(escapeRegExp).join("|");
   if (!prefixAlternation) return [];
 
@@ -268,8 +335,8 @@ function shouldFlagCandidate(
       return { flagged: false, reason: "" };
     }
 
-    // Dynamic variable lookup like process.env.OTHER_VAR or ${VAR} without fallback literal
-    if (/^(?:\$\{[A-Za-z0-9_]+\}|[A-Za-z0-9_.]+\.env\b)/.test(unquoted)) {
+    // Dynamic variable lookup like process.env.OTHER_VAR, $VAR, or ${VAR} without fallback literal
+    if (/^(?:\$\{?[A-Za-z0-9_]+\}?|[A-Za-z0-9_.]+\.env\b)/.test(unquoted)) {
       return { flagged: false, reason: "" };
     }
 
@@ -342,7 +409,9 @@ export function runClientEnvSecurityRules(
     }
 
     const lower = file.filename.toLowerCase();
-    const isEnvOrYaml =
+    const dockerfileMode = isDockerfile(file.filename);
+    const isHashCommentFile =
+      dockerfileMode ||
       lower.split("/").pop()?.startsWith(".env") ||
       lower.endsWith(".env") ||
       lower.endsWith(".yml") ||
@@ -351,11 +420,11 @@ export function runClientEnvSecurityRules(
 
     const lines = extractAddedLines(file.patch);
     for (const line of lines) {
-      if (isCommentLine(line.content, Boolean(isEnvOrYaml))) {
+      if (isCommentLine(line.content, Boolean(isHashCommentFile))) {
         continue;
       }
 
-      const candidates = extractClientEnvCandidates(line.content, prefixes);
+      const candidates = extractClientEnvCandidates(line.content, prefixes, dockerfileMode);
       for (const candidate of candidates) {
         const verdict = shouldFlagCandidate(candidate, options.customPlaceholders);
         if (!verdict.flagged) continue;

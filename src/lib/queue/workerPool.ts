@@ -22,6 +22,12 @@ import { scanDLQ, type ScanJobData, updateScanJobProgress } from "./scanQueue";
 import { processScanJob } from "@/lib/scanner/scanEngine";
 import { logger } from "@/lib/logger";
 import {
+  extractTraceContext,
+  extractTraceIdFromContext,
+  runWithTraceContext,
+  withSpan,
+} from "@/lib/tracing";
+import {
   InvalidInstallationIdError,
   ScanPersistenceError,
   scanJobCompletion,
@@ -228,117 +234,139 @@ class ScanWorkerPool {
   ): Promise<{ scanJobId: string }> {
     const { scanJobId } = job.data;
     const correlationId = job.data.correlationId || scanJobId;
-    const log = logger.child({ correlationId, scanJobId, jobId: job.id });
-
-    log.info(
-      `[WorkerPool] Processing scan job ${job.id} (${job.data.repositoryFullName}#${job.data.prNumber})`,
-    );
-
-    // Mark as processing
-    await updateScanJobProgress(scanJobId, {
-      status: "PROCESSING",
-      startedAt: new Date(),
-      completedAt: null,
-      error: null,
+    const parentContext = extractTraceContext(job.data.traceContext);
+    const traceId = extractTraceIdFromContext(parentContext);
+    const log = logger.child({
+      correlationId,
+      ...(traceId ? { traceId } : {}),
+      scanJobId,
+      jobId: job.id,
     });
 
-    // Report initial progress
-    await job.updateProgress({ phase: "starting", scannedFiles: 0 });
+    return runWithTraceContext(parentContext, async () => {
+      if (job.timestamp) {
+        await withSpan(
+          "queue.wait",
+          async (span) => {
+            span.setAttribute("secureflow.correlation_id", correlationId);
+            span.setAttribute("secureflow.queue", "vulnerability-scans");
+            if (job.id) span.setAttribute("secureflow.job_id", String(job.id));
+            span.setAttribute("secureflow.wait_ms", Math.max(0, Date.now() - job.timestamp));
+          },
+          { parentContext, startTime: job.timestamp },
+        );
+      }
 
-    const poolScanId = `scan-pool:${job.id || scanJobId}`;
-    const repoParts = (job.data.repositoryFullName || "").split("/");
-    const owner = repoParts[0] || "";
-    const repo = repoParts[1] || "";
-
-    const inFlightScan: ActiveScan = {
-      id: poolScanId,
-      job,
-      repositoryFullName: job.data.repositoryFullName,
-      owner,
-      repo,
-      prNumber: job.data.prNumber,
-      headSha: job.data.headSha,
-      installationId: job.data.installationId,
-      cancelCheckRun: async (reason) => {
-        try {
-          if (!job.data.installationId || !owner || !repo || !job.data.headSha) return;
-          const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
-          const appClient = new App({
-            appId,
-            privateKey,
-            ...(customOctokit ? { Octokit: customOctokit } : {}),
-          });
-          const octokit = await appClient.getInstallationOctokit(Number(job.data.installationId));
-          await postScanCancelledCheckRun(octokit as any, {
-            owner,
-            repo,
-            headSha: job.data.headSha,
-            reason,
-            conclusion: "neutral",
-          });
-        } catch (cancelErr: any) {
-          log.error("[WorkerPool] Failed to post cancelled check run during shutdown:", {
-            error: cancelErr?.message || String(cancelErr),
-          });
-        }
-      },
-      requeueJob: () => recoverActiveScanJob(job),
-    };
-    const assertRunning = () => {
-      if (inFlightScan.interrupted) throw new ScanInterruptedError();
-      assertExecution();
-    };
-    registerInFlightScan(inFlightScan);
-
-    try {
-      const result = await processScanJob(
-        job.data,
-        (progress) => {
-          // Update job progress for BullMQ monitoring
-          job.updateProgress(progress).catch(() => {});
-        },
-        { assertExecution: assertRunning },
+      log.info(
+        `[WorkerPool] Processing scan job ${job.id} (${job.data.repositoryFullName}#${job.data.prNumber})`,
       );
 
-      // Mark as completed. The decision goes through `scanJobCompletion`, which
-      // maps the scanner's verdict onto a `PolicyDecision` member — writing
-      // `'REVIEW REQUIRED'` here is what made this update throw, and the catch
-      // below then marked a perfectly good scan FAILED and re-ran it (#747).
-      assertRunning();
-      await updateScanJobProgress(scanJobId, { ...scanJobCompletion(result), error: null });
-
-      return { scanJobId };
-    } catch (err) {
-      if (inFlightScan.interrupted) throw new DelayedError();
-      const errorMessage = err instanceof Error ? err.message : "Unknown error";
-
-      const failure =
-        err instanceof ScanPersistenceError || err instanceof InvalidInstallationIdError
-          ? new UnrecoverableError(errorMessage)
-          : err;
-      // BullMQ increments attemptsMade after the processor rejects. Use the
-      // impending count here and the recorded count in the failed event.
-      const terminal = isFinalFailure(
-        { attemptsMade: job.attemptsMade + 1, opts: job.opts },
-        failure instanceof Error ? failure : {},
-      );
+      // Mark as processing
       await updateScanJobProgress(scanJobId, {
-        status: terminal ? "FAILED" : "PENDING",
-        error: errorMessage,
-        completedAt: terminal ? new Date() : null,
-      }).catch(() => {});
+        status: "PROCESSING",
+        startedAt: new Date(),
+        completedAt: null,
+        error: null,
+      });
 
-      // Two failures are worth failing on the first pass rather than after the
-      // full retry chain, following the same reasoning as `outboundWorker`:
-      //
-      //  - a malformed installation id will be exactly as malformed next time;
-      //  - a persistence failure happens *after* the check run and the PR
-      //    comment have already been posted, so retrying duplicates both while
-      //    repeating the LLM spend, and cannot fix a rejected write.
-      throw failure;
-    } finally {
-      unregisterInFlightScan(poolScanId);
-    }
+      // Report initial progress
+      await job.updateProgress({ phase: "starting", scannedFiles: 0 });
+
+      const poolScanId = `scan-pool:${job.id || scanJobId}`;
+      const repoParts = (job.data.repositoryFullName || "").split("/");
+      const owner = repoParts[0] || "";
+      const repo = repoParts[1] || "";
+
+      const inFlightScan: ActiveScan = {
+        id: poolScanId,
+        job,
+        repositoryFullName: job.data.repositoryFullName,
+        owner,
+        repo,
+        prNumber: job.data.prNumber,
+        headSha: job.data.headSha,
+        installationId: job.data.installationId,
+        cancelCheckRun: async (reason) => {
+          try {
+            if (!job.data.installationId || !owner || !repo || !job.data.headSha) return;
+            const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
+            const appClient = new App({
+              appId,
+              privateKey,
+              ...(customOctokit ? { Octokit: customOctokit } : {}),
+            });
+            const octokit = await appClient.getInstallationOctokit(Number(job.data.installationId));
+            await postScanCancelledCheckRun(octokit as any, {
+              owner,
+              repo,
+              headSha: job.data.headSha,
+              reason,
+              conclusion: "neutral",
+            });
+          } catch (cancelErr: any) {
+            log.error("[WorkerPool] Failed to post cancelled check run during shutdown:", {
+              error: cancelErr?.message || String(cancelErr),
+            });
+          }
+        },
+        requeueJob: () => recoverActiveScanJob(job),
+      };
+      const assertRunning = () => {
+        if (inFlightScan.interrupted) throw new ScanInterruptedError();
+        assertExecution();
+      };
+      registerInFlightScan(inFlightScan);
+
+      try {
+        const result = await processScanJob(
+          job.data,
+          (progress) => {
+            // Update job progress for BullMQ monitoring
+            job.updateProgress(progress).catch(() => {});
+          },
+          { assertExecution: assertRunning },
+        );
+
+        // Mark as completed. The decision goes through `scanJobCompletion`, which
+        // maps the scanner's verdict onto a `PolicyDecision` member — writing
+        // `'REVIEW REQUIRED'` here is what made this update throw, and the catch
+        // below then marked a perfectly good scan FAILED and re-ran it (#747).
+        assertRunning();
+        await updateScanJobProgress(scanJobId, { ...scanJobCompletion(result), error: null });
+
+        return { scanJobId };
+      } catch (err) {
+        if (inFlightScan.interrupted) throw new DelayedError();
+        const errorMessage = err instanceof Error ? err.message : "Unknown error";
+
+        const failure =
+          err instanceof ScanPersistenceError || err instanceof InvalidInstallationIdError
+            ? new UnrecoverableError(errorMessage)
+            : err;
+        // BullMQ increments attemptsMade after the processor rejects. Use the
+        // impending count here and the recorded count in the failed event.
+        const terminal = isFinalFailure(
+          { attemptsMade: job.attemptsMade + 1, opts: job.opts },
+          failure instanceof Error ? failure : {},
+        );
+        await updateScanJobProgress(scanJobId, {
+          status: terminal ? "FAILED" : "PENDING",
+          error: errorMessage,
+          completedAt: terminal ? new Date() : null,
+        }).catch(() => {});
+
+        // Two failures are worth failing on the first pass rather than after the
+        // full retry chain, following the same reasoning as `outboundWorker`:
+        //
+        //  - a malformed installation id will be exactly as malformed next time;
+        //  - a persistence failure happens *after* the check run and the PR
+        //    comment have already been posted, so retrying duplicates both while
+        //    repeating the LLM spend, and cannot fix a rejected write.
+        throw failure;
+      } finally {
+        unregisterInFlightScan(poolScanId);
+      }
+    });
   }
 }
 

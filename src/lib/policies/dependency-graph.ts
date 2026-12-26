@@ -175,3 +175,27 @@ import { validatePolicyPackGraph, type PolicyPackDescriptor } from "./pack-valid
 export function validatePackActivationPlan(packs: readonly PolicyPackDescriptor[]) {
   return validatePolicyPackGraph(packs);
 }
+
+export function validateAcyclicPolicyGraphWithOrder<T extends PolicyGraphNode>(
+  nodes: readonly T[],
+): {
+  acyclic: boolean;
+  code?: "POLICY_CYCLE_DETECTED";
+  cyclePath: string[] | null;
+  topologicalOrder: string[];
+} {
+  const res = resolvePolicyDependencyGraph(nodes, { throwOnCycle: false });
+  if (!res.valid && res.cyclePath) {
+    return {
+      acyclic: false,
+      code: "POLICY_CYCLE_DETECTED",
+      cyclePath: res.cyclePath,
+      topologicalOrder: [],
+    };
+  }
+  return {
+    acyclic: res.valid,
+    cyclePath: null,
+    topologicalOrder: res.ordered.map((n) => n.id),
+  };
+}
