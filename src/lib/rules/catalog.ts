@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { FILE_UPLOAD_RULE_IDS } from "./file-upload-rules";
 import { WEBSOCKET_RULE_IDS } from "./websocket-security-rules";
 import { ANDROID_MANIFEST_RULE_IDS } from "./android-manifest-rules";
 import { DEPENDENCY_CONFUSION_RULE_IDS } from "./dependency-confusion-rules";
@@ -4022,6 +4023,27 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Arbitrary File Upload Rules (#3193) ───────────────────────────────────
+  {
+    id: FILE_UPLOAD_RULE_IDS.NODE_UNSAFE_UPLOAD,
+    name: "Node.js File Upload Missing Limits, Filter, or Using Client Filename",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-434",
+    severity: "HIGH",
+    languages: ["JavaScript / TypeScript (Express, Multer, formidable, busboy)"],
+    description:
+      "Flags Multer, formidable, and busboy upload configs missing size limits or file filters, as well as storage paths built from `req.file.originalname` / `info.filename`, recommending server-generated names, size/MIME/magic-byte checks, and storing outside the web root.",
+    disableKey: `disabledRules: ["${FILE_UPLOAD_RULE_IDS.NODE_UNSAFE_UPLOAD}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-express.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-express.safe.ts",
+      language: "typescript",
+    },
+  },
   // ── WebSocket Origin & Authentication Rules (#3194) ───────────────────────
   {
     id: WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH,
@@ -4041,6 +4063,26 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/websocket-ws.safe.ts",
       language: "typescript",
+    },
+  },
+  {
+    id: FILE_UPLOAD_RULE_IDS.PYTHON_UNSAFE_UPLOAD,
+    name: "Python File Upload Saved Without Sanitization or Validators",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-434",
+    severity: "HIGH",
+    languages: ["Python (Flask, Django)"],
+    description:
+      "Flags Flask and Django uploads saved using client filenames without `secure_filename` / randomized server naming and size, MIME, or magic-byte validators, recommending out-of-web-root storage.",
+    disableKey: `disabledRules: ["${FILE_UPLOAD_RULE_IDS.PYTHON_UNSAFE_UPLOAD}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-flask.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-flask.safe.py",
+      language: "python",
     },
   },
   {

@@ -50,6 +50,7 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runFileUploadRules } from "./file-upload-rules";
 import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
@@ -537,6 +538,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "file-upload-rules",
+    name: "Arbitrary File Upload Security Rules",
+    moduleFile: "file-upload-rules.ts",
+    run: (files, ctx) =>
+      runFileUploadRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
