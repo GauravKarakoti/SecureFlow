@@ -1,5 +1,20 @@
 # secureflow-cli
 
+## 4.5.0
+
+### Minor Changes
+
+- 48e573c: feat(audit): add tamper-evident Merkle checkpoint inclusion-proof verifier and sequence-gap auditor
+- a9d0bf8: feat(github): add check-run annotation batch-splitter and sticky-comment markdown sanitizer
+- 377292c: feat(policies): add cyclic policy-dependency detector and deterministic override-precedence resolver
+- c73a92f: feat(privacy): add GDPR session-anomaly fingerprint verifier and cascade-revocation proof generator
+- 551e7eb: feat(retention): add legal-hold lock-precedence guard and cryptographic purge-receipt verifier
+- 52314bc: feat(rules): add bounded-step ReDoS regex-complexity guard and rule-disable conflict auditor
+- 28a7f54: feat(scanner): add deterministic cross-pass finding-dedup merger and breakglass-override auditor
+- 24ea56f: feat(security): add strict config-consistency schema guard and SSRF-safe outbound URL validator
+- 6b15aa2: feat(suppression-rules): add time-bounded pragma expiry-reaper and wildcard blast-cap guard
+- 0056d7d: feat(triage): add dual-approval transition state-machine and dismissal-expiry SLA re-opener
+
 ## 4.4.0
 
 ### Minor Changes
