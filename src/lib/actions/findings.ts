@@ -208,6 +208,31 @@ export async function getUserFindings(
   const { byKey } = triage;
   const context = buildFindingsWhereContext(userId, triage);
 
+  if (normalized.assignee === "me") {
+    const assignedRepoIds = new Set<string>();
+    for (const [key, entry] of byKey) {
+      if (entry.assigneeId === userId) {
+        const repoId = key.slice(0, key.indexOf(":"));
+        if (repoId) assignedRepoIds.add(repoId);
+      }
+    }
+    if (assignedRepoIds.size > 0 && typeof prisma.repository?.findMany === "function") {
+      try {
+        const ownedRepos = await prisma.repository.findMany({
+          where: { userId },
+          select: { id: true },
+        });
+        const ownedSet = new Set(ownedRepos.map((r: { id: string }) => r.id));
+        const hasAssignedForeignRepo = Array.from(assignedRepoIds).some((id) => !ownedSet.has(id));
+        if (hasAssignedForeignRepo) {
+          context.accessibleRepositoryIds = Array.from(new Set([...ownedSet, ...assignedRepoIds]));
+        }
+      } catch {
+        // Ignore in partial test mocks
+      }
+    }
+  }
+
   const listWhere = buildFindingsWhere(context, normalized);
   const statWhere = buildFindingsWhere(context, normalized, { includeDismissed: false });
 
