@@ -182,7 +182,7 @@ function collectFindingSearchText(finding: FindingPolicyMatchable): string {
   return parts.join(" ");
 }
 
-function doesFindingMatchPolicy(
+export function doesFindingMatchPolicy(
   finding: FindingPolicyMatchable,
   policy: PolicySeverityCandidate,
 ): boolean {

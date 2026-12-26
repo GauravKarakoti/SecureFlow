@@ -53,7 +53,31 @@ AI_MODEL="openai/gpt-oss-20b"
 
 ## 3. GitHub App (`GITHUB_APP_ID`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_PRIVATE_KEY`, `GITHUB_APP_URL`)
 
-1. Go to **GitHub → Settings → Developer Settings → GitHub Apps → New GitHub App**.
+### Option A — Automated Manifest Setup (Recommended)
+
+Use [`app-manifest.json`](../app-manifest.json) and the manifest setup script so GitHub creates the App with the exact required permissions and webhook events automatically, and writes your credentials directly to `.env` with restrictive `0600` (`-rw-------`) file permissions (never printing private keys or secrets to the terminal):
+
+1. Ensure your public URL (e.g. `ngrok http 9002` or your production domain) is ready.
+2. Run the manifest helper for either a **personal user account** or a **GitHub organization**:
+   - **Personal / User Account**:
+     ```bash
+     npm run github:app:setup -- --url=https://<your-domain-or-ngrok-host>
+     ```
+     This opens `https://github.com/settings/apps/new` via a temporary loopback callback server on `127.0.0.1`.
+   - **Organization Account** _(requires Organization Owner or App Manager permission)_:
+     ```bash
+     npm run github:app:setup -- --org=<your-org> --url=https://<your-domain-or-ngrok-host>
+     ```
+     This targets `https://github.com/organizations/<your-org>/settings/apps/new` so the App is owned directly by your organization rather than a personal user account.
+3. Open the printed `http://127.0.0.1:<port>/` link in your browser and confirm **Create GitHub App**. GitHub redirects back to the local script, exchanges the temporary manifest code, and safely populates `GITHUB_APP_ID`, `GITHUB_APP_URL`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_PRIVATE_KEY`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET` in `.env` (`chmod 600`).
+4. Useful optional flags:
+   - `--include-code-scanning`: adds optional `security_events: write` for GitHub Code Scanning SARIF uploads.
+   - `--env-file=<path>`: target a custom env file (always written with `0600` permissions).
+   - `--github-web-url=<url>` / `--github-api-url=<url>`: target a GitHub Enterprise Server (GHES) instance.
+
+### Option B — Manual GitHub App Setup
+
+1. Go to **GitHub → Settings → Developer Settings → GitHub Apps → New GitHub App** (or **Organization Settings → Developer settings → GitHub Apps → New GitHub App** for an organization).
 2. Fill in:
    - **Homepage URL**: `http://localhost:9002`
    - **Webhook URL**: your ngrok URL + `/api/webhooks/github`

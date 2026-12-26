@@ -48,6 +48,9 @@ import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
 import { FILE_UPLOAD_RULE_IDS } from "./file-upload-rules";
+import { WEBSOCKET_RULE_IDS } from "./websocket-security-rules";
+import { ANDROID_MANIFEST_RULE_IDS } from "./android-manifest-rules";
+import { DEPENDENCY_CONFUSION_RULE_IDS } from "./dependency-confusion-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -4041,6 +4044,27 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "typescript",
     },
   },
+  // ── WebSocket Origin & Authentication Rules (#3194) ───────────────────────
+  {
+    id: WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH,
+    name: "Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1385",
+    severity: "HIGH",
+    languages: ["TypeScript / JavaScript (ws, socket.io, uWebSockets.js)"],
+    description:
+      "Flags `ws`, `socket.io`, and `uWebSockets.js` servers that accept WebSocket upgrades without validating both an explicit `Origin`/CORS allowlist and connect authentication, recommending `verifyClient`/`io.use`/`upgrade` remediation snippets.",
+    disableKey: `disabledRules: ["${WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH}"]`,
+    familyFlag: "websocketRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-ws.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-ws.safe.ts",
+      language: "typescript",
+    },
+  },
   {
     id: FILE_UPLOAD_RULE_IDS.PYTHON_UNSAFE_UPLOAD,
     name: "Python File Upload Saved Without Sanitization or Validators",
@@ -4059,6 +4083,168 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/file-upload-flask.safe.py",
       language: "python",
+    },
+  },
+  {
+    id: WEBSOCKET_RULE_IDS.PYTHON_NO_ORIGIN_OR_AUTH,
+    name: "Python WebSocket Route Missing Origin Validation or Connect Authentication",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1385",
+    severity: "HIGH",
+    languages: ["Python (FastAPI, Starlette, Django Channels)"],
+    description:
+      "Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without checking `Origin` against an allowlist and validating session/token authentication.",
+    disableKey: `disabledRules: ["${WEBSOCKET_RULE_IDS.PYTHON_NO_ORIGIN_OR_AUTH}"]`,
+    familyFlag: "websocketRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-fastapi.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-fastapi.safe.py",
+      language: "python",
+    },
+  },
+  // ── AndroidManifest.xml Security Rules (#3195) ─────────────────────────────
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.DEBUGGABLE_TRUE,
+    name: "AndroidManifest Debuggable Application Enabled",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-489",
+    severity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags `<application android:debuggable="true">` in `AndroidManifest.xml` (downgraded to `LOW` in debug/test source sets) and recommends removing it so release APKs/AABs remain non-debuggable.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.DEBUGGABLE_TRUE}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-debuggable.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-debuggable.safe.xml",
+      language: "xml",
+    },
+  },
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.ALLOW_BACKUP_NO_RULES,
+    name: "AndroidManifest AllowBackup Enabled Without Backup Rules",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-926",
+    severity: "MEDIUM",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags `<application android:allowBackup="true">` when neither `android:fullBackupContent` nor `android:dataExtractionRules` is configured, and recommends disabling backups or adding explicit XML exclusion rules.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.ALLOW_BACKUP_NO_RULES}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-allow-backup.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-allow-backup.safe.xml",
+      language: "xml",
+    },
+  },
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.CLEARTEXT_TRAFFIC_TRUE,
+    name: "AndroidManifest Cleartext Traffic Enabled",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags `<application android:usesCleartextTraffic="true">` in `AndroidManifest.xml` (downgraded to `LOW` in debug/test source sets) and recommends enforcing HTTPS via `android:usesCleartextTraffic="false"` and `android:networkSecurityConfig`.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.CLEARTEXT_TRAFFIC_TRUE}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-cleartext.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-cleartext.safe.xml",
+      language: "xml",
+    },
+  },
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.EXPORTED_NO_JUSTIFICATION,
+    name: "Exported Android Component Without Permission or Intent-Filter Justification",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-926",
+    severity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags exported `<activity>`, `<activity-alias>`, `<service>`, or `<receiver>` elements (`android:exported="true"`) lacking an `android:permission` guard or `<intent-filter>` justification.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.EXPORTED_NO_JUSTIFICATION}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-exported.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-exported.safe.xml",
+      language: "xml",
+    },
+  },
+  // ── Dependency Confusion & Misconfigured Registry Rules (#3198) ────────────
+  {
+    id: DEPENDENCY_CONFUSION_RULE_IDS.PIP_EXTRA_INDEX_URL,
+    name: "Pip Secondary Package Index (--extra-index-url)",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-427",
+    severity: "HIGH",
+    languages: ["pip.conf", "requirements.txt", "pyproject.toml", "Dockerfile"],
+    description:
+      "Flags `--extra-index-url`, `extra-index-url =`, and `PIP_EXTRA_INDEX_URL` settings that expose installs to PyPI dependency confusion while permitting single `--index-url` configurations, and recommends a single trusted index plus hash verification.",
+    disableKey: `disabledRules: ["${DEPENDENCY_CONFUSION_RULE_IDS.PIP_EXTRA_INDEX_URL}"]`,
+    familyFlag: "dependencyConfusionRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-pip.vulnerable.txt",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-pip.safe.txt",
+      language: "text",
+    },
+  },
+  {
+    id: DEPENDENCY_CONFUSION_RULE_IDS.NPM_SCOPED_NO_REGISTRY_MAPPING,
+    name: "Scoped npm Package Missing Registry Mapping",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-427",
+    severity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    description:
+      "Detects scoped npm packages (`@scope/pkg`) referenced in `.npmrc`, `package.json`, or `Dockerfile` commands without an explicit `@scope:registry=` mapping, recommending scope mappings and lockfile integrity checks.",
+    disableKey: `disabledRules: ["${DEPENDENCY_CONFUSION_RULE_IDS.NPM_SCOPED_NO_REGISTRY_MAPPING}"]`,
+    familyFlag: "dependencyConfusionRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-npm.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-npm.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: DEPENDENCY_CONFUSION_RULE_IDS.UNSCOPED_PRIVATE_REGISTRY,
+    name: "Unscoped Internal Package Alongside Private Registry",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-427",
+    severity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    description:
+      "Flags unscoped internal package names installed alongside private registry settings in `.npmrc`, `package.json`, or `Dockerfile`s, recommending organization scoping with `@scope:registry=`, a single trusted virtual index, and lockfile integrity checks.",
+    disableKey: `disabledRules: ["${DEPENDENCY_CONFUSION_RULE_IDS.UNSCOPED_PRIVATE_REGISTRY}"]`,
+    familyFlag: "dependencyConfusionRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-unscoped.vulnerable.dockerfile",
+      language: "dockerfile",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-unscoped.safe.dockerfile",
+      language: "dockerfile",
     },
   },
 ];

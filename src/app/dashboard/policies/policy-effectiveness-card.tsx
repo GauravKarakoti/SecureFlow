@@ -28,15 +28,20 @@ import type { PolicyEffectivenessSummary, PolicyMetricRow } from "@/lib/policies
 
 interface PolicyEffectivenessCardProps {
   initialData?: PolicyEffectivenessSummary | null;
+  canToggle?: boolean;
 }
 
-export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCardProps) {
+export function PolicyEffectivenessCard({
+  initialData,
+  canToggle = false,
+}: PolicyEffectivenessCardProps) {
   const [period, setPeriod] = useState<number>(30);
   const [summary, setSummary] = useState<PolicyEffectivenessSummary | null>(initialData || null);
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "noisy" | "inactive" | "healthy">("ALL");
+  const [switchingPolicyId, setSwitchingPolicyId] = useState<string | null>(null);
 
   const loadData = useCallback(async (days: number) => {
     setLoading(true);
@@ -62,6 +67,37 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
       queueMicrotask(() => loadData(period));
     }
   }, [period, initialData, loadData]);
+
+  const handleSwitchToEnforce = async (policyId: string) => {
+    setSwitchingPolicyId(policyId);
+    setError(null);
+    try {
+      const res = await fetch("/api/policies/enforcement", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: policyId, enforcementMode: "ENFORCE" }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.error || `Failed to switch policy to Enforce (${res.status})`);
+      }
+      setSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              shadowPolicies: Math.max(0, (prev.shadowPolicies ?? 1) - 1),
+              policies: prev.policies.map((p) =>
+                p.policyId === policyId ? { ...p, enforcementMode: "ENFORCE" } : p,
+              ),
+            }
+          : prev,
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to switch policy to Enforce");
+    } finally {
+      setSwitchingPolicyId(null);
+    }
+  };
 
   const policies: PolicyMetricRow[] = summary?.policies || [];
 
@@ -136,7 +172,7 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
 
         {/* Top Summary Metrics */}
         {summary && (
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-4 pt-4 border-t border-white/10">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mt-4 pt-4 border-t border-white/10">
             <div className="p-3 rounded-lg bg-white/[0.03] border border-white/5">
               <p className="text-xs text-muted-foreground">Total Policies</p>
               <p className="text-2xl font-bold mt-1" data-testid="metric-total-policies">
@@ -193,6 +229,17 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                 data-testid="metric-healthy-policies"
               >
                 {summary.healthyPolicies}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/20">
+              <p className="text-xs font-medium text-sky-800 dark:text-sky-300">
+                Would-Have-Blocked PRs
+              </p>
+              <p
+                className="text-2xl font-bold text-sky-900 dark:text-sky-200 mt-1"
+                data-testid="metric-would-have-blocked-prs"
+              >
+                {summary.totalWouldHaveBlockedPrs ?? 0}
               </p>
             </div>
           </div>
@@ -259,18 +306,20 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
             <Table>
               <TableHeader className="bg-white/[0.02]">
                 <TableRow className="border-white/10 hover:bg-transparent">
-                  <TableHead className="w-[30%]">Policy</TableHead>
-                  <TableHead className="w-[12%]">Status</TableHead>
+                  <TableHead className="w-[26%]">Policy</TableHead>
+                  <TableHead className="w-[10%]">Mode</TableHead>
+                  <TableHead className="w-[10%]">Status</TableHead>
                   <TableHead className="w-[12%] text-right">Findings (Hits)</TableHead>
-                  <TableHead className="w-[15%] text-right">False Positive Share</TableHead>
-                  <TableHead className="w-[15%] text-right">Resolved Share</TableHead>
-                  <TableHead className="w-[16%] text-right">Avg Resolution Time</TableHead>
+                  <TableHead className="w-[14%] text-right">Would-Have-Blocked PRs</TableHead>
+                  <TableHead className="w-[14%] text-right">False Positive Share</TableHead>
+                  <TableHead className="w-[14%] text-right">Resolved Share</TableHead>
+                  <TableHead className="w-[10%] text-right">Avg Resolution Time</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredPolicies.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                       No policies match the selected criteria.
                     </TableCell>
                   </TableRow>
@@ -294,6 +343,34 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                         <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
                           {p.description}
                         </p>
+                      </TableCell>
+
+                      <TableCell>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            data-testid={`report-mode-${p.policyId}`}
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-mono uppercase border ${
+                              p.enforcementMode === "SHADOW"
+                                ? "bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30"
+                                : "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/30"
+                            }`}
+                          >
+                            {p.enforcementMode === "SHADOW" ? "Shadow" : "Enforce"}
+                          </span>
+                          {p.enforcementMode === "SHADOW" && canToggle && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={switchingPolicyId === p.policyId}
+                              onClick={() => void handleSwitchToEnforce(p.policyId)}
+                              data-testid={`report-switch-enforce-${p.policyId}`}
+                              className="h-6 px-2 text-[10px] font-mono uppercase border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                            >
+                              Switch to Enforce
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
 
                       <TableCell>
@@ -330,6 +407,13 @@ export function PolicyEffectivenessCard({ initialData }: PolicyEffectivenessCard
                       </TableCell>
 
                       <TableCell className="text-right font-medium">{p.totalFindings}</TableCell>
+
+                      <TableCell
+                        className="text-right font-medium"
+                        data-testid={`would-have-blocked-${p.policyId}`}
+                      >
+                        {p.wouldHaveBlockedPrCount ?? 0}
+                      </TableCell>
 
                       <TableCell className="text-right">
                         {p.totalFindings === 0 ? (

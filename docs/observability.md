@@ -222,15 +222,15 @@ logger is the thing that crashes.
 
 ---
 
-## OpenTelemetry Distributed Tracing (#1897)
+## OpenTelemetry Distributed Tracing (#1897, #3208)
 
-SecureFlow supports end-to-end distributed tracing across Next.js API routes, BullMQ queues, scanner execution, AI analysis, database writes, and GitHub check-run updates using OpenTelemetry and W3C Trace Context propagation.
+SecureFlow supports end-to-end distributed tracing across Next.js API routes, BullMQ queues, standalone scan workers, deterministic rule execution, AI analysis, database writes, structured logs, and GitHub writes using OpenTelemetry and W3C Trace Context propagation.
 
 ### Activation & Zero-Overhead Guarantee
 
-Tracing is completely **opt-in**. When `OTEL_EXPORTER_OTLP_ENDPOINT` is unset:
+Tracing is completely **opt-in** and off by default. When `OTEL_EXPORTER_OTLP_ENDPOINT` is unset (or when `OTEL_SDK_DISABLED=true` / `OTEL_TRACING_ENABLED=false` is set):
 
-- The OpenTelemetry Node SDK is **not** initialized.
+- The OpenTelemetry Node SDK is **not** initialized in either the web app or worker process.
 - All tracer calls fall back to OpenTelemetry's no-op implementations with **zero runtime overhead**, no network calls, and no errors.
 
 To enable tracing, set:
@@ -240,39 +240,42 @@ OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318/v1/traces"
 OTEL_SERVICE_NAME="secureflow"
 ```
 
-Tracing initializes during the Next.js Node.js server boot via `instrumentation.ts`.
+Tracing initializes during the Next.js Node.js server boot via `instrumentation.ts` **and** during worker startup in `scripts/start-worker.ts`, shutting down cleanly on termination signals.
 
 ### Span Architecture
 
-A single GitHub PR scan produces a structured distributed trace spanning the asynchronous boundary:
+A single GitHub PR scan produces one connected distributed trace spanning both web and worker processes:
 
 ```
 [webhook.delivery] (Root span - API Route /api/webhooks/github)
   │
+  ├── [github.check_run.write] (Initial queued Check Run creation)
   ├── [queue.wait] (BullMQ queue delay until worker starts execution)
-  │
   ├── [diff.fetch] (GitHub API pull request file & diff retrieval)
-  │
-  ├── [scan.execute] (Static security scan engine execution)
-  │
-  ├── [llm.request] (AI provider security explanation generation)
-  │
-  ├── [check_run.update] (GitHub check-run status and conclusion update)
-  │
+  ├── [scan.execute] (Security scan engine execution)
+  │     ├── [rule.scan] (Guarded deterministic rule evaluation)
+  │     └── [llm.request] (Primary LLM diff analysis calls)
+  ├── [llm.request] (AI security explanation generation)
+  ├── [check_run.update] (GitHub Check Run verdict & Trace ID details)
+  ├── [github.sarif.upload] (GitHub Code Scanning SARIF upload)
+  ├── [github.review.write] / [github.comment.write] (Inline PR review & summary comment)
+  ├── [github.labels.sync] / [github.review.sync] (PR labels & review gate sync)
   └── [db.write] (Prisma database scan result & findings persistence)
 ```
 
-#### Context Propagation across Queues
+#### Context Propagation, Trace IDs in Logs & Check Run Details
 
-BullMQ job payloads (`WebhookJobData` and `ScanJobData`) carry a `traceContext` carrier dictionary. The webhook route injects the active W3C `traceparent` and `tracestate`, and worker jobs extract the parent context so child spans connect back to the originating delivery trace.
+- **Queue propagation**: BullMQ job payloads (`WebhookJobData` and `ScanJobData`) carry a `traceContext` carrier dictionary (`traceparent` / `tracestate`). Workers extract the parent context and run inside `runWithTraceContext(...)` so every child span connects back to the originating webhook delivery trace.
+- **Trace IDs in structured logs**: `logger` automatically injects active `traceId` and `spanId` fields into structured JSON/dev log records across web and worker processes so log streams join directly to OTLP traces.
+- **Trace ID in Check Run details**: When tracing is active, GitHub Check Run details footers include `🔍 Trace ID: \`<traceId>\`` so operators investigating a slow or missing PR comment can jump directly from a PR Check Run to the matching trace in Jaeger or Tempo.
 
 ### Privacy & Security Guarantees
 
 Spans strictly observe data minimization principles:
 
-- **Never record code, snippets, or diffs**: Raw patches, source files, and lines of code are prohibited from span attributes.
-- **Never record secrets or credentials**: API keys, tokens, authorization headers, and passwords are rejected by the sanitizer.
-- **Safe attributes only**: Spans record operational metadata such as `secureflow.correlation_id`, `secureflow.repository_id`, `secureflow.pr_number`, `secureflow.head_sha`, `secureflow.findings_count`, `secureflow.risk_score`, `secureflow.decision`, and duration.
+- **Never record code, snippets, or diffs**: Raw patches, source files, and multiline snippets are prohibited from span attributes.
+- **Never record secrets or full URLs with tokens**: API keys, provider tokens, authorization headers, credentials embedded in URLs (`https://user:pass@host`), and URLs containing query strings (`?token=...`, `?access_token=...`, `?code=...`, `?sig=...`) are automatically rejected by `sanitizeSpanAttributes` / `isSafeAttributeValue`.
+- **Safe attributes only**: Spans record operational metadata such as `secureflow.correlation_id`, `secureflow.repository_id`, `secureflow.pr_number`, `secureflow.head_sha`, `secureflow.findings_count`, `secureflow.risk_score`, `secureflow.decision`, `llm.model`, token counts, and wait/stage timings.
 
 ### Local Tracing Setup
 
