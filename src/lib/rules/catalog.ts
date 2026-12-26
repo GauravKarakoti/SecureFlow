@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { SSTI_RULE_IDS } from "./ssti-rules";
 import { MASS_ASSIGNMENT_RULE_IDS } from "./mass-assignment-rules";
 import { MISSING_AUTH_ROUTE_RULE_IDS } from "./missing-auth-route-rules";
 import { FILE_UPLOAD_RULE_IDS } from "./file-upload-rules";
@@ -4025,6 +4026,27 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "python",
     },
   },
+  // ── Server-Side Template Injection Rules (#3190) ──────────────────────────
+  {
+    id: SSTI_RULE_IDS.PYTHON_SSTI,
+    name: "Python Server-Side Template Injection (Jinja2 / Flask / Mako)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-1336",
+    severity: "HIGH",
+    languages: ["Python (Flask, Jinja2, Mako)"],
+    description:
+      "Detects `render_template_string`, `jinja2.Template`, `mako.template.Template`, and `Environment().from_string` rendered with request-derived or interpolated strings instead of static templates + variables, recommending `SandboxedEnvironment`.",
+    disableKey: `disabledRules: ["${SSTI_RULE_IDS.PYTHON_SSTI}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/ssti-jinja2.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/ssti-jinja2.safe.py",
+      language: "python",
+    },
+  },
   // ── Mass Assignment Rules (#3191) ─────────────────────────────────────────
   {
     id: MASS_ASSIGNMENT_RULE_IDS.NODE_MASS_ASSIGNMENT,
@@ -4147,6 +4169,26 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/missing-auth-fastapi.safe.py",
       language: "python",
+    },
+  },
+  {
+    id: SSTI_RULE_IDS.NODE_SSTI,
+    name: "Node.js Server-Side Template Injection (EJS / Pug / Handlebars / Eval Helpers)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-1336",
+    severity: "HIGH",
+    languages: ["JavaScript / TypeScript (EJS, Pug, Handlebars)"],
+    description:
+      "Detects `ejs.render`, `pug.render`, `handlebars.compile`, and eval-style template helpers called with request-derived or concatenated template source strings instead of static templates + data variables.",
+    disableKey: `disabledRules: ["${SSTI_RULE_IDS.NODE_SSTI}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/ssti-ejs.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/ssti-ejs.safe.ts",
+      language: "typescript",
     },
   },
   {

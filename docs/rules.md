@@ -234,6 +234,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
+| [`SEC_SSTI_PYTHON_TEMPLATE_INJECTION`](#secsstipythontemplateinjection)              | CWE-1336 | HIGH     | Python (Flask, Jinja2, Mako)                                                                                                                                                   | `disabledRules: ["SEC_SSTI_PYTHON_TEMPLATE_INJECTION"]` (or `patternRulesEnabled: false`)           |
+| [`SEC_SSTI_NODE_TEMPLATE_INJECTION`](#secsstinodetemplateinjection)                  | CWE-1336 | HIGH     | JavaScript / TypeScript (EJS, Pug, Handlebars)                                                                                                                                 | `disabledRules: ["SEC_SSTI_NODE_TEMPLATE_INJECTION"]` (or `patternRulesEnabled: false`)             |
 | [`SEC_MASS_ASSIGNMENT_NODE`](#secmassassignmentnode)                                 | CWE-915  | HIGH     | TypeScript / JavaScript (Prisma, Sequelize, Mongoose)                                                                                                                          | `disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]` (or `massAssignmentRulesEnabled: false`)              |
 | [`SEC_MASS_ASSIGNMENT_PYTHON`](#secmassassignmentpython)                             | CWE-915  | HIGH     | Python (Django ORM, SQLAlchemy / FastAPI)                                                                                                                                      | `disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]` (or `massAssignmentRulesEnabled: false`)            |
 | [`SEC_ROUTE_MISSING_AUTH_NODE`](#secroutemissingauthnode)                            | CWE-862  | MEDIUM   | TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)                                                                                                             | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]` (or `missingAuthRouteRulesEnabled: false`)         |
@@ -636,6 +638,85 @@ export const SAFE_PROTOCOL_REGEX = /(http|https):\/\/[a-z0-9.-]+/;
 
 export function computeRatio(a: number, b: number, c: number) {
   return a / b / c;
+}
+```
+
+### SEC_SSTI_PYTHON_TEMPLATE_INJECTION
+
+**Python Server-Side Template Injection (Jinja2 / Flask / Mako)**
+
+Detects `render_template_string`, `jinja2.Template`, `mako.template.Template`, and `Environment().from_string` rendered with request-derived or interpolated strings instead of static templates + variables, recommending `SandboxedEnvironment`.
+
+- **CWE:** `CWE-1336`
+- **Severity:** `HIGH`
+- **Languages:** Python (Flask, Jinja2, Mako)
+- **Disable:** `disabledRules: ["SEC_SSTI_PYTHON_TEMPLATE_INJECTION"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ssti-jinja2.vulnerable.py`](../src/lib/rules/fixtures/ssti-jinja2.vulnerable.py)):
+
+```python
+from flask import Flask, render_template_string, request
+
+app = Flask(__name__)
+
+
+@app.get("/greet")
+def greet():
+    name = request.args.get("name", "guest")
+    return render_template_string(f"<h1>Hello {name}</h1>")
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ssti-jinja2.safe.py`](../src/lib/rules/fixtures/ssti-jinja2.safe.py)):
+
+```python
+from flask import Flask, request
+from jinja2.sandbox import SandboxedEnvironment
+
+app = Flask(__name__)
+sandbox_env = SandboxedEnvironment(autoescape=True)
+
+
+@app.get("/greet")
+def greet():
+    name = request.args.get("name", "guest")
+    template = sandbox_env.from_string("<h1>Hello {{ name }}</h1>")
+    return template.render(name=name)
+```
+
+### SEC_SSTI_NODE_TEMPLATE_INJECTION
+
+**Node.js Server-Side Template Injection (EJS / Pug / Handlebars / Eval Helpers)**
+
+Detects `ejs.render`, `pug.render`, `handlebars.compile`, and eval-style template helpers called with request-derived or concatenated template source strings instead of static templates + data variables.
+
+- **CWE:** `CWE-1336`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript / TypeScript (EJS, Pug, Handlebars)
+- **Disable:** `disabledRules: ["SEC_SSTI_NODE_TEMPLATE_INJECTION"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/ssti-ejs.vulnerable.ts`](../src/lib/rules/fixtures/ssti-ejs.vulnerable.ts)):
+
+```typescript
+import ejs from "ejs";
+import type { Request, Response } from "express";
+
+export function renderGreeting(req: Request, res: Response) {
+  const userName = String(req.query.name ?? "guest");
+  const html = ejs.render(`<h1>Hello ${userName}</h1>`);
+  res.send(html);
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/ssti-ejs.safe.ts`](../src/lib/rules/fixtures/ssti-ejs.safe.ts)):
+
+```typescript
+import ejs from "ejs";
+import type { Request, Response } from "express";
+
+export function renderGreeting(req: Request, res: Response) {
+  const userName = String(req.query.name ?? "guest");
+  const html = ejs.render("<h1>Hello <%= name %></h1>", { name: userName });
+  res.send(html);
 }
 ```
 

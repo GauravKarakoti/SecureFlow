@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runSstiRules } from "./ssti-rules";
 import { runMassAssignmentRules } from "./mass-assignment-rules";
 import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
 import { runFileUploadRules } from "./file-upload-rules";
@@ -528,6 +529,18 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("ssti-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "ssti-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/views/render.${ext}`,
+      content,
+      run: (files) => runSstiRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("mass-assignment-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {

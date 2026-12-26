@@ -50,6 +50,7 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runSstiRules } from "./ssti-rules";
 import { runMassAssignmentRules } from "./mass-assignment-rules";
 import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
 import { runFileUploadRules } from "./file-upload-rules";
@@ -540,6 +541,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ssti-rules",
+    name: "Server-Side Template Injection Rules",
+    moduleFile: "ssti-rules.ts",
+    run: (files, ctx) =>
+      runSstiRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

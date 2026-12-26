@@ -4103,6 +4103,74 @@
         }
       ]
     },
+    "ssti-ejs.vulnerable.ts": {
+      "ruleId": "ssti-rules",
+      "source": "src/lib/rules/fixtures/ssti-ejs.vulnerable.ts",
+      "virtualPath": "src/views/render.ts",
+      "findings": [
+        {
+          "type": "Server-Side Template Injection",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "CWE-1336",
+            "SEC_SSTI_NODE_TEMPLATE_INJECTION"
+          ],
+          "fingerprint": "51e18549b454dce96c1e9ba8c00dc0ad61eb54f4ff2cdb8c91946520913192eb",
+          "dynamicFingerprint": "243bc65d99dfb962cc56e9281c108f6d62a56d20af4e787446c9dff2b95c5ce4"
+        }
+      ]
+    },
+    "ssti-handlebars.vulnerable.ts": {
+      "ruleId": "ssti-rules",
+      "source": "src/lib/rules/fixtures/ssti-handlebars.vulnerable.ts",
+      "virtualPath": "src/views/render.ts",
+      "findings": [
+        {
+          "type": "Server-Side Template Injection",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "CWE-1336",
+            "SEC_SSTI_NODE_TEMPLATE_INJECTION"
+          ],
+          "fingerprint": "de089bae6e935c98a6257be40b10344b1f68824280fe5c8055e9a6db21be6586",
+          "dynamicFingerprint": "8de37a6431e59324e8a3510de6dba6d2d5faf43b527599a6242630999d9bc665"
+        }
+      ]
+    },
+    "ssti-jinja2.vulnerable.py": {
+      "ruleId": "ssti-rules",
+      "source": "src/lib/rules/fixtures/ssti-jinja2.vulnerable.py",
+      "virtualPath": "src/views/render.py",
+      "findings": [
+        {
+          "type": "Server-Side Template Injection",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "CWE-1336",
+            "SEC_SSTI_PYTHON_TEMPLATE_INJECTION"
+          ],
+          "fingerprint": "ee5e29395d875dad929eb341356744d3d6c74e92fdc841468696aeef3e05f7d4",
+          "dynamicFingerprint": "14a085594e03dc3cb7c42559527f8f294e9e15dc6020965d89b60f71883fe9b5"
+        }
+      ]
+    },
+    "ssti-pug.vulnerable.ts": {
+      "ruleId": "ssti-rules",
+      "source": "src/lib/rules/fixtures/ssti-pug.vulnerable.ts",
+      "virtualPath": "src/views/render.ts",
+      "findings": [
+        {
+          "type": "Server-Side Template Injection",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "CWE-1336",
+            "SEC_SSTI_NODE_TEMPLATE_INJECTION"
+          ],
+          "fingerprint": "2120b74655467e75ca46b94ac92f6e4f782e6df5c0ff250163739af54fb3463b",
+          "dynamicFingerprint": "1b02e87f99774d7fbe3baae111a08efbdc5e6840fe892326cf3f07e373ca00dd"
+        }
+      ]
+    },
     "tf-open-ingress.vulnerable.tf": {
       "ruleId": "iac-rules",
       "source": "src/lib/rules/fixtures/tf-open-ingress.vulnerable.tf",
