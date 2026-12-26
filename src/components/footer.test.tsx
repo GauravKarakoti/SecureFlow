@@ -46,6 +46,10 @@ describe("Footer component", () => {
     expect(screen.getByText("Privacy Policy")).toHaveAttribute("href", "/privacy");
     expect(screen.getByText("Terms of Service")).toHaveAttribute("href", "/terms");
     expect(screen.getByText("Security Policies")).toHaveAttribute("href", "/security");
+    expect(screen.getByText("Data Handling")).toHaveAttribute(
+      "href",
+      "https://secureflow-docs.netlify.app/data-handling",
+    );
   });
 
   it("opens external links in a new tab with rel protection", () => {
