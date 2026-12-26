@@ -13,6 +13,7 @@ import {
 import { normalizeFindingTypeLabel } from "@/lib/finding-taxonomy";
 import { normalizeSeverity, type Severity, type StoredSeverity } from "@/lib/severity";
 import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
+import { tagShadowFindings } from "@/lib/policies/enforcement-mode";
 import {
   parseUnifiedPatch,
   renderNumberedLines,
@@ -23,6 +24,7 @@ import {
 import { maskIngressFileContent } from "./secret-masking";
 import { sanitizeDiffPromptInput } from "./prompt-injection-guard";
 import { SCANNER_SYSTEM_PROMPT, buildScannerUserPrompt } from "@/ai/prompt-templates";
+import { verifyPromptRegistryLock } from "@/ai/prompt-integrity";
 import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import { filterNoisySecretFindings } from "./secret-entropy";
 import { runDeterministicPrecheck, mergePrecheckWithLlmFindings } from "./precheck";
@@ -78,6 +80,11 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runMassAssignmentRules } from "@/lib/rules/mass-assignment-rules";
+import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
+import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
+import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
+import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import { logger } from "@/lib/logger";
 import { withSpan } from "@/lib/tracing";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -139,6 +146,10 @@ export type ScanFinding = {
   modelExplanation?: string;
   /** Prompt template version that produced or audited this finding (#3202). */
   promptVersion?: string;
+  /** True when the finding originated from a shadow-mode policy (#3201). */
+  isShadow?: boolean;
+  shadowPolicyId?: string;
+  shadowPolicyName?: string;
 };
 
 export interface FileChange {
@@ -571,6 +582,7 @@ export interface ScannerPolicy {
   severity?: string;
   defaultSeverity?: string;
   severityOverride?: string | null;
+  enforcementMode?: string;
   rules?: unknown;
   description: string;
   [key: string]: unknown;
@@ -664,6 +676,12 @@ export class ArmorIQScanner {
     this.lastMergeDecisions = [];
     const deterministicOnly = timeoutOptions?.deterministicOnly === true;
     const scanStartedAt = Date.now();
+    const promptIntegrity = verifyPromptRegistryLock();
+    if (!promptIntegrity.valid) {
+      logger.warn("Prompt template lock drift detected; update prompt version or lockfile", {
+        violations: promptIntegrity.violations,
+      });
+    }
     const effectiveTotalScanMs = timeoutOptions?.timeoutBudgetMs ?? resolveScanTimeoutBudgetMs();
     const effectiveRequestTimeoutMs =
       timeoutOptions?.requestTimeoutMs ?? resolveScanRequestTimeoutMs();
@@ -1088,6 +1106,26 @@ export class ArmorIQScanner {
             ruleName: "password-manager-rules",
             run: () => runPasswordManagerExportRules(files, { repositoryId }),
           },
+          {
+            ruleName: "dependency-confusion-rules",
+            run: () => runDependencyConfusionRules(files, { repositoryId }),
+          },
+          {
+            ruleName: "android-manifest-rules",
+            run: () => runAndroidManifestRules(files, { repositoryId }),
+          },
+          {
+            ruleName: "websocket-security-rules",
+            run: () => runWebSocketSecurityRules(files, { repositoryId }),
+          },
+          {
+            ruleName: "missing-auth-route-rules",
+            run: () => runMissingAuthRouteRules(files, { repositoryId }),
+          },
+          {
+            ruleName: "mass-assignment-rules",
+            run: () => runMassAssignmentRules(files, { repositoryId }),
+          },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
       );
@@ -1421,7 +1459,11 @@ export class ArmorIQScanner {
                   llmSpan.setAttribute("llm.prompt_tokens", usage.promptTokens);
                 }
                 if (typeof usage.completionTokens === "number") {
-                  llmSpan.setAttribute("llm.completionTokens" in usage ? usage.completionTokens : usage.completionTokens);
+                  llmSpan.setAttribute(
+                    "llm.completionTokens" in usage
+                      ? usage.completionTokens
+                      : usage.completionTokens,
+                  );
                 }
                 if (typeof usage.totalTokens === "number") {
                   llmSpan.setAttribute("llm.total_tokens", usage.totalTokens);
@@ -1788,12 +1830,13 @@ export class ArmorIQScanner {
       proximityLines: effectiveDedupProximityLines,
     });
     this.lastMergeDecisions = dedupResult.mergeDecisions;
-    const combinedFindings = applyPolicySeverityOverrides(dedupResult.findings, activePolicies).map(
-      (finding) => ({
-        ...finding,
-        promptVersion: finding.promptVersion ?? this.lastPromptVersion,
-      }),
-    );
+    const combinedFindings = tagShadowFindings(
+      applyPolicySeverityOverrides(dedupResult.findings, activePolicies),
+      activePolicies,
+    ).map((finding) => ({
+      ...finding,
+      promptVersion: finding.promptVersion ?? this.lastPromptVersion,
+    }));
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;
@@ -2016,6 +2059,28 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runMassAssignmentRules,
+  MASS_ASSIGNMENT_RULE_IDS,
+} from "@/lib/rules/mass-assignment-rules";
+export {
+  runMissingAuthRouteRules,
+  MISSING_AUTH_ROUTE_RULE_IDS,
+  DEFAULT_ROUTE_AUTH_HELPERS,
+} from "@/lib/rules/missing-auth-route-rules";
+export {
+  runWebSocketSecurityRules,
+  WEBSOCKET_RULE_IDS,
+} from "@/lib/rules/websocket-security-rules";
+export {
+  runAndroidManifestRules,
+  scanSourceForAndroidManifest,
+  ANDROID_MANIFEST_RULE_IDS,
+} from "@/lib/rules/android-manifest-rules";
+export {
+  runDependencyConfusionRules,
+  DEPENDENCY_CONFUSION_RULE_IDS,
+} from "@/lib/rules/dependency-confusion-rules";
 export {
   runPasswordManagerExportRules,
   detectPasswordManagerExport,

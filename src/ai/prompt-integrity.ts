@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { PROMPT_REGISTRY, type PromptTemplateId, type PromptTemplateMeta } from "./prompt-registry";
+import promptVersionsLock from "./prompt-versions.lock.json";
 import {
   CRITICAL_VERIFICATION_SYSTEM_PROMPT,
   SCANNER_SYSTEM_PROMPT,
@@ -160,4 +161,32 @@ export function findPromptLockViolations(
   }
 
   return violations;
+}
+
+export interface PromptIntegrityStatus {
+  valid: boolean;
+  violations: string[];
+}
+
+let cachedIntegrityStatus: PromptIntegrityStatus | null = null;
+
+/**
+ * Verifies registered prompt templates against `src/ai/prompt-versions.lock.json`.
+ * Cached per process so runtime callers pay the SHA-256 cost at most once.
+ */
+export function verifyPromptRegistryLock(forceRefresh = false): PromptIntegrityStatus {
+  if (!cachedIntegrityStatus || forceRefresh) {
+    const violations = findPromptLockViolations(
+      computePromptDigests(),
+      promptVersionsLock as PromptVersionLock,
+    );
+    cachedIntegrityStatus = {
+      valid: violations.length === 0,
+      violations,
+    };
+  }
+  return {
+    valid: cachedIntegrityStatus.valid,
+    violations: [...cachedIntegrityStatus.violations],
+  };
 }

@@ -541,6 +541,29 @@ export const ALL_BUILTIN_RULES: RuleExplanation[] = [
     aliases: ["SSRF", "SEC_SSRF"],
   },
   {
+    id: "SSTI-TEMPLATE-INJECTION",
+    name: "Server-Side Template Injection (Jinja2, Mako, EJS, Pug, Handlebars)",
+    severity: "HIGH",
+    category: "Injection Security",
+    languages: ["Python (Flask, Jinja2, Mako)", "JavaScript/TypeScript (EJS, Pug, Handlebars)"],
+    description:
+      "Rendering request-derived or concatenated strings as template source in render_template_string, Template(...), ejs.render, pug.render, handlebars.compile, or eval-style helpers exposes server code execution (CWE-1336). Always pass untrusted input as template context variables inside a sandboxed or precompiled template environment.",
+    vulnerableExample:
+      "// EJS / Python SSTI\nejs.render(`<h1>Hello ${req.query.name}</h1>`);\nreturn render_template_string(f\"<h1>Hello {request.args.get('name')}</h1>\")",
+    fixedExample:
+      '// Pass user input as template variables only + use SandboxedEnvironment\nconst html = ejs.render("<h1>Hello <%= name %></h1>", { name: req.query.name });\ntemplate = SandboxedEnvironment(autoescape=True).from_string("<h1>Hello {{ name }}</h1>")\nreturn template.render(name=request.args.get("name", ""))',
+    links: [
+      "https://cwe.mitre.org/data/definitions/1336.html",
+      "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html",
+    ],
+    aliases: [
+      "SSTI",
+      "SEC_SSTI_PYTHON_TEMPLATE_INJECTION",
+      "SEC_SSTI_NODE_TEMPLATE_INJECTION",
+      "CWE-1336",
+    ],
+  },
+  {
     id: "OPEN-REDIRECT",
     name: "Unvalidated Open URL Redirection",
     severity: "MEDIUM",

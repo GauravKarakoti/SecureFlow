@@ -32,6 +32,7 @@
 import type { ScanFinding } from "@/lib/armor/scanner";
 import { normalizeFindingTypeEnum, normalizePolicyDecisionEnum } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, totalRiskScore } from "@/lib/severity";
+import { isShadowFinding } from "@/lib/policies/enforcement-mode";
 import { resolveFindingCategories } from "@/lib/owasp";
 import { resolveCwe } from "@/lib/cwe";
 import { type ConfidenceLevel, confidenceSchema, DEFAULT_CONFIDENCE } from "@/lib/confidence";
@@ -208,6 +209,9 @@ export interface FindingCreateInput {
   tag?: string | null;
   source?: "PR" | "BASELINE" | "POST_MERGE";
   isBaseline?: boolean;
+  isShadow?: boolean;
+  shadowPolicyId?: string | null;
+  shadowPolicyName?: string | null;
   complianceTags?: string[];
   encryptionKeyId?: string | null;
   promptVersion?: string;
@@ -297,6 +301,9 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     ...(typeof finding.promptVersion === "string" && finding.promptVersion.trim()
       ? { promptVersion: finding.promptVersion.trim() }
       : {}),
+    ...(finding.isShadow ? { isShadow: true } : {}),
+    ...(finding.shadowPolicyId ? { shadowPolicyId: finding.shadowPolicyId } : {}),
+    ...(finding.shadowPolicyName ? { shadowPolicyName: finding.shadowPolicyName } : {}),
   };
 }
 
@@ -308,7 +315,8 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
  * Postgres as a rejected insert, and the rejection is currently swallowed.
  */
 export function storedRiskScore(findings: readonly EnrichedScanFinding[]): number {
-  return Math.round(totalRiskScore(findings));
+  const nonShadow = findings.filter((f) => !isShadowFinding(f));
+  return Math.round(totalRiskScore(nonShadow));
 }
 
 /** The `data` for the `scanResult.create` a completed scan writes. */

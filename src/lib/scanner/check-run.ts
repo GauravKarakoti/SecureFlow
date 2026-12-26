@@ -10,6 +10,7 @@ import {
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
+import { isShadowFinding } from "@/lib/policies/enforcement-mode";
 import { getActiveTraceContext } from "@/lib/tracing";
 
 /** Branch protection matches on this exact name. Do not rename. */
@@ -314,7 +315,12 @@ export function findingToAnnotation(
     }
   }
 
-  const level = mapSeverityToAnnotationLevel(f.severity);
+  const shadow = isShadowFinding(f);
+  const shadowPolicy =
+    typeof f.shadowPolicyName === "string" && f.shadowPolicyName.trim()
+      ? maskFindingText(f.shadowPolicyName.trim())
+      : undefined;
+  const level = shadow ? "notice" : mapSeverityToAnnotationLevel(f.severity);
 
   const rawSnippet =
     typeof f.codeSnippet === "string"
@@ -334,7 +340,13 @@ export function findingToAnnotation(
           : "";
   const maskedDesc = rawDesc ? maskFindingText(rawDesc) : "";
 
-  const messageParts = [maskedDesc, maskedSnippet].filter(Boolean);
+  const messageParts = [
+    ...(shadow
+      ? [`[SHADOW${shadowPolicy ? ` (${shadowPolicy})` : ""}] Non-blocking policy observation.`]
+      : []),
+    maskedDesc,
+    maskedSnippet,
+  ].filter(Boolean);
   const message =
     messageParts.length > 0
       ? messageParts.join("\n\n")
@@ -350,7 +362,10 @@ export function findingToAnnotation(
 
   const titleRaw = f.type ?? f.title;
   if (typeof titleRaw === "string" && titleRaw.trim()) {
-    annotation.title = maskFindingText(titleRaw.trim());
+    const cleanTitle = maskFindingText(titleRaw.trim());
+    annotation.title = shadow ? `[SHADOW] ${cleanTitle}` : cleanTitle;
+  } else if (shadow) {
+    annotation.title = "[SHADOW] Policy observation";
   }
 
   if (maskedSnippet) {
@@ -454,7 +469,8 @@ function extractSummaryFindingParts(finding: unknown): {
 
 function formatAnnotatedFindingSummaryLine(finding: unknown, includeEmoji: boolean): string {
   const { severity, label, location, clippedDesc } = extractSummaryFindingParts(finding);
-  return `- ${severityBadge(severity, { includeEmoji })} | **${label}**${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
+  const shadowTag = isShadowFinding(finding) ? " `[SHADOW]`" : "";
+  return `- ${severityBadge(severity, { includeEmoji })}${shadowTag} | **${label}**${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
 }
 
 function formatUnannotatedFindingLine(finding: unknown): string {
@@ -462,7 +478,8 @@ function formatUnannotatedFindingLine(finding: unknown): string {
     return "- **[MEDIUM]** Security finding (missing file/line information)\n";
   }
   const { severity, label, location, clippedDesc } = extractSummaryFindingParts(finding);
-  return `- **[${severity}]** ${label}${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
+  const shadowTag = isShadowFinding(finding) ? " `[SHADOW]`" : "";
+  return `- **[${severity}]**${shadowTag} ${label}${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
 }
 
 /**

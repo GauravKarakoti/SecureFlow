@@ -5,6 +5,7 @@ import {
   SCANNER_PROMPT_VERSION,
   UNKNOWN_PROMPT_VERSION,
 } from "@/ai/prompt-registry";
+import { verifyPromptRegistryLock, type PromptIntegrityStatus } from "@/ai/prompt-integrity";
 import type { ScanFinding } from "./scanner";
 import {
   PROMPT_REGRESSION_SAMPLES,
@@ -72,6 +73,7 @@ export interface PromptEvalReport {
   mode: EvalMode;
   model: string;
   promptVersion: string;
+  promptIntegrity?: PromptIntegrityStatus;
   timestamp: string;
   totalSamples: number;
   passedSamples: number;
@@ -375,11 +377,13 @@ export async function scorePromptEvaluation(
     });
 
   const passedSamples = results.filter((r) => r.passed).length;
+  const promptIntegrity = verifyPromptRegistryLock();
 
   return {
     mode,
     model,
     promptVersion: runPromptVersion,
+    promptIntegrity,
     timestamp,
     totalSamples: samples.length,
     passedSamples,
