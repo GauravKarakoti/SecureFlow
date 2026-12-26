@@ -83,6 +83,7 @@
     "changeset:publish": "npm run homebrew:publish; SECUREFLOW_ALLOW_UNSIGNED_PUBLISH=1 npm_config_provenance=false changeset publish",
     "prepare": "husky",
     "ngrok": "ngrok http 9002",
+    "github:app:setup": "tsx scripts/setup-github-app.ts",
     "secureflow": "npx secureflow",
     "client:generate": "tsx scripts/generate-api-client.ts",
     "client:check-drift": "tsx scripts/generate-api-client.ts --check",

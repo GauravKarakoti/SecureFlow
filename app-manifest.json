@@ -1,0 +1,30 @@
+{
+  "name": "SecureFlow",
+  "description": "AI-assisted pull request security scanner and policy gate for secrets, vulnerabilities, and misconfigurations.",
+  "url": "http://localhost:9002",
+  "hook_attributes": {
+    "url": "http://localhost:9002/api/webhooks/github",
+    "active": true
+  },
+  "redirect_url": "http://127.0.0.1:9003/callback",
+  "setup_url": "http://localhost:9002/setup",
+  "callback_urls": ["http://localhost:9002/api/auth/callback/github"],
+  "request_oauth_on_install": true,
+  "setup_on_update": true,
+  "public": false,
+  "default_permissions": {
+    "checks": "write",
+    "contents": "read",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write"
+  },
+  "default_events": [
+    "check_run",
+    "check_suite",
+    "installation",
+    "installation_repositories",
+    "merge_group",
+    "pull_request"
+  ]
+}
