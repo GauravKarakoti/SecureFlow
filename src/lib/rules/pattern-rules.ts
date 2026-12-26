@@ -17,6 +17,7 @@ import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { scanChangedFileForPrototypePollution } from "@/lib/rules/prototype-pollution-rules";
+import { scanChangedFileForXxe } from "@/lib/rules/xxe-rules";
 import { scanChangedFileForSsti } from "@/lib/rules/ssti-rules";
 import { scanChangedFileForUnsafeUpload } from "@/lib/rules/file-upload-rules";
 import { createRuleDisableFilter } from "./disable-resolver";
@@ -330,9 +331,7 @@ export function scanFileWithPatternRules(
     );
   });
 
-  if (applicableRules.length === 0) return [];
-
-  const added = extractAddedLines(file.patch);
+  const added = applicableRules.length > 0 ? extractAddedLines(file.patch) : [];
   const findings: ScanFinding[] = [];
 
   for (const item of added) {
@@ -381,6 +380,7 @@ export function scanFileWithPatternRules(
   return [
     ...findings,
     ...scanChangedFileForPrototypePollution(file, repositoryId, options),
+    ...scanChangedFileForXxe(file, repositoryId, options),
     ...scanChangedFileForSsti(file, repositoryId, options),
     ...scanChangedFileForUnsafeUpload(file, repositoryId, options),
   ];

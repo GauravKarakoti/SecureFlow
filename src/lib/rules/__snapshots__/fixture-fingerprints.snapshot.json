@@ -4518,6 +4518,67 @@
         }
       ]
     },
+    "xxe-node.vulnerable.ts": {
+      "ruleId": "xxe-rules",
+      "source": "src/lib/rules/fixtures/xxe-node.vulnerable.ts",
+      "virtualPath": "src/xml/parser.ts",
+      "findings": [
+        {
+          "type": "XXE Injection",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "CWE-611",
+            "SEC_XXE_NODE_XML_ENTITY"
+          ],
+          "fingerprint": "697bbc6f526276e9a5c5a37d3ccf19180e055177e98a257e88099b6cebc518bd",
+          "dynamicFingerprint": "05af5bf564dd0b8e8eaa4ed8eba397ef50e3d234ba791a608bc7e1d1674b31ad"
+        }
+      ]
+    },
+    "xxe-php.vulnerable.php": {
+      "ruleId": "xxe-rules",
+      "source": "src/lib/rules/fixtures/xxe-php.vulnerable.php",
+      "virtualPath": "src/xml/parser.php",
+      "findings": [
+        {
+          "type": "XXE Injection",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "CWE-611",
+            "SEC_XXE_PHP_LIBXML_ENTITY"
+          ],
+          "fingerprint": "96f1ad2554b76e20ecf32f9a620e34890a415fde57278af0f2067575e3f66213",
+          "dynamicFingerprint": "c2f172d2f3449036445fc0bcd982b8efa7416926cb4db180cc79520450f3116f"
+        },
+        {
+          "type": "XXE Injection",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "CWE-611",
+            "SEC_XXE_PHP_LIBXML_ENTITY"
+          ],
+          "fingerprint": "367e22560fc8900b3ddf2f4f87261bbc8d57705e626d72c1aa6aa9d0457214ea",
+          "dynamicFingerprint": "e82407df265b214bf82713390f47e87287b89755b7a9664c1dfd0967c574a81b"
+        }
+      ]
+    },
+    "xxe-python.vulnerable.py": {
+      "ruleId": "xxe-rules",
+      "source": "src/lib/rules/fixtures/xxe-python.vulnerable.py",
+      "virtualPath": "src/xml/parser.py",
+      "findings": [
+        {
+          "type": "XXE Injection",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "CWE-611",
+            "SEC_XXE_PYTHON_XML_ENTITY"
+          ],
+          "fingerprint": "9dde25eec4254367cddb050e23b6e364e3a056e76573546902c9347c4c4e8896",
+          "dynamicFingerprint": "23097850ba715b2b3ef1de8850de2fe0d1d5eb9b8cf7cd235f7593bce93305e0"
+        }
+      ]
+    },
     "websocket-fastapi.vulnerable.py": {
       "ruleId": "websocket-security-rules",
       "source": "src/lib/rules/fixtures/websocket-fastapi.vulnerable.py",

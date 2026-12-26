@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runXxeRules } from "./xxe-rules";
 import { runSstiRules } from "./ssti-rules";
 import { runMassAssignmentRules } from "./mass-assignment-rules";
 import { runMissingAuthRouteRules } from "./missing-auth-route-rules";
@@ -529,6 +530,18 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("xxe-")) {
+    const ext = filename.endsWith(".py") ? "py" : filename.endsWith(".php") ? "php" : "ts";
+    return {
+      id: filename,
+      ruleId: "xxe-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/xml/parser.${ext}`,
+      content,
+      run: (files) => runXxeRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("ssti-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {
