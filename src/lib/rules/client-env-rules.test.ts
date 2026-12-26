@@ -4,6 +4,7 @@ import {
   DEFAULT_CLIENT_ENV_PREFIXES,
   runClientEnvSecurityRules,
 } from "./client-env-rules";
+import { buildSafeCorpusFileChanges } from "./safe-corpus";
 import type { FileChange } from "@/lib/armor/scanner";
 
 function makePatch(filename: string, addedBody: string[]): FileChange {
@@ -92,6 +93,44 @@ describe("Client-Exposed Environment Variable Secret Rules (#2840)", () => {
         expect(finding.description.toLowerCase()).toContain("browser");
       }
     });
+
+    it("flags client-exposed secrets in Dockerfile and Containerfile ENV, ARG, and RUN assignments", () => {
+      const dockerSecret = "docker_next_public_secret_887766";
+      const viteSecret = "vite_build_arg_token_554433";
+      const legacyToken = "legacy_env_auth_token_991122";
+      const ciSecret = ["ghp", "DockerRunToken1234567890abcdef123456"].join("_");
+
+      const findings = runClientEnvSecurityRules([
+        makePatch("Dockerfile", [
+          `ENV NEXT_PUBLIC_APP_URL=https://app.example.com NEXT_PUBLIC_SECRET_KEY=${dockerSecret}`,
+          `ARG VITE_PRIVATE_API_KEY="${viteSecret}"`,
+          `ENV REACT_APP_AUTH_TOKEN ${legacyToken}`,
+        ]),
+        makePatch("apps/web/Dockerfile.prod", [
+          `RUN NEXT_PUBLIC_GITHUB_TOKEN=${ciSecret} npm run build`,
+          `ENV NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_51PublicStripeKey1234567890`,
+          `ENV NEXT_PUBLIC_RUNTIME_SECRET=\${SERVER_BUILD_SECRET}`,
+          `# ENV NEXT_PUBLIC_COMMENTED_SECRET=ignored_comment`,
+        ]),
+        makePatch("Containerfile", [`ARG PUBLIC_SIGNING_SECRET="containerfile_secret_value"`]),
+      ]);
+
+      expect(findings).toHaveLength(5);
+      expect(findings.map((f) => f.type)).toEqual([
+        "Client-Exposed Secret Variable (NEXT_PUBLIC_SECRET_KEY)",
+        "Client-Exposed Secret Variable (VITE_PRIVATE_API_KEY)",
+        "Client-Exposed Secret Variable (REACT_APP_AUTH_TOKEN)",
+        "Client-Exposed Secret Variable (NEXT_PUBLIC_GITHUB_TOKEN)",
+        "Client-Exposed Secret Variable (PUBLIC_SIGNING_SECRET)",
+      ]);
+
+      const serialized = JSON.stringify(findings);
+      expect(serialized).not.toContain(dockerSecret);
+      expect(serialized).not.toContain(viteSecret);
+      expect(serialized).not.toContain(legacyToken);
+      expect(serialized).not.toContain(ciSecret);
+      expect(serialized).not.toContain("containerfile_secret_value");
+    });
   });
 
   describe("Negative cases and public value allowlist", () => {
@@ -158,6 +197,8 @@ describe("Client-Exposed Environment Variable Secret Rules (#2840)", () => {
           disabledRules: [CLIENT_ENV_RULE_IDS.CLIENT_EXPOSED_SECRET_ENV],
         }),
       ).toEqual([]);
+
+      expect(runClientEnvSecurityRules(buildSafeCorpusFileChanges())).toEqual([]);
     });
   });
 });
