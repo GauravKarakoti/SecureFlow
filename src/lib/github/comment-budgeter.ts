@@ -14,6 +14,8 @@ export interface CommentFindingItem {
   lineStart?: number | null;
   cwe?: string | null;
   remediation?: string | null;
+  isShadow?: boolean;
+  shadowPolicyName?: string | null;
 }
 
 function truncateUtf8Safe(text: string, maxBytes: number): string {
@@ -104,10 +106,13 @@ export function renderSeverityGroupedComment(
       maskFindingText(f.title || f.description || "Security finding"),
     ).slice(0, 140);
     const cweTag = f.cwe ? ` (${f.cwe})` : "";
+    const shadowTag = f.isShadow
+      ? ` \`[SHADOW${f.shadowPolicyName ? `: ${sanitizeModelCommentMarkdown(maskFindingText(f.shadowPolicyName))}` : ""}]\``
+      : "";
     const rem = f.remediation
       ? `\n<details><summary>Remediation</summary>\n\n${sanitizeModelCommentMarkdown(maskFindingText(f.remediation))}\n\n</details>\n`
       : "";
-    const block = `- **${sev}**${cweTag} \`${loc}\`: ${summary}${rem}\n`;
+    const block = `- **${sev}**${shadowTag}${cweTag} \`${loc}\`: ${summary}${rem}\n`;
 
     const reserve = 120;
     if (out.length + block.length + reserve > maxChars) {

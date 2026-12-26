@@ -233,6 +233,7 @@ import {
 } from "./yaml-config";
 import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
+import { tagShadowFindings } from "@/lib/policies/enforcement-mode";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -2377,8 +2378,8 @@ export async function processScanJob(
   });
 
   if (repositoryYamlConfig?.minSeverity) {
-    const overriddenBeforeFilter = applyPolicySeverityOverrides(
-      allFindings,
+    const overriddenBeforeFilter = tagShadowFindings(
+      applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
       effectiveActivePolicies,
     );
     allFindings.splice(0, allFindings.length, ...overriddenBeforeFilter);
@@ -2389,7 +2390,10 @@ export async function processScanJob(
     );
     allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
   } else {
-    const overriddenFindings = applyPolicySeverityOverrides(allFindings, effectiveActivePolicies);
+    const overriddenFindings = tagShadowFindings(
+      applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
+      effectiveActivePolicies,
+    );
     allFindings.splice(0, allFindings.length, ...overriddenFindings);
   }
 

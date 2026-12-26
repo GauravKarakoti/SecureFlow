@@ -13,7 +13,14 @@ import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
 import { PolicyCreateModal } from "./policy-create-modal";
 import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
-import { deletePolicy, overridePolicySeverity, resetPolicySeverity, togglePolicy } from "./actions";
+import {
+  deletePolicy,
+  overridePolicySeverity,
+  resetPolicySeverity,
+  setPolicyEnforcementMode,
+  togglePolicy,
+} from "./actions";
+import { resolveEffectiveEnforcementMode } from "@/lib/policies/enforcement-mode";
 import { getTranslations } from "@/lib/i18n/server";
 import { BUILT_IN_POLICIES, isBuiltInPolicyName } from "@/lib/policies/built-in";
 import { resolveEffectivePolicySeverity } from "@/lib/policies/severity-override";
@@ -55,6 +62,10 @@ export default async function PoliciesPage(props?: {
     const isActive = toggle ? toggle.isActive : template.isDefault;
     const severityOverride = toggle?.severityOverride ?? null;
     const effectiveSeverity = resolveEffectivePolicySeverity(template.severity, severityOverride);
+    const enforcementMode = resolveEffectiveEnforcementMode(
+      template.enforcementMode,
+      toggle?.enforcementMode,
+    );
 
     return {
       ...template,
@@ -62,6 +73,7 @@ export default async function PoliciesPage(props?: {
       severity: effectiveSeverity,
       defaultSeverity: template.severity,
       severityOverride,
+      enforcementMode,
     };
   });
 
@@ -82,6 +94,7 @@ export default async function PoliciesPage(props?: {
     defaultSeverity: policy.defaultSeverity,
     severityOverride: policy.severityOverride,
     action: policy.action,
+    enforcementMode: policy.enforcementMode,
     rules: policy.rules,
     category: policy.category ?? null,
     helpUrl: policy.helpUrl ?? null,
@@ -104,7 +117,10 @@ export default async function PoliciesPage(props?: {
             >
               Rules Reference
             </a>
-            <Link href="/docs#severity-levels" className="text-primary underline underline-offset-4">
+            <Link
+              href="/docs#severity-levels"
+              className="text-primary underline underline-offset-4"
+            >
               Severity levels &amp; blocking guide
             </Link>
           </p>
@@ -176,8 +192,8 @@ export default async function PoliciesPage(props?: {
         canTest={canEditPolicies}
       />
 
-      {/* Policy Effectiveness & Dismissal Analytics Report (#2019) */}
-      <PolicyEffectivenessCard />
+      {/* Policy Effectiveness & Dismissal Analytics Report (#2019, #3201) */}
+      <PolicyEffectivenessCard canToggle={canTogglePolicies} />
 
       <PolicyCatalog
         policies={catalogItems}
@@ -190,6 +206,7 @@ export default async function PoliciesPage(props?: {
         deleteAction={deletePolicy}
         overrideSeverityAction={overridePolicySeverity}
         resetSeverityAction={resetPolicySeverity}
+        setEnforcementModeAction={setPolicyEnforcementMode}
       />
     </div>
   );
