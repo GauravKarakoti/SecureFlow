@@ -13,6 +13,7 @@ import {
 import { normalizeFindingTypeLabel } from "@/lib/finding-taxonomy";
 import { normalizeSeverity, type Severity, type StoredSeverity } from "@/lib/severity";
 import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
+import { tagShadowFindings } from "@/lib/policies/enforcement-mode";
 import {
   parseUnifiedPatch,
   renderNumberedLines,
@@ -135,6 +136,10 @@ export type ScanFinding = {
   sources?: Array<"deterministic" | "model">;
   /** Attached LLM explanation when a model duplicate merges into a deterministic finding (#2926). */
   modelExplanation?: string;
+  /** True when the finding originated from a shadow-mode policy (#3201). */
+  isShadow?: boolean;
+  shadowPolicyId?: string;
+  shadowPolicyName?: string;
 };
 
 export interface FileChange {
@@ -567,6 +572,7 @@ export interface ScannerPolicy {
   severity?: string;
   defaultSeverity?: string;
   severityOverride?: string | null;
+  enforcementMode?: string;
   rules?: unknown;
   description: string;
   [key: string]: unknown;
@@ -1827,7 +1833,10 @@ CRITICAL RULES:
       proximityLines: effectiveDedupProximityLines,
     });
     this.lastMergeDecisions = dedupResult.mergeDecisions;
-    const combinedFindings = applyPolicySeverityOverrides(dedupResult.findings, activePolicies);
+    const combinedFindings = tagShadowFindings(
+      applyPolicySeverityOverrides(dedupResult.findings, activePolicies),
+      activePolicies,
+    );
     const suppressionResult = applyInlineSuppression(combinedFindings, files);
     this.lastSuppressionResult = suppressionResult;
     this.lastSkippedFiles = skippedFiles;

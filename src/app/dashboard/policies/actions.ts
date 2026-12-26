@@ -30,6 +30,13 @@ import {
 } from "@/lib/policies/severity-override";
 import { toStoredSeverity, type StoredSeverity } from "@/lib/severity";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
+import {
+  POLICY_ENFORCEMENT_MODE_ACTION,
+  resolveEffectiveEnforcementMode,
+  setPolicyEnforcementModeSchema,
+  type PolicyEnforcementMode,
+  type PolicyEnforcementResult,
+} from "@/lib/policies/enforcement-mode";
 
 /**
  * Enable or disable one policy rule for the signed-in user.
@@ -207,8 +214,18 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
     };
   }
 
-  const { name, description, severity, action, rules, enabled, complianceTags, helpUrl, guidance } =
-    parsed.data;
+  const {
+    name,
+    description,
+    severity,
+    action,
+    rules,
+    enabled,
+    enforcementMode,
+    complianceTags,
+    helpUrl,
+    guidance,
+  } = parsed.data;
 
   try {
     const created = await prisma.$transaction(async (tx: any) => {
@@ -229,6 +246,7 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
           description,
           severity: severity as any,
           action,
+          enforcementMode: enforcementMode as any,
           rules: rules as any,
           complianceTags,
           isDefault: enabled,
@@ -244,11 +262,12 @@ export async function createPolicy(input: unknown): Promise<CreatePolicyResult> 
             policyTemplateId: template.id,
           },
         },
-        update: { isActive: enabled },
+        update: { isActive: enabled, enforcementMode: enforcementMode as any },
         create: {
           userId,
           policyTemplateId: template.id,
           isActive: enabled,
+          enforcementMode: enforcementMode as any,
         },
       });
 
@@ -961,4 +980,166 @@ export async function resetPolicySeverity(input: unknown): Promise<PolicySeverit
   }
 
   return applyUserPolicySeverityOverride(parsed.data.templateId, null);
+}
+
+/**
+ * Switch a policy between `ENFORCE` and `SHADOW` mode for the signed-in user/org
+ * in a single action recorded in Vault Logs (#3201).
+ */
+export async function setPolicyEnforcementMode(input: unknown): Promise<PolicyEnforcementResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return {
+      ok: false,
+      error: "Your session has expired. Sign in again to change enforcement mode.",
+    };
+  }
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  if (!can(effectiveUser, null, "policies:toggle")) {
+    return {
+      ok: false,
+      error: "Permission denied: You do not have permission to change policy enforcement mode.",
+    };
+  }
+  const userId = session.user.id;
+
+  const parsed = setPolicyEnforcementModeSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message || "Invalid policy enforcement mode.",
+    };
+  }
+
+  const { templateId, enforcementMode: nextMode } = parsed.data;
+
+  const template = await prisma.policyTemplate.findUnique({
+    where: { id: templateId },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      severity: true,
+      action: true,
+      enforcementMode: true,
+      rules: true,
+      isDefault: true,
+      helpUrl: true,
+      guidance: true,
+    },
+  });
+
+  if (!template) {
+    return { ok: false, error: TOGGLE_ERRORS.notFound };
+  }
+
+  let previousMode: PolicyEnforcementMode = resolveEffectiveEnforcementMode(
+    template.enforcementMode,
+  );
+
+  try {
+    await prisma.$transaction(async (tx: any) => {
+      let existingToggle: { isActive?: boolean; enforcementMode?: unknown } | null = null;
+      if (typeof tx.userPolicyToggle?.findUnique === "function") {
+        existingToggle = await tx.userPolicyToggle.findUnique({
+          where: {
+            userId_policyTemplateId: {
+              userId,
+              policyTemplateId: templateId,
+            },
+          },
+          select: { isActive: true, enforcementMode: true },
+        });
+      } else if (typeof tx.userPolicyToggle?.findFirst === "function") {
+        existingToggle = await tx.userPolicyToggle.findFirst({
+          where: { userId, policyTemplateId: templateId },
+          select: { isActive: true, enforcementMode: true },
+        });
+      }
+
+      previousMode = resolveEffectiveEnforcementMode(
+        template.enforcementMode,
+        existingToggle?.enforcementMode,
+      );
+
+      await tx.userPolicyToggle.upsert({
+        where: {
+          userId_policyTemplateId: {
+            userId,
+            policyTemplateId: templateId,
+          },
+        },
+        update: {
+          enforcementMode: nextMode as any,
+        },
+        create: {
+          userId,
+          policyTemplateId: templateId,
+          isActive: Boolean(existingToggle?.isActive ?? template.isDefault),
+          enforcementMode: nextMode as any,
+        },
+      });
+
+      if (tx.auditLog && typeof tx.auditLog.create === "function") {
+        await tx.auditLog.create({
+          data: sanitizeAuditLogInput({
+            userId,
+            action: POLICY_ENFORCEMENT_MODE_ACTION,
+            resource: `policy:${template.name}`,
+            decision: nextMode === "ENFORCE" ? "ENFORCED" : "SHADOW",
+            metadata: {
+              policyTemplateId: template.id,
+              policyName: template.name,
+              previousMode,
+              newMode: nextMode,
+              switchedToEnforce: previousMode === "SHADOW" && nextMode === "ENFORCE",
+            },
+          }),
+        });
+      }
+
+      if (tx.policyVersion && typeof tx.policyVersion.create === "function") {
+        const latestVersion =
+          typeof tx.policyVersion.findFirst === "function"
+            ? await tx.policyVersion.findFirst({
+                where: { policyTemplateId: templateId },
+                orderBy: { versionNumber: "desc" },
+                select: { versionNumber: true },
+              })
+            : null;
+        const nextVersionNumber = (latestVersion?.versionNumber ?? 0) + 1;
+        await tx.policyVersion.create({
+          data: {
+            policyTemplateId: templateId,
+            userId,
+            versionNumber: nextVersionNumber,
+            name: template.name,
+            description: template.description ?? "",
+            severity: template.severity as any,
+            action: template.action ?? "REVIEW REQUIRED",
+            enforcementMode: nextMode as any,
+            rules: template.rules ?? [],
+            ...(template.helpUrl !== undefined ? { helpUrl: template.helpUrl } : {}),
+            ...(template.guidance !== undefined ? { guidance: template.guidance } : {}),
+            isActive: Boolean(existingToggle?.isActive ?? template.isDefault),
+            changeType: nextMode === "ENFORCE" ? "ENFORCE_MODE" : "SHADOW_MODE",
+          },
+        });
+      }
+    });
+  } catch (err) {
+    console.error("[Policies] Failed to update enforcement mode:", (err as Error)?.message);
+    return { ok: false, error: "Failed to update policy enforcement mode. Please try again." };
+  }
+
+  revalidatePath("/dashboard/policies");
+  revalidatePath("/dashboard/audit");
+  revalidatePath("/dashboard");
+  await invalidatePolicyCache(userId);
+
+  return {
+    ok: true,
+    enforcementMode: nextMode,
+    previousMode,
+  };
 }

@@ -90,6 +90,10 @@ export interface FindingRow {
   lastSeenAt?: Date | null;
   /** Set once a person confirmed the secret was rotated (#2466). */
   rotationConfirmedAt?: Date | null;
+  /** True when originated from a shadow-mode policy (#3201). */
+  isShadow?: boolean;
+  shadowPolicyId?: string | null;
+  shadowPolicyName?: string | null;
   rotationConfirmedById?: string | null;
   rotationNote?: string | null;
   /** `pending` for a resolved secret with no confirmation, `confirmed` after one (#2466). */
@@ -450,6 +454,13 @@ export async function getUserFindings(
         finding.isBaseline || finding.tag === "BASELINE" || finding.source === "BASELINE",
       ),
       isPostMerge: finding.tag === "POST_MERGE" || finding.source === "POST_MERGE",
+      ...(finding.isShadow
+        ? {
+            isShadow: true,
+            ...(finding.shadowPolicyId ? { shadowPolicyId: finding.shadowPolicyId } : {}),
+            ...(finding.shadowPolicyName ? { shadowPolicyName: finding.shadowPolicyName } : {}),
+          }
+        : {}),
       ...resolveFindingCategories({
         cwe: finding.cwe,
         owaspCategory: finding.owaspCategory,

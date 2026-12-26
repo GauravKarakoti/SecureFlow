@@ -231,6 +231,7 @@ import {
 } from "./yaml-config";
 import { BUILT_IN_POLICIES } from "@/lib/policies/built-in";
 import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
+import { tagShadowFindings } from "@/lib/policies/enforcement-mode";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
@@ -1561,7 +1562,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(userDumpFindings);
-  
+
   // Ensure deterministic framework config credential rules run (#3065)
   const frameworkConfigOptions = resolveFrameworkConfigRuleOptions(repositoryGateConfig);
   const frameworkConfigFindings = await runGuardedRule("framework-config-rules", () =>
@@ -1573,7 +1574,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(frameworkConfigFindings);
-  
+
   // Ensure deterministic social & gaming platform app secret rules run (#3067)
   const socialGamingOptions = resolveSocialGamingRuleOptions(repositoryGateConfig);
   const socialGamingFindings = await runGuardedRule("social-gaming-secrets-rules", () =>
@@ -1585,7 +1586,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(socialGamingFindings);
-  
+
   // Ensure deterministic application framework session & encryption secret rules run (#3066)
   const frameworkSecretOptions = resolveFrameworkSecretRuleOptions(repositoryGateConfig);
   const frameworkSecretFindings = await runGuardedRule("framework-secrets-rules", () =>
@@ -1597,7 +1598,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(frameworkSecretFindings);
-  
+
   // Ensure deterministic Apple .p8, Google OAuth & Firebase Admin credential file rules run (#3068)
   const credentialFileOptions = resolveCredentialFileRuleOptions(repositoryGateConfig);
   const credentialFileFindings = await runGuardedRule("credential-file-rules", () =>
@@ -1609,7 +1610,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(credentialFileFindings);
-  
+
   // Ensure deterministic DNS & CDN token rules run (#3069)
   const dnsCdnOptions = resolveDnsCdnRuleOptions(repositoryGateConfig);
   const dnsCdnFindings = await runGuardedRule("dns-cdn-rules", () =>
@@ -1621,7 +1622,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dnsCdnFindings);
-  
+
   // Ensure deterministic message broker & search engine credential rules run (#3070)
   const brokerSearchOptions = resolveBrokerSearchRuleOptions(repositoryGateConfig);
   const brokerSearchFindings = await runGuardedRule("broker-search-rules", () =>
@@ -1633,7 +1634,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(brokerSearchFindings);
-  
+
   // Ensure deterministic auth provider & CMS secret rules run (#3071)
   const authCmsOptions = resolveAuthCmsSecretRuleOptions(repositoryGateConfig);
   const authCmsFindings = await runGuardedRule("auth-cms-secrets-rules", () =>
@@ -1645,7 +1646,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(authCmsFindings);
-  
+
   // Ensure deterministic cryptocurrency exchange credential rules run (#3072)
   const cryptoExchangeOptions = resolveCryptoExchangeRuleOptions(repositoryGateConfig);
   const cryptoExchangeFindings = await runGuardedRule("crypto-exchange-rules", () =>
@@ -1681,7 +1682,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dockerAuthFindings);
-  
+
   // Ensure deterministic password manager vault export rules run (#3062)
   const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);
   const passwordManagerFindings = await runGuardedRule("password-manager-rules", () =>
@@ -1982,7 +1983,7 @@ export async function processScanJob(
     logger.warn(`[ScanEngine] ${ma.notice}`);
   }
   mergeDeterministicFindings(mailArchiveInspection.findings);
-  
+
   // Ensure deterministic IoT/embedded WiFi, MQTT & Home Assistant secrets.yaml rules are present (#3073)
   const iotOptions = resolveIotEmbeddedRuleOptions(repositoryGateConfig);
   const iotFindings = runIotEmbeddedRules(fileChanges, {
@@ -1992,7 +1993,7 @@ export async function processScanJob(
     customPlaceholders,
   });
   mergeDeterministicFindings(iotFindings);
-  
+
   // Ensure deterministic data science, experiment tracking & .Renviron credential rules are present (#3074)
   const dataScienceOptions = resolveDataScienceRuleOptions(repositoryGateConfig);
   const dataScienceFindings = runDataScienceCredentialRules(fileChanges, {
@@ -2002,7 +2003,7 @@ export async function processScanJob(
     customPlaceholders,
   });
   mergeDeterministicFindings(dataScienceFindings);
-  
+
   // Ensure deterministic legacy mail, LDAP, FTP/SFTP, rsync & curl credential rules are present (#3075)
   const legacyCredOptions = resolveLegacyCredentialRuleOptions(repositoryGateConfig);
   const legacyCredFindings = inspectLegacyCredentials(fileChanges, {
@@ -2012,7 +2013,7 @@ export async function processScanJob(
     customPlaceholders,
   });
   mergeDeterministicFindings(legacyCredFindings);
-  
+
   // Ensure deterministic committed shell/editor history file checks are present (#3076)
   const historyFileOptions = resolveHistoryFileRuleOptions(repositoryGateConfig);
   const historyFindings = inspectHistoryFiles(fileChanges, {
@@ -2364,8 +2365,8 @@ export async function processScanJob(
   });
 
   if (repositoryYamlConfig?.minSeverity) {
-    const overriddenBeforeFilter = applyPolicySeverityOverrides(
-      allFindings,
+    const overriddenBeforeFilter = tagShadowFindings(
+      applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
       effectiveActivePolicies,
     );
     allFindings.splice(0, allFindings.length, ...overriddenBeforeFilter);
@@ -2376,7 +2377,10 @@ export async function processScanJob(
     );
     allFindings.splice(0, allFindings.length, ...filteredByMinSeverity);
   } else {
-    const overriddenFindings = applyPolicySeverityOverrides(allFindings, effectiveActivePolicies);
+    const overriddenFindings = tagShadowFindings(
+      applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
+      effectiveActivePolicies,
+    );
     allFindings.splice(0, allFindings.length, ...overriddenFindings);
   }
 

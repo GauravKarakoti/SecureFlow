@@ -1189,6 +1189,23 @@ function FindingsClientInner({
                                             POST_MERGE
                                           </Badge>
                                         )}
+                                        {finding.isShadow && (
+                                          <Badge
+                                            variant="outline"
+                                            title={
+                                              finding.shadowPolicyName
+                                                ? `Shadow mode policy: ${finding.shadowPolicyName}`
+                                                : "Shadow mode policy finding (non-blocking)"
+                                            }
+                                            className="border-sky-500/40 bg-sky-500/10 text-sky-900 dark:text-sky-300 font-mono text-[10px] shrink-0 uppercase py-0 px-1.5 h-4"
+                                            data-testid="finding-shadow-badge"
+                                          >
+                                            SHADOW
+                                            {finding.shadowPolicyName
+                                              ? ` · ${finding.shadowPolicyName}`
+                                              : ""}
+                                          </Badge>
+                                        )}
                                         {preferences.visibleColumns.language && (
                                           <Badge
                                             variant="outline"
