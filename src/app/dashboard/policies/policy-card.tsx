@@ -52,6 +52,7 @@ export function PolicyCard({
   defaultSeverity,
   severityOverride,
   action,
+  enforcementMode = "ENFORCE",
   rules,
   helpUrl,
   guidance,
@@ -62,10 +63,15 @@ export function PolicyCard({
   deleteAction,
   overrideSeverityAction,
   resetSeverityAction,
+  setEnforcementModeAction,
 }: any) {
   const baseDefaultSeverity = defaultSeverity || severity;
   const [effectiveSeverity, setEffectiveSeverity] = useState<string>(severity);
   const [isSeverityUpdating, setIsSeverityUpdating] = useState(false);
+  const [currentMode, setCurrentMode] = useState<"ENFORCE" | "SHADOW">(
+    String(enforcementMode).toUpperCase() === "SHADOW" ? "SHADOW" : "ENFORCE",
+  );
+  const [isModeUpdating, setIsModeUpdating] = useState(false);
   const isSeverityOverridden = Boolean(
     baseDefaultSeverity &&
     effectiveSeverity !== baseDefaultSeverity &&
@@ -221,6 +227,46 @@ export function PolicyCard({
     }
   };
 
+  const handleEnforcementModeChange = async (nextMode: "ENFORCE" | "SHADOW") => {
+    if (!canToggle || typeof setEnforcementModeAction !== "function") return;
+    const prev = currentMode;
+    setCurrentMode(nextMode);
+    setIsModeUpdating(true);
+    try {
+      const result = await setEnforcementModeAction({
+        templateId: id,
+        enforcementMode: nextMode,
+      });
+      if (!result?.ok) {
+        setCurrentMode(prev);
+        toast({
+          variant: "destructive",
+          title: "Enforcement mode update failed",
+          description: result?.error ?? "Could not update policy enforcement mode.",
+        });
+      } else {
+        const savedMode =
+          String(result.enforcementMode ?? nextMode).toUpperCase() === "SHADOW"
+            ? "SHADOW"
+            : "ENFORCE";
+        setCurrentMode(savedMode);
+        toast({
+          title: savedMode === "ENFORCE" ? "Policy switched to Enforce" : "Policy set to Shadow",
+          description: `"${title}" is now in ${savedMode === "ENFORCE" ? "Enforce" : "Shadow"} mode.`,
+        });
+      }
+    } catch (err: any) {
+      setCurrentMode(prev);
+      toast({
+        variant: "destructive",
+        title: "Enforcement mode update failed",
+        description: err?.message ?? "Could not update policy enforcement mode.",
+      });
+    } finally {
+      setIsModeUpdating(false);
+    }
+  };
+
   return (
     <Card
       className={`glass-card group relative overflow-hidden flex flex-col rounded-sm transition-all duration-300 ${optimisticActive ? "border-primary/40 shadow-[0_0_24px_hsl(var(--primary)/0.12)]" : "border-border bg-card/80"}`}
@@ -287,6 +333,17 @@ export function PolicyCard({
               <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
             )}
             <span>{action}</span>
+          </Badge>
+          <Badge
+            variant="outline"
+            data-testid={`policy-mode-badge-${id}`}
+            className={`mt-0.5 text-[10px] tracking-widest rounded-sm gap-1 ${
+              currentMode === "SHADOW"
+                ? "border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                : "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+            }`}
+          >
+            <span>{currentMode === "SHADOW" ? "Shadow" : "Enforce"}</span>
           </Badge>
           <CweBadge cwe={policyGuidance.cwe} className="mt-0.5" />
           <OwaspBadge owasp={policyGuidance.owasp} className="mt-0.5" />
@@ -416,6 +473,38 @@ export function PolicyCard({
             >
               Reset
             </Button>
+          )}
+          {canToggle && typeof setEnforcementModeAction === "function" && (
+            <>
+              <select
+                aria-label={`Enforcement mode for ${title}`}
+                data-testid={`policy-mode-select-${id}`}
+                value={currentMode}
+                disabled={isModeUpdating}
+                onChange={(e) =>
+                  void handleEnforcementModeChange(
+                    e.target.value === "SHADOW" ? "SHADOW" : "ENFORCE",
+                  )
+                }
+                className="ms-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-mono uppercase text-foreground"
+              >
+                <option value="ENFORCE">ENFORCE</option>
+                <option value="SHADOW">SHADOW</option>
+              </select>
+              {currentMode === "SHADOW" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isModeUpdating}
+                  onClick={() => void handleEnforcementModeChange("ENFORCE")}
+                  data-testid={`switch-to-enforce-${id}`}
+                  className="h-6 px-2 text-[10px] font-mono uppercase border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                >
+                  Switch to Enforce
+                </Button>
+              )}
+            </>
           )}
         </div>
         <div className="flex items-center gap-1.5">

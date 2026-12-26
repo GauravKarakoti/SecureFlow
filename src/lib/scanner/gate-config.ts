@@ -465,6 +465,18 @@ export interface GateConfig {
   webserverRulesEnabled?: boolean;
   /** Toggle deterministic Docker & Kubernetes registry auth config rules (#3061). Default true. */
   dockerAuthRulesEnabled?: boolean;
+  /** Toggle deterministic mass assignment rules (#3191). Default true. */
+  massAssignmentRulesEnabled?: boolean;
+  /** Toggle deterministic unauthenticated mutating route rules (#3192). Default true. */
+  missingAuthRouteRulesEnabled?: boolean;
+  /** Custom auth helper names allowed for route auth checks (#3192). */
+  missingAuthRouteHelpers?: string[];
+  /** Toggle deterministic WebSocket CSWSH origin & auth rules (#3194). Default true. */
+  websocketRulesEnabled?: boolean;
+  /** Toggle deterministic AndroidManifest.xml security rules (#3195). Default true. */
+  androidManifestRulesEnabled?: boolean;
+  /** Toggle deterministic dependency confusion & registry configuration rules (#3198). Default true. */
+  dependencyConfusionRulesEnabled?: boolean;
   /** Toggle deterministic password manager export rules (#3062). Default true. */
   passwordManagerRulesEnabled?: boolean;
   /** Allowlisted sample/template paths for password manager exports (#3062). */
@@ -882,7 +894,44 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-  dockerAuth?:
+    dockerAuth?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  missingAuthRoute?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        authHelpers?: string[];
+        helpers?: string[];
+      };
+  websocket?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  androidManifest?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dependencyConfusion?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  massAssignment?:
     | boolean
     | {
         enabled?: boolean;
@@ -1230,7 +1279,44 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-  dockerAuth?:
+    dockerAuth?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  missingAuthRoute?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        authHelpers?: string[];
+        helpers?: string[];
+      };
+  websocket?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  androidManifest?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  dependencyConfusion?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  massAssignment?:
     | boolean
     | {
         enabled?: boolean;
@@ -2209,6 +2295,31 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const dockerAuthRulesEnabled = ruleDisable.familyEnabled.dockerAuth;
+  const massAssignmentRulesEnabled = ruleDisable.familyEnabled.massAssignment;
+  const missingAuthRouteRulesEnabled = ruleDisable.familyEnabled.missingAuthRoute;
+  let missingAuthRouteHelpers: string[] | undefined = undefined;
+  const rawMissingAuthRoute = ruleDisable.rawFamilyValues.missingAuthRoute;
+  if (
+    rawMissingAuthRoute &&
+    typeof rawMissingAuthRoute === "object" &&
+    !Array.isArray(rawMissingAuthRoute)
+  ) {
+    const marObj = rawMissingAuthRoute as Record<string, unknown>;
+    const rawList = Array.isArray(marObj.authHelpers)
+      ? marObj.authHelpers
+      : Array.isArray(marObj.helpers)
+        ? marObj.helpers
+        : undefined;
+    if (rawList) {
+      missingAuthRouteHelpers = rawList
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim())
+        .filter(Boolean);
+    }
+  }
+  const websocketRulesEnabled = ruleDisable.familyEnabled.websocket;
+  const androidManifestRulesEnabled = ruleDisable.familyEnabled.androidManifest;
+  const dependencyConfusionRulesEnabled = ruleDisable.familyEnabled.dependencyConfusion;
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
   const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
@@ -2886,6 +2997,14 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(dockerAuthRulesEnabled !== undefined ? { dockerAuthRulesEnabled } : {}),
+    ...(massAssignmentRulesEnabled !== undefined ? { massAssignmentRulesEnabled } : {}),
+    ...(missingAuthRouteRulesEnabled !== undefined ? { missingAuthRouteRulesEnabled } : {}),
+    ...(missingAuthRouteHelpers && missingAuthRouteHelpers.length > 0
+      ? { missingAuthRouteHelpers }
+      : {}),
+    ...(websocketRulesEnabled !== undefined ? { websocketRulesEnabled } : {}),
+    ...(androidManifestRulesEnabled !== undefined ? { androidManifestRulesEnabled } : {}),
+    ...(dependencyConfusionRulesEnabled !== undefined ? { dependencyConfusionRulesEnabled } : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
       ? { passwordManagerAllowlist }
@@ -3600,6 +3719,76 @@ export function resolveDockerAuthRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "dockerAuth",
+  );
+}
+
+/**
+ * Resolves options for deterministic CWE-915 mass assignment rules (#3191).
+ */
+export function resolveMassAssignmentRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "massAssignment",
+  );
+}
+
+/**
+ * Resolves options and custom auth helpers for deterministic unauthenticated route rules (#3192).
+ */
+export function resolveMissingAuthRouteRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  authHelpers: string[];
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "missingAuthRoute",
+  );
+  return {
+    ...base,
+    authHelpers: config?.missingAuthRouteHelpers ?? [],
+  };
+}
+
+/**
+ * Resolves options for deterministic WebSocket CSWSH origin & auth rules (#3194).
+ */
+export function resolveWebSocketRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "websocket",
+  );
+}
+
+/**
+ * Resolves options for deterministic AndroidManifest.xml security rules (#3195).
+ */
+export function resolveAndroidManifestRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "androidManifest",
+  );
+}
+
+/**
+ * Resolves options for deterministic dependency confusion & registry config rules (#3198).
+ */
+export function resolveDependencyConfusionRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "dependencyConfusion",
   );
 }
 

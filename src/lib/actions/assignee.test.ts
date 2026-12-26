@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-let mockSession: { user: { id: string } } | null = { user: { id: "user-owner" } };
+let mockSession: {
+  user: { id: string; roles?: string[]; organizationRole?: string; name?: string };
+} | null = { user: { id: "user-owner" } };
 
 vi.mock("@/auth", () => ({
   auth: vi.fn(async () => mockSession),
@@ -10,9 +12,17 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
+const mockInvalidateUserAuditFilters = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/audit/user-filter-cache", () => ({
+  invalidateCachedUserFilters: (...args: unknown[]) => mockInvalidateUserAuditFilters(...args),
+}));
+
 const mockRepoFindUnique = vi.hoisted(() => vi.fn());
 const mockUserFindUnique = vi.hoisted(() => vi.fn());
 const mockUserFindMany = vi.hoisted(() => vi.fn());
+const mockOrgMemberFindUnique = vi.hoisted(() => vi.fn());
+const mockOrgMemberFindMany = vi.hoisted(() => vi.fn());
+const mockTriageFindUnique = vi.hoisted(() => vi.fn());
 const mockTriageUpsert = vi.hoisted(() => vi.fn());
 const mockTriageFindMany = vi.hoisted(() => vi.fn());
 const mockTriageUpdate = vi.hoisted(() => vi.fn());
@@ -23,7 +33,12 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     repository: { findUnique: mockRepoFindUnique },
     user: { findUnique: mockUserFindUnique, findMany: mockUserFindMany },
+    organizationMember: {
+      findUnique: mockOrgMemberFindUnique,
+      findMany: mockOrgMemberFindMany,
+    },
     findingTriage: {
+      findUnique: mockTriageFindUnique,
       upsert: mockTriageUpsert,
       findMany: mockTriageFindMany,
       update: mockTriageUpdate,
@@ -105,6 +120,9 @@ describe("assignee actions (#1921)", () => {
       },
     ]);
 
+    mockTriageFindUnique.mockResolvedValue(null);
+    mockOrgMemberFindUnique.mockResolvedValue(null);
+    mockOrgMemberFindMany.mockResolvedValue([]);
     mockTriageUpsert.mockResolvedValue({ id: "triage-1" });
     mockAuditCreate.mockResolvedValue({});
   });
@@ -301,6 +319,126 @@ describe("assignee actions (#1921)", () => {
         data: { assigneeId: null },
       });
       expect(mockAuditCreate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("installation membership, role permissions, open check, and Vault Logs (#3204)", () => {
+    it("rejects VIEWER role callers even when they belong to the same installation", async () => {
+      mockSession = { user: { id: "user-viewer", roles: ["VIEWER"], organizationRole: "VIEWER" } };
+      mockOrgMemberFindUnique.mockImplementation(
+        async ({ where }: { where: { userId: string } }) => {
+          if (where.userId === "user-owner" || where.userId === "user-viewer") {
+            return { organizationSlug: "acme-org", role: "VIEWER" };
+          }
+          return null;
+        },
+      );
+
+      const res = await assignFinding({
+        repositoryId: "repo-1",
+        fingerprint: "fp-1",
+        assigneeId: "user-owner",
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/permission denied/i);
+      expect(mockTriageUpsert).not.toHaveBeenCalled();
+    });
+
+    it("restricts assignment strictly to members of the same installation", async () => {
+      mockOrgMemberFindUnique.mockImplementation(
+        async ({ where }: { where: { userId: string } }) => {
+          if (where.userId === "user-owner" || where.userId === "user-member") {
+            return { organizationSlug: "acme-org", role: "ADMIN" };
+          }
+          if (where.userId === "user-other-org") {
+            return { organizationSlug: "other-org", role: "ADMIN" };
+          }
+          return null;
+        },
+      );
+      mockOrgMemberFindMany.mockResolvedValue([
+        {
+          user: {
+            id: "user-member",
+            name: "Member Eve",
+            email: "eve@acme.test",
+            codename: null,
+            image: null,
+          },
+        },
+      ]);
+      mockUserFindUnique.mockResolvedValueOnce({
+        id: "user-member",
+        email: "eve@acme.test",
+        name: "Member Eve",
+      });
+
+      const assignable = await getAssignableUsers("repo-1");
+      expect(assignable.map((u) => u.id)).toEqual(["user-owner", "user-member"]);
+
+      const crossInstallFail = await assignFinding({
+        repositoryId: "repo-1",
+        fingerprint: "fp-1",
+        assigneeId: "user-other-org",
+      });
+      expect(crossInstallFail.ok).toBe(false);
+      expect(crossInstallFail.error).toMatch(/does not have access/i);
+
+      const sameInstallOk = await assignFinding({
+        repositoryId: "repo-1",
+        fingerprint: "fp-1",
+        assigneeId: "user-member",
+      });
+      expect(sameInstallOk.ok).toBe(true);
+      expect(mockAuditCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: "FINDING_ASSIGN",
+            decision: "ASSIGNED",
+          }),
+        }),
+      );
+      expect(mockInvalidateUserAuditFilters).toHaveBeenCalledWith("user-owner");
+    });
+
+    it("rejects assigning non-open (dismissed/resolved) findings", async () => {
+      mockTriageFindUnique.mockResolvedValueOnce({ status: "DISMISSED", assigneeId: null });
+
+      const res = await assignFinding({
+        repositoryId: "repo-1",
+        fingerprint: "fp-dismissed",
+        assigneeId: "user-admin",
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/only open findings/i);
+      expect(mockTriageUpsert).not.toHaveBeenCalled();
+    });
+
+    it("records unassignment in Vault Logs and invalidates audit filter cache", async () => {
+      mockTriageFindUnique.mockResolvedValueOnce({ status: "OPEN", assigneeId: "user-admin" });
+
+      const res = await assignFinding({
+        repositoryId: "repo-1",
+        fingerprint: "fp-1",
+        assigneeId: null,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(mockAuditCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: "FINDING_ASSIGN",
+            decision: "UNASSIGNED",
+            metadata: expect.objectContaining({
+              previousAssigneeId: "user-admin",
+              assigneeId: null,
+            }),
+          }),
+        }),
+      );
+      expect(mockInvalidateUserAuditFilters).toHaveBeenCalledWith("user-owner");
     });
   });
 });

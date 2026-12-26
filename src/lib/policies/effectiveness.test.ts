@@ -288,4 +288,97 @@ describe("Policy Effectiveness Calculations (#2019)", () => {
       expect(csv).toContain("Policy ID,Policy Name,Severity,Status,Active,Total Findings");
     });
   });
+
+  describe("shadow policy would-have-blocked PR impact (#3201)", () => {
+    it("counts distinct would-have-blocked PRs per policy without double-counting", () => {
+      const policies: PolicyTemplateInput[] = [
+        {
+          id: "pol-shadow",
+          name: "Strict Secret Check",
+          description: "Detects secrets in commits",
+          severity: "CRITICAL",
+          isDefault: true,
+          enforcementMode: "SHADOW",
+        },
+        {
+          id: "pol-enforced",
+          name: "SQL Check",
+          description: "Detects SQL injection",
+          severity: "HIGH",
+          isDefault: true,
+          enforcementMode: "ENFORCE",
+        },
+      ];
+      const toggles = new Map<string, boolean>([
+        ["pol-shadow", true],
+        ["pol-enforced", true],
+      ]);
+      const findings: RawFindingWithTriage[] = [
+        {
+          id: "f1",
+          type: "SECRET",
+          severity: "CRITICAL",
+          fileLocation: "src/a.ts",
+          explanation: "Strict Secret Check match 1",
+          fingerprint: "fp-1",
+          pullRequestId: "pr-1",
+          isShadow: true,
+          shadowPolicyId: "pol-shadow",
+          shadowPolicyName: "Strict Secret Check",
+          createdAt: new Date("2026-12-20T10:00:00Z"),
+        },
+        {
+          id: "f2",
+          type: "SECRET",
+          severity: "CRITICAL",
+          fileLocation: "src/b.ts",
+          explanation: "Strict Secret Check match 2 (same PR)",
+          fingerprint: "fp-2",
+          pullRequestId: "pr-1",
+          isShadow: true,
+          shadowPolicyId: "pol-shadow",
+          shadowPolicyName: "Strict Secret Check",
+          createdAt: new Date("2026-12-20T10:05:00Z"),
+        },
+        {
+          id: "f3",
+          type: "SECRET",
+          severity: "HIGH",
+          fileLocation: "src/c.ts",
+          explanation: "Strict Secret Check on relaxed repo gate (blockOn CRITICAL)",
+          fingerprint: "fp-3",
+          pullRequestId: "pr-2",
+          isShadow: true,
+          shadowPolicyId: "pol-shadow",
+          shadowPolicyName: "Strict Secret Check",
+          gateConfig: { blockOn: "CRITICAL", reviewOn: "MEDIUM" },
+          createdAt: new Date("2026-12-21T10:00:00Z"),
+        },
+        {
+          id: "f4",
+          type: "SECRET",
+          severity: "HIGH",
+          fileLocation: "src/d.ts",
+          explanation: "Strict Secret Check on strict repo gate (blockOn HIGH)",
+          fingerprint: "fp-4",
+          pullRequestId: "pr-3",
+          isShadow: true,
+          shadowPolicyId: "pol-shadow",
+          shadowPolicyName: "Strict Secret Check",
+          gateConfig: { blockOn: "HIGH", reviewOn: "MEDIUM" },
+          createdAt: new Date("2026-12-22T10:00:00Z"),
+        },
+      ];
+
+      const summary = calculatePolicyMetrics(policies, toggles, findings, 7);
+      const shadowRow = summary.policies.find((p) => p.policyId === "pol-shadow")!;
+
+      expect(summary.periodDays).toBe(7);
+      expect(summary.shadowPolicies).toBe(1);
+      // pr-1 (CRITICAL >= CRITICAL) and pr-3 (HIGH >= HIGH) would have blocked; pr-2 (HIGH < CRITICAL) would not.
+      expect(shadowRow.shadowFindingsCount).toBe(4);
+      expect(shadowRow.wouldHaveBlockedPrCount).toBe(2);
+      expect(summary.totalWouldHaveBlockedPrs).toBe(2);
+    });
+  });
 });

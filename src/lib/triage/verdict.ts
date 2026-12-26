@@ -12,6 +12,7 @@ export interface StoredTriageFinding {
   explanation: string | null;
   lineStart: number | null;
   lineEnd: number | null;
+  isShadow?: boolean | null;
 }
 
 /** Re-evaluate the latest saved scan without re-running the scanner or AI. */
@@ -21,7 +22,7 @@ export function triagedVerdict(
   gate: GateConfig = DEFAULT_GATE_CONFIG,
 ) {
   const active = findings
-    .filter((finding) => !suppressedFingerprints.has(finding.fingerprint))
+    .filter((finding) => !suppressedFingerprints.has(finding.fingerprint) && !finding.isShadow)
     .map((finding): ScanFinding => ({
       type: finding.type,
       severity: normalizeSeverity(finding.severity),

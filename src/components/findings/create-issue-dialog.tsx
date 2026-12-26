@@ -36,27 +36,40 @@ export default function CreateIssueDialog({
 }: CreateIssueDialogProps) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
-  const [currentIssueUrl, setCurrentIssueUrl] = useState<string | null>(existingIssueUrl ?? null);
+  const [createdIssueUrl, setCreatedIssueUrl] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [labels, setLabels] = useState<string[]>([]);
   const [isLoadingPrefill, setIsLoadingPrefill] = useState(false);
   const [prefillLoaded, setPrefillLoaded] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isCreating, startCreateTransition] = useTransition();
 
+  const effectiveIssueUrl = createdIssueUrl ?? existingIssueUrl ?? null;
+
+  const openExistingIssue = (url: string) => {
+    setCreatedIssueUrl(url);
+    onIssueCreated?.(url);
+    setOpen(false);
+    if (typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  };
+
   const handleOpenChange = async (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (nextOpen && !prefillLoaded && !currentIssueUrl) {
+    if (nextOpen && !prefillLoaded && !effectiveIssueUrl) {
       setIsLoadingPrefill(true);
       setErrorMessage(null);
       try {
         const res = await getFindingIssuePrefill(findingId);
         if (res.ok) {
           if (res.alreadyCreated && res.issueUrl) {
-            setCurrentIssueUrl(res.issueUrl);
+            openExistingIssue(res.issueUrl);
           } else if (res.prefill) {
             setTitle(res.prefill.title);
             setBody(res.prefill.body);
+            setLabels(res.prefill.labels ?? []);
             setPrefillLoaded(true);
           }
         } else {
@@ -77,16 +90,23 @@ export default function CreateIssueDialog({
         const res = await createIssueForFinding(findingId, {
           title,
           body,
+          ...(labels.length > 0 ? { labels } : {}),
         });
 
         if (res.ok && res.issueUrl) {
-          setCurrentIssueUrl(res.issueUrl);
+          setCreatedIssueUrl(res.issueUrl);
           onIssueCreated?.(res.issueUrl);
           toast({
             title: "Issue Created",
             description: `Successfully created GitHub issue #${res.issueNumber}`,
           });
           setOpen(false);
+        } else if (res.alreadyCreated && res.issueUrl) {
+          openExistingIssue(res.issueUrl);
+          toast({
+            title: "Existing Issue Linked",
+            description: "Opened the existing GitHub issue for this finding.",
+          });
         } else {
           setErrorMessage(res.error || "Failed to create issue");
           toast({
@@ -108,15 +128,15 @@ export default function CreateIssueDialog({
   };
 
   // If an issue is already linked, render the link directly
-  if (currentIssueUrl) {
-    const issueNum = currentIssueUrl.split("/").pop();
+  if (effectiveIssueUrl) {
+    const issueNum = effectiveIssueUrl.split("/").pop();
     return (
       <a
-        href={currentIssueUrl}
+        href={effectiveIssueUrl}
         target="_blank"
         rel="noopener noreferrer"
         className={`inline-flex items-center gap-1.5 font-mono text-xs text-purple-800 dark:text-purple-400 hover:text-purple-900 dark:hover:text-purple-300 bg-purple-500/10 border border-purple-500/20 px-2.5 py-1 rounded-md hover:bg-purple-500/20 transition-colors shrink-0 ${className}`}
-        title={`Linked GitHub Issue: ${currentIssueUrl}`}
+        title={`Linked GitHub Issue: ${effectiveIssueUrl}`}
         data-testid="finding-issue-link"
         onClick={(e) => e.stopPropagation()}
       >

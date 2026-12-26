@@ -459,7 +459,7 @@ export default function FindingsToolbar({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ANY}>All assignees</SelectItem>
-            <SelectItem value="me">Assigned to me</SelectItem>
+            <SelectItem value="me">My findings</SelectItem>
             <SelectItem value="unassigned">Unassigned</SelectItem>
           </SelectContent>
         </Select>
