@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runAndroidManifestRules } from "./android-manifest-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
@@ -523,6 +524,17 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("android-manifest-")) {
+    return {
+      id: filename,
+      ruleId: "android-manifest-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: "app/src/main/AndroidManifest.xml",
+      content,
+      run: (files) => runAndroidManifestRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("ios-ats-")) {
     return {
       id: filename,

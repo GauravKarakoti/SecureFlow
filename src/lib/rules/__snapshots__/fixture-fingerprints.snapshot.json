@@ -65,6 +65,70 @@
         }
       ]
     },
+    "android-manifest-allow-backup.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-allow-backup.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_ALLOW_BACKUP"
+          ],
+          "fingerprint": "d10b79cca9963144f35ffcdab5569945f6074ec768202d14720aebb091c91a3c",
+          "dynamicFingerprint": "f34f147a5cba77131a91bcb800ae742084c1de7d5eb4f1890e1370ca176740a1"
+        }
+      ]
+    },
+    "android-manifest-cleartext.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-cleartext.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC"
+          ],
+          "fingerprint": "8cd7cdb099d1474fdadfe8ccb414a6bcd85bf3b0c8c17ad047f90d1be0cd478e",
+          "dynamicFingerprint": "65a400c9d2f44761edf5dbcde14c7b208af146225972c7d8feffbdc7486b9ef0"
+        }
+      ]
+    },
+    "android-manifest-debuggable.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-debuggable.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_DEBUGGABLE"
+          ],
+          "fingerprint": "0272fe3ce32efc77bb4ee5ccaa19124ed7412e2fbcbc9a0082a26aff536f47e0",
+          "dynamicFingerprint": "64da9cd648f0a6aeb4e8c4905a2257f75fb19c37ef9770ab06ed6d798ed1e3b1"
+        }
+      ]
+    },
+    "android-manifest-exported.vulnerable.xml": {
+      "ruleId": "android-manifest-rules",
+      "source": "src/lib/rules/fixtures/android-manifest-exported.vulnerable.xml",
+      "virtualPath": "app/src/main/AndroidManifest.xml",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT"
+          ],
+          "fingerprint": "e77a0a2f122f94f3346ad046755dff10ed8017035e308e94a4fc7174ec295cfe",
+          "dynamicFingerprint": "14a0d9baa81ffe15f2ca82f2a600bfc580bcff3171864159c11f9c304e0c9dfa"
+        }
+      ]
+    },
     "apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8": {
       "ruleId": "credential-file-rules",
       "source": "src/lib/rules/fixtures/apple-apns-AuthKey_9X8Y7Z6W5V.vulnerable.p8",

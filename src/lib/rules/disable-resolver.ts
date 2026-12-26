@@ -76,6 +76,7 @@ export type RuleFamilyKey =
   | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges"
+  | "androidManifest"
   | "dependencyConfusion";
 
 export interface RuleFamilySpec {
@@ -813,6 +814,19 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_BINANCE_CREDENTIALS",
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
+    ],
+  },
+  androidManifest: {
+    family: "androidManifest",
+    canonicalKey: "androidManifest",
+    keyAliases: ["androidManifest", "androidManifestRules", "manifest"],
+    topLevelFlag: "androidManifestRulesEnabled",
+    disableAliases: ["android-manifest", "androidManifest", "androidManifestRules"],
+    ruleIds: [
+      "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+      "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+      "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+      "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
     ],
   },
   dependencyConfusion: {

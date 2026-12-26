@@ -77,6 +77,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import { logger } from "@/lib/logger";
 import { withSpan } from "@/lib/tracing";
@@ -1094,6 +1095,10 @@ export class ArmorIQScanner {
             ruleName: "dependency-confusion-rules",
             run: () => runDependencyConfusionRules(files, { repositoryId }),
           },
+          {
+            ruleName: "android-manifest-rules",
+            run: () => runAndroidManifestRules(files, { repositoryId }),
+          },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
       );
@@ -2064,6 +2069,11 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runAndroidManifestRules,
+  scanSourceForAndroidManifest,
+  ANDROID_MANIFEST_RULE_IDS,
+} from "@/lib/rules/android-manifest-rules";
 export {
   runDependencyConfusionRules,
   DEPENDENCY_CONFUSION_RULE_IDS,

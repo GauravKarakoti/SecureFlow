@@ -3246,6 +3246,67 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── Android Manifest Rules (`src/lib/rules/android-manifest-rules.ts`) ─────
+  {
+    id: "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+    name: "AndroidManifest Debuggable Application Enabled",
+    family: "androidManifest",
+    cwe: "CWE-489",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_DEBUGGABLE"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:debuggable="true" on <application> elements in AndroidManifest.xml (downgraded to LOW on debug/test build variants).',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+    name: "AndroidManifest AllowBackup Enabled Without Backup Rules",
+    family: "androidManifest",
+    cwe: "CWE-926",
+    defaultSeverity: "MEDIUM",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_ALLOW_BACKUP"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:allowBackup="true" on <application> when neither android:fullBackupContent nor android:dataExtractionRules is configured.',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+    name: "AndroidManifest Cleartext Traffic Enabled",
+    family: "androidManifest",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:usesCleartextTraffic="true" on <application> in AndroidManifest.xml (downgraded to LOW on debug/test build variants).',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
+    name: "Exported Android Component Without Permission or Intent-Filter Justification",
+    family: "androidManifest",
+    cwe: "CWE-926",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags exported <activity>, <activity-alias>, <service>, or <receiver> elements (android:exported="true") lacking an android:permission guard or valid <intent-filter> justification.',
+  },
   // ── Dependency Confusion & Registry Rules (`src/lib/rules/dependency-confusion-rules.ts`) ──
   {
     id: "SEC_DEP_PIP_EXTRA_INDEX_URL",

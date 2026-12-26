@@ -125,6 +125,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import {
   formatRuleConfigWarningsNotice,
@@ -187,6 +188,7 @@ import {
   resolveDockerAuthRuleOptions,
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
+  resolveAndroidManifestRuleOptions,
   resolveDependencyConfusionRuleOptions,
   resolveActivePresetIds,
   resolveDedupProximityLines,
@@ -1685,6 +1687,17 @@ export async function processScanJob(
   );
   mergeGuardedFindings(dockerAuthFindings);
 
+  // Ensure deterministic AndroidManifest.xml security rules run (#3195)
+  const androidManifestOptions = resolveAndroidManifestRuleOptions(repositoryGateConfig);
+  const androidManifestFindings = await runGuardedRule("android-manifest-rules", () =>
+    runAndroidManifestRules(safeRuleFiles, {
+      repositoryId,
+      enabled: androidManifestOptions.enabled,
+      disabledRules: androidManifestOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(androidManifestFindings);
+  
   // Ensure deterministic dependency confusion & registry configuration rules run (#3198)
   const dependencyConfusionOptions = resolveDependencyConfusionRuleOptions(repositoryGateConfig);
   const dependencyConfusionFindings = await runGuardedRule("dependency-confusion-rules", () =>

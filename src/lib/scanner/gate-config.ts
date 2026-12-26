@@ -465,6 +465,8 @@ export interface GateConfig {
   webserverRulesEnabled?: boolean;
   /** Toggle deterministic Docker & Kubernetes registry auth config rules (#3061). Default true. */
   dockerAuthRulesEnabled?: boolean;
+  /** Toggle deterministic AndroidManifest.xml security rules (#3195). Default true. */
+  androidManifestRulesEnabled?: boolean;
   /** Toggle deterministic dependency confusion & registry configuration rules (#3198). Default true. */
   dependencyConfusionRulesEnabled?: boolean;
   /** Toggle deterministic password manager export rules (#3062). Default true. */
@@ -891,6 +893,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  androidManifest?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   dependencyConfusion?:
     | boolean
     | {
@@ -1240,6 +1249,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   dockerAuth?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  androidManifest?:
     | boolean
     | {
         enabled?: boolean;
@@ -2225,6 +2241,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const dockerAuthRulesEnabled = ruleDisable.familyEnabled.dockerAuth;
+  const androidManifestRulesEnabled = ruleDisable.familyEnabled.androidManifest;
   const dependencyConfusionRulesEnabled = ruleDisable.familyEnabled.dependencyConfusion;
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
@@ -2903,6 +2920,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(dockerAuthRulesEnabled !== undefined ? { dockerAuthRulesEnabled } : {}),
+    ...(androidManifestRulesEnabled !== undefined ? { androidManifestRulesEnabled } : {}),
     ...(dependencyConfusionRulesEnabled !== undefined ? { dependencyConfusionRulesEnabled } : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
@@ -3618,6 +3636,19 @@ export function resolveDockerAuthRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "dockerAuth",
+  );
+}
+
+/**
+ * Resolves options for deterministic AndroidManifest.xml security rules (#3195).
+ */
+export function resolveAndroidManifestRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "androidManifest",
   );
 }
 
