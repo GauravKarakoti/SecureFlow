@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **203** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **205** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -17,7 +17,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 ## Categories
 
-- [Injection & Web Sinks](#injection-web-sinks) (8 rules)
+- [Injection & Web Sinks](#injection-web-sinks) (10 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
 - [Cryptography & Secrets](#cryptography-secrets) (122 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
@@ -234,6 +234,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
+| [`SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER`](#secuploadnodemissinglimitsfilter)         | CWE-434  | HIGH     | JavaScript / TypeScript (Express, Multer, formidable, busboy)                                                                                                                  | `disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]` (or `patternRulesEnabled: false`)        |
+| [`SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME`](#secuploadpythonunvalidatedfilename)      | CWE-434  | HIGH     | Python (Flask, Django)                                                                                                                                                         | `disabledRules: ["SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"]` (or `patternRulesEnabled: false`)       |
 
 ## Injection & Web Sinks
 
@@ -629,6 +631,124 @@ export const SAFE_PROTOCOL_REGEX = /(http|https):\/\/[a-z0-9.-]+/;
 export function computeRatio(a: number, b: number, c: number) {
   return a / b / c;
 }
+```
+
+### SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER
+
+**Node.js File Upload Missing Limits, Filter, or Using Client Filename**
+
+Flags Multer, formidable, and busboy upload configs missing size limits or file filters, as well as storage paths built from `req.file.originalname` / `info.filename`, recommending server-generated names, size/MIME/magic-byte checks, and storing outside the web root.
+
+- **CWE:** `CWE-434`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript / TypeScript (Express, Multer, formidable, busboy)
+- **Disable:** `disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/file-upload-express.vulnerable.ts`](../src/lib/rules/fixtures/file-upload-express.vulnerable.ts)):
+
+```typescript
+import crypto from "node:crypto";
+import path from "node:path";
+import express from "express";
+import multer from "multer";
+
+const router = express.Router();
+const upload = multer({ dest: "/tmp/uploads" });
+
+router.post("/upload", upload.single("avatar"), (req, res) => {
+  const target = path.join("/var/www/uploads", req.file!.originalname);
+  res.json({ savedTo: target, id: crypto.randomUUID() });
+});
+
+export default router;
+```
+
+**Safe example** ([`src/lib/rules/fixtures/file-upload-express.safe.ts`](../src/lib/rules/fixtures/file-upload-express.safe.ts)):
+
+```typescript
+import crypto from "node:crypto";
+import path from "node:path";
+import express from "express";
+import multer from "multer";
+
+const router = express.Router();
+const ALLOWED_MIME_TYPES = new Set(["image/png", "image/jpeg"]);
+
+const upload = multer({
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    cb(null, ALLOWED_MIME_TYPES.has(file.mimetype));
+  },
+  storage: multer.diskStorage({
+    destination: "/var/app/private-uploads",
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${crypto.randomUUID()}${ext}`);
+    },
+  }),
+});
+
+router.post("/upload", upload.single("avatar"), (req, res) => {
+  res.json({ uploaded: Boolean(req.file) });
+... (truncated; see src/lib/rules/fixtures/file-upload-express.safe.ts)
+```
+
+### SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME
+
+**Python File Upload Saved Without Sanitization or Validators**
+
+Flags Flask and Django uploads saved using client filenames without `secure_filename` / randomized server naming and size, MIME, or magic-byte validators, recommending out-of-web-root storage.
+
+- **CWE:** `CWE-434`
+- **Severity:** `HIGH`
+- **Languages:** Python (Flask, Django)
+- **Disable:** `disabledRules: ["SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/file-upload-flask.vulnerable.py`](../src/lib/rules/fixtures/file-upload-flask.vulnerable.py)):
+
+```python
+import os
+from flask import Flask, request
+
+app = Flask(__name__)
+UPLOAD_DIR = "/var/www/static/uploads"
+
+
+@app.post("/upload")
+def upload_file():
+    uploaded = request.files["file"]
+    uploaded.save(os.path.join(UPLOAD_DIR, uploaded.filename))
+    return {"ok": True}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/file-upload-flask.safe.py`](../src/lib/rules/fixtures/file-upload-flask.safe.py)):
+
+```python
+import os
+import uuid
+import magic
+from flask import Flask, abort, request
+from werkzeug.utils import secure_filename
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+UPLOAD_DIR = "/var/app/private-uploads"
+ALLOWED_EXTENSIONS = {".png", ".jpg"}
+
+
+@app.post("/upload")
+def upload_file():
+    uploaded = request.files["file"]
+    safe_orig = secure_filename(uploaded.filename or "")
+    ext = os.path.splitext(safe_orig)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        abort(400)
+    header = uploaded.stream.read(2048)
+    uploaded.stream.seek(0)
+    if magic.from_buffer(header, mime=True) not in {"image/png", "image/jpeg"}:
+        abort(400)
+    generated_name = f"{uuid.uuid4().hex}{ext}"
+... (truncated; see src/lib/rules/fixtures/file-upload-flask.safe.py)
 ```
 
 ## Authentication, CORS & Cookies

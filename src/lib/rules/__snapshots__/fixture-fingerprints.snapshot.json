@@ -1268,6 +1268,50 @@
         }
       ]
     },
+    "file-upload-express.vulnerable.ts": {
+      "ruleId": "file-upload-rules",
+      "source": "src/lib/rules/fixtures/file-upload-express.vulnerable.ts",
+      "virtualPath": "src/routes/upload.ts",
+      "findings": [
+        {
+          "type": "Arbitrary File Upload",
+          "lineStart": 7,
+          "matchedSignatures": [
+            "CWE-434",
+            "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"
+          ],
+          "fingerprint": "13b95867aef45e7fce7635f677e62945eae8a575fb6eaff13c82501f45a5b39e",
+          "dynamicFingerprint": "a82fac5b891d6b5c16fb62ba325dc3712d8ac9ded64c7f7892e7edbb92838129"
+        },
+        {
+          "type": "Arbitrary File Upload",
+          "lineStart": 10,
+          "matchedSignatures": [
+            "CWE-434",
+            "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"
+          ],
+          "fingerprint": "6d5ca1410a2d068a306a95237f75e4ff76c0c672901e83ec1e349ff5de7aac27",
+          "dynamicFingerprint": "f2c2c0b883cba0be3bf512ccb46c6f2b5b4421ae4f3a85dba83380db016c3d72"
+        }
+      ]
+    },
+    "file-upload-flask.vulnerable.py": {
+      "ruleId": "file-upload-rules",
+      "source": "src/lib/rules/fixtures/file-upload-flask.vulnerable.py",
+      "virtualPath": "src/routes/upload.py",
+      "findings": [
+        {
+          "type": "Arbitrary File Upload",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "CWE-434",
+            "SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"
+          ],
+          "fingerprint": "9a2c71c820ab146f2d254715adce277c530b8a103c0a66ae84e78199712950ca",
+          "dynamicFingerprint": "635eafe428f7e4b76406efe86e1e40bacb980c0303e2e251af4da4f62ee70761"
+        }
+      ]
+    },
     "firebase-adminsdk.vulnerable.json": {
       "ruleId": "credential-file-rules",
       "source": "src/lib/rules/fixtures/firebase-adminsdk.vulnerable.json",

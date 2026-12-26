@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { FILE_UPLOAD_RULE_IDS } from "./file-upload-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2668,12 +2669,13 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     vulnerableExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
     },
     safeExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
     },
   },
   {
@@ -3494,7 +3496,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
     name: "Exposed Cloudflare API Token or Global Key",
@@ -3515,7 +3517,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
-    {
+  {
     id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
     name: "Exposed X (Twitter) API Secret or Bearer Token",
     category: "Cryptography & Secrets",
@@ -4015,6 +4017,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
+      language: "python",
+    },
+  },
+  // ── Arbitrary File Upload Rules (#3193) ───────────────────────────────────
+  {
+    id: FILE_UPLOAD_RULE_IDS.NODE_UNSAFE_UPLOAD,
+    name: "Node.js File Upload Missing Limits, Filter, or Using Client Filename",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-434",
+    severity: "HIGH",
+    languages: ["JavaScript / TypeScript (Express, Multer, formidable, busboy)"],
+    description:
+      "Flags Multer, formidable, and busboy upload configs missing size limits or file filters, as well as storage paths built from `req.file.originalname` / `info.filename`, recommending server-generated names, size/MIME/magic-byte checks, and storing outside the web root.",
+    disableKey: `disabledRules: ["${FILE_UPLOAD_RULE_IDS.NODE_UNSAFE_UPLOAD}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-express.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-express.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: FILE_UPLOAD_RULE_IDS.PYTHON_UNSAFE_UPLOAD,
+    name: "Python File Upload Saved Without Sanitization or Validators",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-434",
+    severity: "HIGH",
+    languages: ["Python (Flask, Django)"],
+    description:
+      "Flags Flask and Django uploads saved using client filenames without `secure_filename` / randomized server naming and size, MIME, or magic-byte validators, recommending out-of-web-root storage.",
+    disableKey: `disabledRules: ["${FILE_UPLOAD_RULE_IDS.PYTHON_UNSAFE_UPLOAD}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-flask.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/file-upload-flask.safe.py",
       language: "python",
     },
   },

@@ -3246,6 +3246,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── Arbitrary File Upload Rules (`src/lib/rules/file-upload-rules.ts`) ─────
+  {
+    id: "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER",
+    name: "Node.js File Upload Missing Limits, Filter, or Using Client Filename",
+    family: "patterns",
+    cwe: "CWE-434",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Detects Multer, formidable, and busboy configurations missing size limits or file filters, and storage paths built with client-supplied originalname/filename (CWE-434).",
+  },
+  {
+    id: "SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME",
+    name: "Python File Upload Saved Without Sanitization or Validators",
+    family: "patterns",
+    cwe: "CWE-434",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Detects Flask and Django file uploads saved without secure_filename / random server naming and size, MIME, or magic-byte validation (CWE-434).",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
