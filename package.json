@@ -131,7 +131,7 @@
     "jetbrains": "set -a && source .env && set +a && npm run jetbrains:build && npm run jetbrains:sign && npm run jetbrains:publish"
   },
   "dependencies": {
-    "@armoriq/sdk": "^1.0.2",
+    "@armoriq/sdk": "^1.1.1",
     "@auth/prisma-adapter": "^2.11.3",
     "@elevenlabs/elevenlabs-js": "^2.86.0",
     "@genkit-ai/compat-oai": "^1.45.0",
