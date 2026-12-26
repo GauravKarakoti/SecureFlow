@@ -77,6 +77,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import { logger } from "@/lib/logger";
@@ -1099,6 +1100,10 @@ export class ArmorIQScanner {
             ruleName: "android-manifest-rules",
             run: () => runAndroidManifestRules(files, { repositoryId }),
           },
+          {
+            ruleName: "websocket-security-rules",
+            run: () => runWebSocketSecurityRules(files, { repositoryId }),
+          },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
       );
@@ -2069,6 +2074,10 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runWebSocketSecurityRules,
+  WEBSOCKET_RULE_IDS,
+} from "@/lib/rules/websocket-security-rules";
 export {
   runAndroidManifestRules,
   scanSourceForAndroidManifest,

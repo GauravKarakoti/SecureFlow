@@ -50,6 +50,7 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
@@ -536,6 +537,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "websocket-security-rules",
+    name: "WebSocket Origin & Authentication Rules",
+    moduleFile: "websocket-security-rules.ts",
+    run: (files, ctx) =>
+      runWebSocketSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

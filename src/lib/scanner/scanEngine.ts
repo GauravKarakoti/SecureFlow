@@ -125,6 +125,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
 import {
@@ -188,6 +189,7 @@ import {
   resolveDockerAuthRuleOptions,
   resolvePasswordManagerRuleOptions,
   resolveMailArchiveRuleOptions,
+  resolveWebSocketRuleOptions,
   resolveAndroidManifestRuleOptions,
   resolveDependencyConfusionRuleOptions,
   resolveActivePresetIds,
@@ -1687,6 +1689,17 @@ export async function processScanJob(
   );
   mergeGuardedFindings(dockerAuthFindings);
 
+  // Ensure deterministic WebSocket origin & authentication rules run (#3194)
+  const websocketOptions = resolveWebSocketRuleOptions(repositoryGateConfig);
+  const websocketFindings = await runGuardedRule("websocket-security-rules", () =>
+    runWebSocketSecurityRules(safeRuleFiles, {
+      repositoryId,
+      enabled: websocketOptions.enabled,
+      disabledRules: websocketOptions.disabledRules,
+    }),
+  );
+  mergeGuardedFindings(websocketFindings);
+  
   // Ensure deterministic AndroidManifest.xml security rules run (#3195)
   const androidManifestOptions = resolveAndroidManifestRuleOptions(repositoryGateConfig);
   const androidManifestFindings = await runGuardedRule("android-manifest-rules", () =>

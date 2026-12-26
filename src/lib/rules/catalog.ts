@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { WEBSOCKET_RULE_IDS } from "./websocket-security-rules";
 import { ANDROID_MANIFEST_RULE_IDS } from "./android-manifest-rules";
 import { DEPENDENCY_CONFUSION_RULE_IDS } from "./dependency-confusion-rules";
 
@@ -4018,6 +4019,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
+      language: "python",
+    },
+  },
+  // ── WebSocket Origin & Authentication Rules (#3194) ───────────────────────
+  {
+    id: WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH,
+    name: "Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1385",
+    severity: "HIGH",
+    languages: ["TypeScript / JavaScript (ws, socket.io, uWebSockets.js)"],
+    description:
+      "Flags `ws`, `socket.io`, and `uWebSockets.js` servers that accept WebSocket upgrades without validating both an explicit `Origin`/CORS allowlist and connect authentication, recommending `verifyClient`/`io.use`/`upgrade` remediation snippets.",
+    disableKey: `disabledRules: ["${WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH}"]`,
+    familyFlag: "websocketRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-ws.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-ws.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: WEBSOCKET_RULE_IDS.PYTHON_NO_ORIGIN_OR_AUTH,
+    name: "Python WebSocket Route Missing Origin Validation or Connect Authentication",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1385",
+    severity: "HIGH",
+    languages: ["Python (FastAPI, Starlette, Django Channels)"],
+    description:
+      "Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without checking `Origin` against an allowlist and validating session/token authentication.",
+    disableKey: `disabledRules: ["${WEBSOCKET_RULE_IDS.PYTHON_NO_ORIGIN_OR_AUTH}"]`,
+    familyFlag: "websocketRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-fastapi.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-fastapi.safe.py",
       language: "python",
     },
   },

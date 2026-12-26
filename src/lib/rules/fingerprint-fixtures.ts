@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
@@ -524,6 +525,18 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
     };
   }
 
+  if (filename.startsWith("websocket-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "websocket-security-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/ws/server.${ext}`,
+      content,
+      run: (files) => runWebSocketSecurityRules(files, { repositoryId: repoId }),
+    };
+  }
+  
   if (filename.startsWith("android-manifest-")) {
     return {
       id: filename,

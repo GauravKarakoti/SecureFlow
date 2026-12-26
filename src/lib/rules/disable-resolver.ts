@@ -76,6 +76,7 @@ export type RuleFamilyKey =
   | "brokerSearch"
   | "authCmsSecrets"
   | "cryptoExchanges"
+  | "websocket"
   | "androidManifest"
   | "dependencyConfusion";
 
@@ -815,6 +816,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
     ],
+  },
+  websocket: {
+    family: "websocket",
+    canonicalKey: "websocket",
+    keyAliases: ["websocket", "websocketRules", "websockets"],
+    topLevelFlag: "websocketRulesEnabled",
+    disableAliases: ["websocket", "websockets", "websocket-security", "cswsh"],
+    ruleIds: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH", "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"],
   },
   androidManifest: {
     family: "androidManifest",
