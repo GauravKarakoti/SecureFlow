@@ -73,6 +73,7 @@ import { runGrpcSecurityRules } from "@/lib/rules/grpc-rules";
 import { runDockerAuthConfigRules } from "@/lib/rules/docker-auth-rules";
 import { runPasswordManagerExportRules } from "@/lib/rules/password-manager-rules";
 import { inspectMailArchives } from "@/lib/rules/mail-archive-rules";
+import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { logger } from "@/lib/logger";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { buildLanguageSecurityHintsSection } from "./language-hints";
@@ -1074,6 +1075,10 @@ export class ArmorIQScanner {
           ruleName: "password-manager-rules",
           run: () => runPasswordManagerExportRules(files, { repositoryId }),
         },
+        {
+          ruleName: "android-manifest-rules",
+          run: () => runAndroidManifestRules(files, { repositoryId }),
+        },
       ],
       { budgetMs: effectiveRuleTimeoutMs },
     );
@@ -2014,6 +2019,11 @@ export {
   SOURCEMAP_RULE_IDS,
 } from "@/lib/rules/sourcemap-rules";
 export { runDockerAuthConfigRules, DOCKER_AUTH_RULE_IDS } from "@/lib/rules/docker-auth-rules";
+export {
+  runAndroidManifestRules,
+  scanSourceForAndroidManifest,
+  ANDROID_MANIFEST_RULE_IDS,
+} from "@/lib/rules/android-manifest-rules";
 export {
   runPasswordManagerExportRules,
   detectPasswordManagerExport,

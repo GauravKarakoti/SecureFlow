@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { ANDROID_MANIFEST_RULE_IDS } from "./android-manifest-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2668,12 +2669,13 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     vulnerableExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
     },
     safeExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
     },
   },
   {
@@ -3494,7 +3496,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
     name: "Exposed Cloudflare API Token or Global Key",
@@ -3515,7 +3517,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
-    {
+  {
     id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
     name: "Exposed X (Twitter) API Secret or Bearer Token",
     category: "Cryptography & Secrets",
@@ -4016,6 +4018,87 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
       language: "python",
+    },
+  },
+  // ── AndroidManifest.xml Security Rules (#3195) ─────────────────────────────
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.DEBUGGABLE_TRUE,
+    name: "AndroidManifest Debuggable Application Enabled",
+    category: "Error Handling & Debug Exposure",
+    cwe: "CWE-489",
+    severity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags `<application android:debuggable="true">` in `AndroidManifest.xml` (downgraded to `LOW` in debug/test source sets) and recommends removing it so release APKs/AABs remain non-debuggable.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.DEBUGGABLE_TRUE}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-debuggable.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-debuggable.safe.xml",
+      language: "xml",
+    },
+  },
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.ALLOW_BACKUP_NO_RULES,
+    name: "AndroidManifest AllowBackup Enabled Without Backup Rules",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-926",
+    severity: "MEDIUM",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags `<application android:allowBackup="true">` when neither `android:fullBackupContent` nor `android:dataExtractionRules` is configured, and recommends disabling backups or adding explicit XML exclusion rules.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.ALLOW_BACKUP_NO_RULES}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-allow-backup.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-allow-backup.safe.xml",
+      language: "xml",
+    },
+  },
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.CLEARTEXT_TRAFFIC_TRUE,
+    name: "AndroidManifest Cleartext Traffic Enabled",
+    category: "Cryptography & Secrets",
+    cwe: "CWE-319",
+    severity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags `<application android:usesCleartextTraffic="true">` in `AndroidManifest.xml` (downgraded to `LOW` in debug/test source sets) and recommends enforcing HTTPS via `android:usesCleartextTraffic="false"` and `android:networkSecurityConfig`.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.CLEARTEXT_TRAFFIC_TRUE}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-cleartext.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-cleartext.safe.xml",
+      language: "xml",
+    },
+  },
+  {
+    id: ANDROID_MANIFEST_RULE_IDS.EXPORTED_NO_JUSTIFICATION,
+    name: "Exported Android Component Without Permission or Intent-Filter Justification",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-926",
+    severity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    description:
+      'Flags exported `<activity>`, `<activity-alias>`, `<service>`, or `<receiver>` elements (`android:exported="true"`) lacking an `android:permission` guard or `<intent-filter>` justification.',
+    disableKey: `disabledRules: ["${ANDROID_MANIFEST_RULE_IDS.EXPORTED_NO_JUSTIFICATION}"]`,
+    familyFlag: "androidManifestRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-exported.vulnerable.xml",
+      language: "xml",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/android-manifest-exported.safe.xml",
+      language: "xml",
     },
   },
 ];

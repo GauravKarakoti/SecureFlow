@@ -216,13 +216,25 @@ function parseFirebaseJsonFindings(source: string, filename: string): MobileConf
   return findings;
 }
 
-function unescapeXmlEntities(value: string): string {
+export function unescapeXmlEntities(value: string): string {
   return value
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
+}
+
+/**
+ * Computes the 1-based line number for a character offset inside normalized text.
+ */
+export function lineNumberAtOffset(source: string, offset: number): number {
+  let line = 1;
+  const limit = Math.min(offset, source.length);
+  for (let i = 0; i < limit; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
 }
 
 function parseIosPlistFindings(source: string, filename: string): MobileConfigFinding[] {
@@ -458,7 +470,7 @@ export function scanSourceForMobileConfig(source: string, filename: string): Mob
   }
 }
 
-function reconstructNewSideSource(file: FileChange): {
+export function reconstructNewSideSource(file: FileChange): {
   source: string;
   addedLineNumbers: Set<number> | null;
 } {

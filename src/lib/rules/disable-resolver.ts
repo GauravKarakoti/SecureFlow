@@ -70,7 +70,8 @@ export type RuleFamilyKey =
   | "dnsCdn"
   | "brokerSearch"
   | "authCmsSecrets"
-  | "cryptoExchanges";
+  | "cryptoExchanges"
+  | "androidManifest";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -540,11 +541,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "iotRules",
       "iotEmbeddedRules",
     ],
-    ruleIds: [
-      "SEC_IOT_WIFI_CREDENTIALS",
-      "SEC_IOT_MQTT_CREDENTIALS",
-      "SEC_IOT_HASS_SECRETS_YAML",
-    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
   },
   dataScience: {
     family: "dataScience",
@@ -811,6 +808,19 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_BINANCE_CREDENTIALS",
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
+    ],
+  },
+  androidManifest: {
+    family: "androidManifest",
+    canonicalKey: "androidManifest",
+    keyAliases: ["androidManifest", "androidManifestRules", "manifest"],
+    topLevelFlag: "androidManifestRulesEnabled",
+    disableAliases: ["android-manifest", "androidManifest", "androidManifestRules"],
+    ruleIds: [
+      "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+      "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+      "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+      "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
     ],
   },
 };
