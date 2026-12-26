@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **205** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **207** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -18,11 +18,11 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 ## Categories
 
 - [Injection & Web Sinks](#injection-web-sinks) (10 rules)
-- [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
-- [Cryptography & Secrets](#cryptography-secrets) (122 rules)
-- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (14 rules)
+- [Cryptography & Secrets](#cryptography-secrets) (123 rules)
+- [Error Handling & Debug Exposure](#error-handling-debug-exposure) (6 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
-- [Supply Chain & Dependencies](#supply-chain-dependencies) (12 rules)
+- [Supply Chain & Dependencies](#supply-chain-dependencies) (15 rules)
 - [Obfuscation, Outbound & Unicode](#obfuscation-outbound-unicode) (9 rules)
 - [Infrastructure-as-Code (IaC)](#infrastructure-as-code-iac) (21 rules)
 - [GitHub Actions Workflows](#github-actions-workflows) (5 rules)
@@ -236,6 +236,14 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
 | [`SEC_SSTI_PYTHON_TEMPLATE_INJECTION`](#secsstipythontemplateinjection)              | CWE-1336 | HIGH     | Python (Flask, Jinja2, Mako)                                                                                                                                                   | `disabledRules: ["SEC_SSTI_PYTHON_TEMPLATE_INJECTION"]` (or `patternRulesEnabled: false`)           |
 | [`SEC_SSTI_NODE_TEMPLATE_INJECTION`](#secsstinodetemplateinjection)                  | CWE-1336 | HIGH     | JavaScript / TypeScript (EJS, Pug, Handlebars)                                                                                                                                 | `disabledRules: ["SEC_SSTI_NODE_TEMPLATE_INJECTION"]` (or `patternRulesEnabled: false`)             |
+| [`SEC_MASS_ASSIGNMENT_NODE`](#secmassassignmentnode)                                 | CWE-915  | HIGH     | TypeScript / JavaScript (Prisma, Sequelize, Mongoose)                                                                                                                          | `disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]` (or `massAssignmentRulesEnabled: false`)              |
+| [`SEC_MASS_ASSIGNMENT_PYTHON`](#secmassassignmentpython)                             | CWE-915  | HIGH     | Python (Django ORM, SQLAlchemy / FastAPI)                                                                                                                                      | `disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]` (or `massAssignmentRulesEnabled: false`)            |
+| [`SEC_ROUTE_MISSING_AUTH_NODE`](#secroutemissingauthnode)                            | CWE-862  | MEDIUM   | TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)                                                                                                             | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]` (or `missingAuthRouteRulesEnabled: false`)         |
+| [`SEC_ROUTE_MISSING_AUTH_PYTHON`](#secroutemissingauthpython)                        | CWE-862  | MEDIUM   | Python (Flask, FastAPI)                                                                                                                                                        | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]` (or `missingAuthRouteRulesEnabled: false`)       |
+| [`SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER`](#secuploadnodemissinglimitsfilter)         | CWE-434  | HIGH     | JavaScript / TypeScript (Express, Multer, formidable, busboy)                                                                                                                  | `disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]` (or `patternRulesEnabled: false`)        |
+| [`SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME`](#secuploadpythonunvalidatedfilename)      | CWE-434  | HIGH     | Python (Flask, Django)                                                                                                                                                         | `disabledRules: ["SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"]` (or `patternRulesEnabled: false`)       |
+| [`SEC_WS_NODE_NO_ORIGIN_OR_AUTH`](#secwsnodenooriginorauth)                          | CWE-1385 | HIGH     | TypeScript / JavaScript (ws, socket.io, uWebSockets.js)                                                                                                                        | `disabledRules: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH"]` (or `websocketRulesEnabled: false`)              |
+| [`SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH`](#secwspythonnooriginorauth)                      | CWE-1385 | HIGH     | Python (FastAPI, Starlette, Django Channels)                                                                                                                                   | `disabledRules: ["SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"]` (or `websocketRulesEnabled: false`)            |
 
 ## Injection & Web Sinks
 
@@ -710,6 +718,229 @@ export function renderGreeting(req: Request, res: Response) {
   const html = ejs.render("<h1>Hello <%= name %></h1>", { name: userName });
   res.send(html);
 }
+```
+
+### SEC_MASS_ASSIGNMENT_NODE
+
+**Unfiltered Request Body in Node.js ORM Write (Mass Assignment)**
+
+Detects Prisma, Sequelize, and Mongoose create/update/`findOneAndUpdate` calls receiving unfiltered `req.body` or `request.json()` directly or via spread, reporting both source and sink while suppressing schema-parsed or `pick()`-filtered inputs.
+
+- **CWE:** `CWE-915`
+- **Severity:** `HIGH`
+- **Languages:** TypeScript / JavaScript (Prisma, Sequelize, Mongoose)
+- **Disable:** `disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]` (family flag: `massAssignmentRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/mass-assignment-prisma.vulnerable.ts`](../src/lib/rules/fixtures/mass-assignment-prisma.vulnerable.ts)):
+
+```typescript
+import type { Request, Response } from "express";
+
+declare const prisma: {
+  user: {
+    update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
+  };
+};
+
+export async function updateUserHandler(req: Request, res: Response) {
+  const updated = await prisma.user.update({
+    where: { id: req.params.id },
+    data: { ...req.body },
+  });
+  res.json(updated);
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/mass-assignment-prisma.safe.ts`](../src/lib/rules/fixtures/mass-assignment-prisma.safe.ts)):
+
+```typescript
+import type { Request, Response } from "express";
+import { z } from "zod";
+
+declare const prisma: {
+  user: {
+    update: (args: {
+      where: { id: string };
+      data: { name: string; bio?: string };
+    }) => Promise<unknown>;
+  };
+};
+
+const UpdateProfileSchema = z.object({
+  name: z.string().min(1),
+  bio: z.string().optional(),
+});
+
+export async function updateUserHandler(req: Request, res: Response) {
+  const safeData = UpdateProfileSchema.parse(req.body);
+  const updated = await prisma.user.update({
+    where: { id: req.params.id },
+    data: safeData,
+  });
+  res.json(updated);
+}
+```
+
+### SEC_MASS_ASSIGNMENT_PYTHON
+
+**Unfiltered Request Data in Python ORM Write (Mass Assignment)**
+
+Detects `Model.objects.create(**request.data)` and `Model(**request.json())` calls unpacking unfiltered request data, reporting sink, source, and allowlist/serializer remediation examples.
+
+- **CWE:** `CWE-915`
+- **Severity:** `HIGH`
+- **Languages:** Python (Django ORM, SQLAlchemy / FastAPI)
+- **Disable:** `disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]` (family flag: `massAssignmentRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/mass-assignment-django.vulnerable.py`](../src/lib/rules/fixtures/mass-assignment-django.vulnerable.py)):
+
+```python
+from django.http import JsonResponse
+from .models import Account
+
+
+def create_account(request):
+    account = Account.objects.create(**request.data)
+    return JsonResponse({"id": account.id})
+```
+
+**Safe example** ([`src/lib/rules/fixtures/mass-assignment-django.safe.py`](../src/lib/rules/fixtures/mass-assignment-django.safe.py)):
+
+```python
+from django.http import JsonResponse
+from rest_framework import serializers
+from .models import Account
+
+
+class AccountCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Account
+        fields = ["name", "email"]
+
+
+def create_account(request):
+    serializer = AccountCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    account = Account.objects.create(**serializer.validated_data)
+    return JsonResponse({"id": account.id})
+```
+
+### SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER
+
+**Node.js File Upload Missing Limits, Filter, or Using Client Filename**
+
+Flags Multer, formidable, and busboy upload configs missing size limits or file filters, as well as storage paths built from `req.file.originalname` / `info.filename`, recommending server-generated names, size/MIME/magic-byte checks, and storing outside the web root.
+
+- **CWE:** `CWE-434`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript / TypeScript (Express, Multer, formidable, busboy)
+- **Disable:** `disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/file-upload-express.vulnerable.ts`](../src/lib/rules/fixtures/file-upload-express.vulnerable.ts)):
+
+```typescript
+import crypto from "node:crypto";
+import path from "node:path";
+import express from "express";
+import multer from "multer";
+
+const router = express.Router();
+const upload = multer({ dest: "/tmp/uploads" });
+
+router.post("/upload", upload.single("avatar"), (req, res) => {
+  const target = path.join("/var/www/uploads", req.file!.originalname);
+  res.json({ savedTo: target, id: crypto.randomUUID() });
+});
+
+export default router;
+```
+
+**Safe example** ([`src/lib/rules/fixtures/file-upload-express.safe.ts`](../src/lib/rules/fixtures/file-upload-express.safe.ts)):
+
+```typescript
+import crypto from "node:crypto";
+import path from "node:path";
+import express from "express";
+import multer from "multer";
+
+const router = express.Router();
+const ALLOWED_MIME_TYPES = new Set(["image/png", "image/jpeg"]);
+
+const upload = multer({
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    cb(null, ALLOWED_MIME_TYPES.has(file.mimetype));
+  },
+  storage: multer.diskStorage({
+    destination: "/var/app/private-uploads",
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${crypto.randomUUID()}${ext}`);
+    },
+  }),
+});
+
+router.post("/upload", upload.single("avatar"), (req, res) => {
+  res.json({ uploaded: Boolean(req.file) });
+... (truncated; see src/lib/rules/fixtures/file-upload-express.safe.ts)
+```
+
+### SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME
+
+**Python File Upload Saved Without Sanitization or Validators**
+
+Flags Flask and Django uploads saved using client filenames without `secure_filename` / randomized server naming and size, MIME, or magic-byte validators, recommending out-of-web-root storage.
+
+- **CWE:** `CWE-434`
+- **Severity:** `HIGH`
+- **Languages:** Python (Flask, Django)
+- **Disable:** `disabledRules: ["SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/file-upload-flask.vulnerable.py`](../src/lib/rules/fixtures/file-upload-flask.vulnerable.py)):
+
+```python
+import os
+from flask import Flask, request
+
+app = Flask(__name__)
+UPLOAD_DIR = "/var/www/static/uploads"
+
+
+@app.post("/upload")
+def upload_file():
+    uploaded = request.files["file"]
+    uploaded.save(os.path.join(UPLOAD_DIR, uploaded.filename))
+    return {"ok": True}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/file-upload-flask.safe.py`](../src/lib/rules/fixtures/file-upload-flask.safe.py)):
+
+```python
+import os
+import uuid
+import magic
+from flask import Flask, abort, request
+from werkzeug.utils import secure_filename
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+UPLOAD_DIR = "/var/app/private-uploads"
+ALLOWED_EXTENSIONS = {".png", ".jpg"}
+
+
+@app.post("/upload")
+def upload_file():
+    uploaded = request.files["file"]
+    safe_orig = secure_filename(uploaded.filename or "")
+    ext = os.path.splitext(safe_orig)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        abort(400)
+    header = uploaded.stream.read(2048)
+    uploaded.stream.seek(0)
+    if magic.from_buffer(header, mime=True) not in {"image/png", "image/jpeg"}:
+        abort(400)
+    generated_name = f"{uuid.uuid4().hex}{ext}"
+... (truncated; see src/lib/rules/fixtures/file-upload-flask.safe.py)
 ```
 
 ## Authentication, CORS & Cookies
@@ -1492,6 +1723,268 @@ def serve(private_key_pem: bytes, cert_chain_pem: bytes):
     )
     server.add_secure_port("[::]:443", server_creds)
     return server
+```
+
+### SEC_ROUTE_MISSING_AUTH_NODE
+
+**Unauthenticated Mutating Node.js Route (Express / Fastify / Next.js)**
+
+Flags newly added POST, PUT, PATCH, and DELETE Express, Fastify, and Next.js Route Handlers lacking recognizable auth middleware (`requireAuth`, `getServerSession`, configurable `.secureflow.json` `authHelpers`) or explicit `@public` allowlist comments.
+
+- **CWE:** `CWE-862`
+- **Severity:** `MEDIUM`
+- **Languages:** TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)
+- **Disable:** `disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]` (family flag: `missingAuthRouteRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/missing-auth-express.vulnerable.ts`](../src/lib/rules/fixtures/missing-auth-express.vulnerable.ts)):
+
+```typescript
+import express from "express";
+
+const router = express.Router();
+
+router.post("/api/orders", async (req, res) => {
+  res.status(201).json({ order: req.body });
+});
+
+export default router;
+```
+
+**Safe example** ([`src/lib/rules/fixtures/missing-auth-express.safe.ts`](../src/lib/rules/fixtures/missing-auth-express.safe.ts)):
+
+```typescript
+import express from "express";
+
+function requireAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+  next();
+}
+
+const router = express.Router();
+
+router.post("/api/orders", requireAuth, async (req, res) => {
+  res.status(201).json({ order: req.body });
+});
+
+export default router;
+```
+
+### SEC_ROUTE_MISSING_AUTH_PYTHON
+
+**Unauthenticated Mutating Python Route (Flask / FastAPI)**
+
+Flags newly added POST, PUT, PATCH, and DELETE Flask and FastAPI routes missing authentication decorators (`@login_required`), dependencies (`Depends(get_current_user)`), configurable `authHelpers`, or `@public` allowlist comments.
+
+- **CWE:** `CWE-862`
+- **Severity:** `MEDIUM`
+- **Languages:** Python (Flask, FastAPI)
+- **Disable:** `disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]` (family flag: `missingAuthRouteRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py`](../src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py)):
+
+```python
+from fastapi import APIRouter
+
+router = APIRouter()
+
+
+@router.post("/items")
+async def create_item(name: str):
+    return {"created": name}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/missing-auth-fastapi.safe.py`](../src/lib/rules/fixtures/missing-auth-fastapi.safe.py)):
+
+```python
+from fastapi import APIRouter, Depends
+
+router = APIRouter()
+
+
+def get_current_user():
+    return {"id": "user-1"}
+
+
+@router.post("/items")
+async def create_item(name: str, user=Depends(get_current_user)):
+    return {"created": name, "owner": user["id"]}
+```
+
+### SEC_WS_NODE_NO_ORIGIN_OR_AUTH
+
+**Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication**
+
+Flags `ws`, `socket.io`, and `uWebSockets.js` servers that accept WebSocket upgrades without validating both an explicit `Origin`/CORS allowlist and connect authentication, recommending `verifyClient`/`io.use`/`upgrade` remediation snippets.
+
+- **CWE:** `CWE-1385`
+- **Severity:** `HIGH`
+- **Languages:** TypeScript / JavaScript (ws, socket.io, uWebSockets.js)
+- **Disable:** `disabledRules: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH"]` (family flag: `websocketRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/websocket-ws.vulnerable.ts`](../src/lib/rules/fixtures/websocket-ws.vulnerable.ts)):
+
+```typescript
+import { WebSocketServer } from "ws";
+
+export const wss = new WebSocketServer({ port: 8080 });
+
+wss.on("connection", (socket) => {
+  socket.send("connected");
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/websocket-ws.safe.ts`](../src/lib/rules/fixtures/websocket-ws.safe.ts)):
+
+```typescript
+import { WebSocketServer } from "ws";
+
+const ALLOWED_ORIGINS = new Set(["https://app.example.com"]);
+
+function verifyJwtToken(token: string | undefined): boolean {
+  return Boolean(token && token.startsWith("valid."));
+}
+
+export const wss = new WebSocketServer({
+  port: 8080,
+  verifyClient: ({ origin, req }, done) => {
+    if (!origin || !ALLOWED_ORIGINS.has(origin)) {
+      return done(false, 403, "Forbidden origin");
+    }
+    const token =
+      new URL(req.url ?? "", "https://localhost").searchParams.get("token") ?? undefined;
+    return done(verifyJwtToken(token), 401, "Unauthorized");
+  },
+});
+```
+
+### SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH
+
+**Python WebSocket Route Missing Origin Validation or Connect Authentication**
+
+Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without checking `Origin` against an allowlist and validating session/token authentication.
+
+- **CWE:** `CWE-1385`
+- **Severity:** `HIGH`
+- **Languages:** Python (FastAPI, Starlette, Django Channels)
+- **Disable:** `disabledRules: ["SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"]` (family flag: `websocketRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/websocket-fastapi.vulnerable.py`](../src/lib/rules/fixtures/websocket-fastapi.vulnerable.py)):
+
+```python
+from fastapi import FastAPI, WebSocket
+
+app = FastAPI()
+
+
+@app.websocket("/ws/notifications")
+async def notifications_ws(websocket: WebSocket):
+    await websocket.accept()
+    await websocket.send_text("connected")
+```
+
+**Safe example** ([`src/lib/rules/fixtures/websocket-fastapi.safe.py`](../src/lib/rules/fixtures/websocket-fastapi.safe.py)):
+
+```python
+from fastapi import FastAPI, Query, WebSocket, status
+
+app = FastAPI()
+ALLOWED_ORIGINS = {"https://app.example.com"}
+
+
+def verify_session_token(token: str) -> bool:
+    return bool(token)
+
+
+@app.websocket("/ws/notifications")
+async def notifications_ws(websocket: WebSocket, token: str = Query(...)):
+    origin = websocket.headers.get("origin")
+    if origin not in ALLOWED_ORIGINS or not verify_session_token(token):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    await websocket.accept()
+```
+
+### SEC_ANDROID_MANIFEST_ALLOW_BACKUP
+
+**AndroidManifest AllowBackup Enabled Without Backup Rules**
+
+Flags `&lt;application android:allowBackup="true"&gt;` when neither `android:fullBackupContent` nor `android:dataExtractionRules` is configured, and recommends disabling backups or adding explicit XML exclusion rules.
+
+- **CWE:** `CWE-926`
+- **Severity:** `MEDIUM`
+- **Languages:** AndroidManifest.xml
+- **Disable:** `disabledRules: ["SEC_ANDROID_MANIFEST_ALLOW_BACKUP"]` (family flag: `androidManifestRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/android-manifest-allow-backup.vulnerable.xml`](../src/lib/rules/fixtures/android-manifest-allow-backup.vulnerable.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application
+    android:name=".App"
+    android:allowBackup="true" />
+</manifest>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/android-manifest-allow-backup.safe.xml`](../src/lib/rules/fixtures/android-manifest-allow-backup.safe.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application
+    android:name=".App"
+    android:allowBackup="true"
+    android:fullBackupContent="@xml/backup_rules"
+    android:dataExtractionRules="@xml/data_extraction_rules" />
+</manifest>
+```
+
+### SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT
+
+**Exported Android Component Without Permission or Intent-Filter Justification**
+
+Flags exported `&lt;activity&gt;`, `&lt;activity-alias&gt;`, `&lt;service&gt;`, or `&lt;receiver&gt;` elements (`android:exported="true"`) lacking an `android:permission` guard or `&lt;intent-filter&gt;` justification.
+
+- **CWE:** `CWE-926`
+- **Severity:** `HIGH`
+- **Languages:** AndroidManifest.xml
+- **Disable:** `disabledRules: ["SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT"]` (family flag: `androidManifestRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/android-manifest-exported.vulnerable.xml`](../src/lib/rules/fixtures/android-manifest-exported.vulnerable.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application android:name=".App" android:allowBackup="false">
+    <service
+      android:name=".UnprotectedSyncService"
+      android:exported="true" />
+  </application>
+</manifest>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/android-manifest-exported.safe.xml`](../src/lib/rules/fixtures/android-manifest-exported.safe.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application android:name=".App" android:allowBackup="false">
+    <activity
+      android:name=".MainActivity"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <service
+      android:name=".ProtectedSyncService"
+      android:permission="com.acme.app.permission.INTERNAL_SYNC"
+      android:exported="true" />
+    <receiver
+      android:name=".InternalBootReceiver"
+      android:exported="false" />
+  </application>
+</manifest>
 ```
 
 ## Cryptography & Secrets
@@ -6241,6 +6734,42 @@ KRAKEN_API_SECRET = os.environ.get("KRAKEN_API_SECRET", "placeholder_kraken_secr
 client = krakenex.API(key=KRAKEN_API_KEY, secret=KRAKEN_API_SECRET)
 ```
 
+### SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC
+
+**AndroidManifest Cleartext Traffic Enabled**
+
+Flags `&lt;application android:usesCleartextTraffic="true"&gt;` in `AndroidManifest.xml` (downgraded to `LOW` in debug/test source sets) and recommends enforcing HTTPS via `android:usesCleartextTraffic="false"` and `android:networkSecurityConfig`.
+
+- **CWE:** `CWE-319`
+- **Severity:** `HIGH`
+- **Languages:** AndroidManifest.xml
+- **Disable:** `disabledRules: ["SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC"]` (family flag: `androidManifestRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/android-manifest-cleartext.vulnerable.xml`](../src/lib/rules/fixtures/android-manifest-cleartext.vulnerable.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application
+    android:name=".App"
+    android:allowBackup="false"
+    android:usesCleartextTraffic="true" />
+</manifest>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/android-manifest-cleartext.safe.xml`](../src/lib/rules/fixtures/android-manifest-cleartext.safe.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application
+    android:name=".App"
+    android:allowBackup="false"
+    android:usesCleartextTraffic="false"
+    android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>
+```
+
 ## Error Handling & Debug Exposure
 
 ### SEC_ERROR_STACK_EXPOSURE
@@ -6586,6 +7115,40 @@ Flags `server_tokens on;` or missing `server_tokens off;` in nginx and non-`Prod
     RemoteIPTrustedProxy 10.0.0.0/8 172.16.0.0/12
     ProxyPass /api http://127.0.0.1:8080/
 </VirtualHost>
+```
+
+### SEC_ANDROID_MANIFEST_DEBUGGABLE
+
+**AndroidManifest Debuggable Application Enabled**
+
+Flags `&lt;application android:debuggable="true"&gt;` in `AndroidManifest.xml` (downgraded to `LOW` in debug/test source sets) and recommends removing it so release APKs/AABs remain non-debuggable.
+
+- **CWE:** `CWE-489`
+- **Severity:** `HIGH`
+- **Languages:** AndroidManifest.xml
+- **Disable:** `disabledRules: ["SEC_ANDROID_MANIFEST_DEBUGGABLE"]` (family flag: `androidManifestRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/android-manifest-debuggable.vulnerable.xml`](../src/lib/rules/fixtures/android-manifest-debuggable.vulnerable.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application
+    android:name=".App"
+    android:debuggable="true"
+    android:allowBackup="false" />
+</manifest>
+```
+
+**Safe example** ([`src/lib/rules/fixtures/android-manifest-debuggable.safe.xml`](../src/lib/rules/fixtures/android-manifest-debuggable.safe.xml)):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.app">
+  <application
+    android:name=".App"
+    android:allowBackup="false" />
+</manifest>
 ```
 
 ## Dangerous Language Patterns
@@ -7291,6 +7854,95 @@ Decodes `auths` entries inside Docker `config.json` and Kubernetes `.dockerconfi
     "us-docker.pkg.dev": "gcloud"
   }
 }
+```
+
+### SEC_DEP_PIP_EXTRA_INDEX_URL
+
+**Pip Secondary Package Index (--extra-index-url)**
+
+Flags `--extra-index-url`, `extra-index-url =`, and `PIP_EXTRA_INDEX_URL` settings that expose installs to PyPI dependency confusion while permitting single `--index-url` configurations, and recommends a single trusted index plus hash verification.
+
+- **CWE:** `CWE-427`
+- **Severity:** `HIGH`
+- **Languages:** pip.conf, requirements.txt, pyproject.toml, Dockerfile
+- **Disable:** `disabledRules: ["SEC_DEP_PIP_EXTRA_INDEX_URL"]` (family flag: `dependencyConfusionRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dependency-confusion-pip.vulnerable.txt`](../src/lib/rules/fixtures/dependency-confusion-pip.vulnerable.txt)):
+
+```text
+--extra-index-url https://pypi.internal.example/simple
+requests==2.32.3
+acme-internal-auth==1.4.0
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dependency-confusion-pip.safe.txt`](../src/lib/rules/fixtures/dependency-confusion-pip.safe.txt)):
+
+```text
+--index-url https://pypi.internal.example/simple
+requests==2.32.3 --hash=sha256:942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1
+```
+
+### SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING
+
+**Scoped npm Package Missing Registry Mapping**
+
+Detects scoped npm packages (`@scope/pkg`) referenced in `.npmrc`, `package.json`, or `Dockerfile` commands without an explicit `@scope:registry=` mapping, recommending scope mappings and lockfile integrity checks.
+
+- **CWE:** `CWE-427`
+- **Severity:** `HIGH`
+- **Languages:** .npmrc, package.json, Dockerfile
+- **Disable:** `disabledRules: ["SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING"]` (family flag: `dependencyConfusionRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dependency-confusion-npm.vulnerable.json`](../src/lib/rules/fixtures/dependency-confusion-npm.vulnerable.json)):
+
+```json
+{
+  "name": "@acme/web-portal",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@acme/internal-auth": "^2.1.0"
+  }
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dependency-confusion-npm.safe.json`](../src/lib/rules/fixtures/dependency-confusion-npm.safe.json)):
+
+```json
+{
+  "name": "safe-service",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@types/node": "^22.0.0",
+    "express": "^4.21.2"
+  }
+}
+```
+
+### SEC_DEP_UNSCOPED_PRIVATE_REGISTRY
+
+**Unscoped Internal Package Alongside Private Registry**
+
+Flags unscoped internal package names installed alongside private registry settings in `.npmrc`, `package.json`, or `Dockerfile`s, recommending organization scoping with `@scope:registry=`, a single trusted virtual index, and lockfile integrity checks.
+
+- **CWE:** `CWE-427`
+- **Severity:** `HIGH`
+- **Languages:** .npmrc, package.json, Dockerfile
+- **Disable:** `disabledRules: ["SEC_DEP_UNSCOPED_PRIVATE_REGISTRY"]` (family flag: `dependencyConfusionRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/dependency-confusion-unscoped.vulnerable.dockerfile`](../src/lib/rules/fixtures/dependency-confusion-unscoped.vulnerable.dockerfile)):
+
+```dockerfile
+FROM node:22-alpine
+RUN npm install --registry https://npm.acme.internal acme-internal-sdk
+```
+
+**Safe example** ([`src/lib/rules/fixtures/dependency-confusion-unscoped.safe.dockerfile`](../src/lib/rules/fixtures/dependency-confusion-unscoped.safe.dockerfile)):
+
+```dockerfile
+FROM node:22-alpine
+RUN npm install --@acme:registry=https://npm.acme.internal @acme/sdk && npm ci
 ```
 
 ## Obfuscation, Outbound & Unicode

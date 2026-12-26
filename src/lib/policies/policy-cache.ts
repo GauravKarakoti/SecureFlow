@@ -29,6 +29,10 @@
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/redis";
 import { resolveEffectivePolicySeverity } from "@/lib/policies/severity-override";
+import {
+  resolveEffectiveEnforcementMode,
+  type PolicyEnforcementMode,
+} from "@/lib/policies/enforcement-mode";
 
 /** TTL for cached policy lists. 5 minutes balances freshness and DB load. */
 export const POLICY_CACHE_TTL_SECONDS = 300;
@@ -73,6 +77,7 @@ export interface CachedPolicy {
   defaultSeverity?: string;
   severityOverride?: string | null;
   action: string;
+  enforcementMode?: PolicyEnforcementMode;
   rules: unknown;
   isDefault: boolean;
   isActive: boolean;
@@ -165,6 +170,10 @@ export async function fetchPoliciesFromDb(userId: string): Promise<CachedPolicy[
         defaultSeverity: template.severity,
         severityOverride,
         action: template.action,
+        enforcementMode: resolveEffectiveEnforcementMode(
+          template.enforcementMode,
+          toggle?.enforcementMode,
+        ),
         rules: template.rules,
         isDefault: template.isDefault,
         isActive: true,

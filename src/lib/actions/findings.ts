@@ -90,6 +90,10 @@ export interface FindingRow {
   lastSeenAt?: Date | null;
   /** Set once a person confirmed the secret was rotated (#2466). */
   rotationConfirmedAt?: Date | null;
+  /** True when originated from a shadow-mode policy (#3201). */
+  isShadow?: boolean;
+  shadowPolicyId?: string | null;
+  shadowPolicyName?: string | null;
   rotationConfirmedById?: string | null;
   rotationNote?: string | null;
   /** `pending` for a resolved secret with no confirmation, `confirmed` after one (#2466). */
@@ -207,6 +211,31 @@ export async function getUserFindings(
   const triage = await getUserTriage(userId);
   const { byKey } = triage;
   const context = buildFindingsWhereContext(userId, triage);
+
+  if (normalized.assignee === "me") {
+    const assignedRepoIds = new Set<string>();
+    for (const [key, entry] of byKey) {
+      if (entry.assigneeId === userId) {
+        const repoId = key.slice(0, key.indexOf(":"));
+        if (repoId) assignedRepoIds.add(repoId);
+      }
+    }
+    if (assignedRepoIds.size > 0 && typeof prisma.repository?.findMany === "function") {
+      try {
+        const ownedRepos = await prisma.repository.findMany({
+          where: { userId },
+          select: { id: true },
+        });
+        const ownedSet = new Set(ownedRepos.map((r: { id: string }) => r.id));
+        const hasAssignedForeignRepo = Array.from(assignedRepoIds).some((id) => !ownedSet.has(id));
+        if (hasAssignedForeignRepo) {
+          context.accessibleRepositoryIds = Array.from(new Set([...ownedSet, ...assignedRepoIds]));
+        }
+      } catch {
+        // Ignore in partial test mocks
+      }
+    }
+  }
 
   const listWhere = buildFindingsWhere(context, normalized);
   const statWhere = buildFindingsWhere(context, normalized, { includeDismissed: false });
@@ -425,6 +454,13 @@ export async function getUserFindings(
         finding.isBaseline || finding.tag === "BASELINE" || finding.source === "BASELINE",
       ),
       isPostMerge: finding.tag === "POST_MERGE" || finding.source === "POST_MERGE",
+      ...(finding.isShadow
+        ? {
+            isShadow: true,
+            ...(finding.shadowPolicyId ? { shadowPolicyId: finding.shadowPolicyId } : {}),
+            ...(finding.shadowPolicyName ? { shadowPolicyName: finding.shadowPolicyName } : {}),
+          }
+        : {}),
       ...resolveFindingCategories({
         cwe: finding.cwe,
         owaspCategory: finding.owaspCategory,

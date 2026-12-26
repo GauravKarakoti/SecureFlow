@@ -29,7 +29,12 @@ vi.mock("@/lib/prisma", () => {
   return { default: db };
 });
 
-import { overridePolicySeverity, resetPolicySeverity, togglePolicy } from "./actions";
+import {
+  overridePolicySeverity,
+  resetPolicySeverity,
+  setPolicyEnforcementMode,
+  togglePolicy,
+} from "./actions";
 import { TOGGLE_ERRORS } from "@/lib/policies/toggle";
 import { revalidatePath } from "next/cache";
 
@@ -262,5 +267,44 @@ describe("overridePolicySeverity & resetPolicySeverity (#2603)", () => {
     session = null;
     const unauth = await resetPolicySeverity({ templateId: "tpl-1" });
     expect(unauth.ok).toBe(false);
+  });
+});
+
+describe("setPolicyEnforcementMode — enforce vs shadow (#3201)", () => {
+  it("switches a shadow policy to enforce in a single action recorded in Vault Logs", async () => {
+    mockFindUnique.mockResolvedValue({ ...TEMPLATE, enforcementMode: "SHADOW" });
+    mockToggleFindUnique.mockResolvedValue({ isActive: true, enforcementMode: "SHADOW" });
+
+    const res = await setPolicyEnforcementMode({
+      templateId: "tpl-1",
+      enforcementMode: "ENFORCE",
+    });
+
+    expect(res).toEqual({
+      ok: true,
+      enforcementMode: "ENFORCE",
+      previousMode: "SHADOW",
+    });
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: { enforcementMode: "ENFORCE" },
+      }),
+    );
+    expect(mockAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "POLICY_ENFORCEMENT_MODE",
+          resource: "policy:Block Hardcoded Secrets",
+          decision: "ENFORCED",
+          metadata: expect.objectContaining({
+            previousMode: "SHADOW",
+            newMode: "ENFORCE",
+            switchedToEnforce: true,
+          }),
+        }),
+      }),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/policies");
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/audit");
   });
 });

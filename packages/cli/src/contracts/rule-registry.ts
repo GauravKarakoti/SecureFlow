@@ -3243,7 +3243,7 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
       "rules.dockerAuth: false",
       "dockerAuthRulesEnabled: false",
     ],
-    description:
+        description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
   // ── Server-Side Template Injection Rules (`src/lib/rules/ssti-rules.ts`) ────
@@ -3276,6 +3276,237 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     ],
     description:
       "Detects ejs.render, pug.render, handlebars.compile, and eval-style template helpers called with request-derived or interpolated template source strings (CWE-1336).",
+  },
+  // ── Mass Assignment Rules (`src/lib/rules/mass-assignment-rules.ts`) ─────────
+  {
+    id: "SEC_MASS_ASSIGNMENT_NODE",
+    name: "Unfiltered Request Body in Node.js ORM Write (Mass Assignment)",
+    family: "massAssignment",
+    cwe: "CWE-915",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_MASS_ASSIGNMENT_NODE"]',
+      "rules.massAssignment: false",
+      "massAssignmentRulesEnabled: false",
+    ],
+    description:
+      "Flags Prisma, Sequelize, and Mongoose create/update/findOneAndUpdate calls receiving unfiltered req.body or request.json() directly or via spread, while suppressing schema-parsed or pick()-filtered payloads (CWE-915).",
+  },
+  {
+    id: "SEC_MASS_ASSIGNMENT_PYTHON",
+    name: "Unfiltered Request Data in Python ORM Write (Mass Assignment)",
+    family: "massAssignment",
+    cwe: "CWE-915",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_MASS_ASSIGNMENT_PYTHON"]',
+      "rules.massAssignment: false",
+      "massAssignmentRulesEnabled: false",
+    ],
+    description:
+      "Flags Django Model.objects.create(**request.data) and Python Model(**request.json()) calls unpacking unfiltered request data, while suppressing explicit serializer/schema allowlists (CWE-915).",
+  },
+  // ── Unauthenticated Mutating Route Rules (`src/lib/rules/missing-auth-route-rules.ts`) ──
+  {
+    id: "SEC_ROUTE_MISSING_AUTH_NODE",
+    name: "Unauthenticated Mutating Node.js Route (Express / Fastify / Next.js)",
+    family: "missingAuthRoute",
+    cwe: "CWE-862",
+    defaultSeverity: "MEDIUM",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]',
+      "rules.missingAuthRoute: false",
+      "missingAuthRouteRulesEnabled: false",
+    ],
+    description:
+      "Flags newly added POST, PUT, PATCH, and DELETE Express, Fastify, and Next.js Route Handlers without recognizable auth middleware, custom .secureflow.json authHelpers, or @public allowlist comments (CWE-862).",
+  },
+  {
+    id: "SEC_ROUTE_MISSING_AUTH_PYTHON",
+    name: "Unauthenticated Mutating Python Route (Flask / FastAPI)",
+    family: "missingAuthRoute",
+    cwe: "CWE-862",
+    defaultSeverity: "MEDIUM",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]',
+      "rules.missingAuthRoute: false",
+      "missingAuthRouteRulesEnabled: false",
+    ],
+    description:
+      "Flags newly added POST, PUT, PATCH, and DELETE Flask and FastAPI routes without recognizable decorators (@login_required), Depends(get_current_user) auth dependencies, custom .secureflow.json authHelpers, or @public comments (CWE-862).",
+  },
+  // ── Arbitrary File Upload Rules (`src/lib/rules/file-upload-rules.ts`) ─────
+  {
+    id: "SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER",
+    name: "Node.js File Upload Missing Limits, Filter, or Using Client Filename",
+    family: "patterns",
+    cwe: "CWE-434",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_UPLOAD_NODE_MISSING_LIMITS_FILTER"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Detects Multer, formidable, and busboy configurations missing size limits or file filters, and storage paths built with client-supplied originalname/filename (CWE-434).",
+  },
+  {
+    id: "SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME",
+    name: "Python File Upload Saved Without Sanitization or Validators",
+    family: "patterns",
+    cwe: "CWE-434",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_UPLOAD_PYTHON_UNVALIDATED_FILENAME"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Detects Flask and Django file uploads saved without secure_filename / random server naming and size, MIME, or magic-byte validation (CWE-434).",
+  },
+  // ── WebSocket Origin & Auth Rules (`src/lib/rules/websocket-security-rules.ts`) ──
+  {
+    id: "SEC_WS_NODE_NO_ORIGIN_OR_AUTH",
+    name: "Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication",
+    family: "websocket",
+    cwe: "CWE-1385",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH"]',
+      "rules.websocket: false",
+      "websocketRulesEnabled: false",
+    ],
+    description:
+      "Flags ws, socket.io, and uWebSockets.js WebSocket servers missing Origin/CORS restriction or upgrade/middleware token authentication (CWE-1385).",
+  },
+  {
+    id: "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH",
+    name: "Python WebSocket Route Missing Origin Validation or Connect Authentication",
+    family: "websocket",
+    cwe: "CWE-1385",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"]',
+      "rules.websocket: false",
+      "websocketRulesEnabled: false",
+    ],
+    description:
+      "Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without validating Origin headers and session/token authentication (CWE-1385).",
+  },
+  // ── Android Manifest Rules (`src/lib/rules/android-manifest-rules.ts`) ─────
+  {
+    id: "SEC_ANDROID_MANIFEST_DEBUGGABLE",
+    name: "AndroidManifest Debuggable Application Enabled",
+    family: "androidManifest",
+    cwe: "CWE-489",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_DEBUGGABLE"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:debuggable="true" on <application> elements in AndroidManifest.xml (downgraded to LOW on debug/test build variants).',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_ALLOW_BACKUP",
+    name: "AndroidManifest AllowBackup Enabled Without Backup Rules",
+    family: "androidManifest",
+    cwe: "CWE-926",
+    defaultSeverity: "MEDIUM",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_ALLOW_BACKUP"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:allowBackup="true" on <application> when neither android:fullBackupContent nor android:dataExtractionRules is configured.',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC",
+    name: "AndroidManifest Cleartext Traffic Enabled",
+    family: "androidManifest",
+    cwe: "CWE-319",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_CLEARTEXT_TRAFFIC"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags android:usesCleartextTraffic="true" on <application> in AndroidManifest.xml (downgraded to LOW on debug/test build variants).',
+  },
+  {
+    id: "SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT",
+    name: "Exported Android Component Without Permission or Intent-Filter Justification",
+    family: "androidManifest",
+    cwe: "CWE-926",
+    defaultSeverity: "HIGH",
+    languages: ["AndroidManifest.xml"],
+    disableKeys: [
+      'disabledRules: ["SEC_ANDROID_MANIFEST_EXPORTED_COMPONENT"]',
+      "rules.androidManifest: false",
+      "androidManifestRulesEnabled: false",
+    ],
+    description:
+      'Flags exported <activity>, <activity-alias>, <service>, or <receiver> elements (android:exported="true") lacking an android:permission guard or valid <intent-filter> justification.',
+  },
+  // ── Dependency Confusion & Registry Rules (`src/lib/rules/dependency-confusion-rules.ts`) ──
+  {
+    id: "SEC_DEP_PIP_EXTRA_INDEX_URL",
+    name: "Pip Secondary Package Index (--extra-index-url)",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: ["pip.conf", "requirements.txt", "pyproject.toml", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_PIP_EXTRA_INDEX_URL"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects --extra-index-url, extra-index-url, and PIP_EXTRA_INDEX_URL settings across pip.conf, requirements*.txt, pyproject.toml, and Dockerfiles while allowing single --index-url configs, and recommends a single trusted virtual index with lockfile hash checks.",
+  },
+  {
+    id: "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
+    name: "Scoped npm Package Missing Registry Mapping",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects scoped npm packages referenced without an explicit @scope:registry= mapping in .npmrc or CLI flags, preventing public registry fallback.",
+  },
+  {
+    id: "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
+    name: "Unscoped Internal Package Alongside Private Registry",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_UNSCOPED_PRIVATE_REGISTRY"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects unscoped internal package names paired with private registry configurations where public registry packages could take precedence unless scoped or pinned with lockfile integrity checks.",
   },
 ];
 

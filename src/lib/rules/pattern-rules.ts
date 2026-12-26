@@ -18,6 +18,7 @@ import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { scanChangedFileForPrototypePollution } from "@/lib/rules/prototype-pollution-rules";
 import { scanChangedFileForSsti } from "@/lib/rules/ssti-rules";
+import { scanChangedFileForUnsafeUpload } from "@/lib/rules/file-upload-rules";
 import { createRuleDisableFilter } from "./disable-resolver";
 
 export const PATTERN_RULE_IDS = {
@@ -381,6 +382,7 @@ export function scanFileWithPatternRules(
     ...findings,
     ...scanChangedFileForPrototypePollution(file, repositoryId, options),
     ...scanChangedFileForSsti(file, repositoryId, options),
+    ...scanChangedFileForUnsafeUpload(file, repositoryId, options),
   ];
 }
 
