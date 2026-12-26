@@ -1023,6 +1023,54 @@
         }
       ]
     },
+    "dependency-confusion-npm.vulnerable.json": {
+      "ruleId": "dependency-confusion-rules",
+      "source": "src/lib/rules/fixtures/dependency-confusion-npm.vulnerable.json",
+      "virtualPath": "package.json",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 6,
+          "matchedSignatures": [
+            "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING"
+          ],
+          "fingerprint": "03f0604f9a2170c56071d9bf5a162efc6eb593c36f10e5a092ee2ae7265d4591",
+          "dynamicFingerprint": "c25cdabc8f34c66afaff2dad60e4e34caff33c6ecc5090c1e86a966e696a54c5"
+        }
+      ]
+    },
+    "dependency-confusion-pip.vulnerable.txt": {
+      "ruleId": "dependency-confusion-rules",
+      "source": "src/lib/rules/fixtures/dependency-confusion-pip.vulnerable.txt",
+      "virtualPath": "requirements.txt",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "SEC_DEP_PIP_EXTRA_INDEX_URL"
+          ],
+          "fingerprint": "ea25fe15dcc6cee8999d6e3b64d30c3ade19305dedd3c53a479820d6ea780713",
+          "dynamicFingerprint": "b8e012e7473bb0917c7e0ea1b00cae2c97d5437e121f9bfc0c5b75256340b83d"
+        }
+      ]
+    },
+    "dependency-confusion-unscoped.vulnerable.dockerfile": {
+      "ruleId": "dependency-confusion-rules",
+      "source": "src/lib/rules/fixtures/dependency-confusion-unscoped.vulnerable.dockerfile",
+      "virtualPath": "Dockerfile",
+      "findings": [
+        {
+          "type": "Misconfig",
+          "lineStart": 2,
+          "matchedSignatures": [
+            "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY"
+          ],
+          "fingerprint": "af9354a285c35adc2797b4ca7c5d323ab52bc692ba256916a601ef1572465cc4",
+          "dynamicFingerprint": "170699c512f51d5c7756da1bcd50c5624116f2b847d35107fa9a36759720d9cd"
+        }
+      ]
+    },
     "dns-cloudflare.vulnerable.env": {
       "ruleId": "dns-cdn-rules",
       "source": "src/lib/rules/fixtures/dns-cloudflare.vulnerable.env",

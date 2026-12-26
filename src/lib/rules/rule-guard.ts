@@ -5,6 +5,10 @@ import {
   evaluateRuleExecutionBudget,
   type RuleExecutionBudgetReport,
 } from "./budget-override-auditor";
+import {
+  analyzeRegexComplexity,
+  type RegexComplexityResult,
+} from "./redos-disable-guard";
 
 export const DEFAULT_RULE_TIMEOUT_MS = 2_000;
 export const DEFAULT_REGEX_WORKER_TIMEOUT_MS = 100;
@@ -285,4 +289,27 @@ export async function runDeterministicRulesWithGuard<T>(
       hardRuleMs: budgetMs,
     }),
   };
+}
+
+export function compileRegexWithComplexityGuard(
+  pattern: string,
+  flags = "",
+): { compiled: boolean; regex: RegExp | null; complexity: RegexComplexityResult } {
+  const complexity = analyzeRegexComplexity(pattern);
+  if (!complexity.safe) {
+    return { compiled: false, regex: null, complexity };
+  }
+  try {
+    return { compiled: true, regex: new RegExp(pattern, flags), complexity };
+  } catch (err) {
+    return {
+      compiled: false,
+      regex: null,
+      complexity: {
+        safe: false,
+        riskScore: 100,
+        reason: err instanceof Error ? err.message : "INVALID_REGEX",
+      },
+    };
+  }
 }

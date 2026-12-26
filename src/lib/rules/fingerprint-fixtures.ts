@@ -46,6 +46,7 @@ import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runMobileConfigRules } from "./mobile-config-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
 export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
@@ -530,6 +531,22 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: "ios/App/Info.plist",
       content,
       run: (files) => runMobileConfigRules(files, { repositoryId: repoId }),
+    };
+  }
+  
+  if (filename.startsWith("dependency-confusion-")) {
+    const virtualPath = filename.includes("-pip.")
+      ? "requirements.txt"
+      : filename.includes("-npm.")
+        ? "package.json"
+        : "Dockerfile";
+    return {
+      id: filename,
+      ruleId: "dependency-confusion-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath,
+      content,
+      run: (files) => runDependencyConfusionRules(files, { repositoryId: repoId }),
     };
   }
 

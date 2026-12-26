@@ -21,6 +21,7 @@ export interface FindingIssuePrefillResult {
   prefill?: {
     title: string;
     body: string;
+    labels?: string[];
     repositoryFullName: string;
   };
 }
@@ -28,6 +29,7 @@ export interface FindingIssuePrefillResult {
 export interface CreateFindingIssueResult {
   ok: boolean;
   error?: string;
+  alreadyCreated?: boolean;
   issueUrl?: string;
   issueNumber?: number;
 }
@@ -119,6 +121,10 @@ export async function getFindingIssuePrefill(
       explanation: finding.explanation,
       remediation: finding.remediation,
       policyDecision: finding.scanResult.policyDecision,
+      cwe: (finding as { cwe?: string | null }).cwe,
+      tag: (finding as { tag?: string | null }).tag,
+      complianceTags: (finding as { complianceTags?: string[] | null }).complianceTags,
+      suppressionRuleId: (finding as { suppressionRuleId?: string | null }).suppressionRuleId,
       repositoryFullName: repo.fullName,
       pullRequestNumber: finding.scanResult.pullRequest.prNumber,
       commitSha: finding.scanResult.pullRequest.headSha,
@@ -131,6 +137,7 @@ export async function getFindingIssuePrefill(
       prefill: {
         title: template.title,
         body: template.body,
+        labels: template.labels,
         repositoryFullName: repo.fullName,
       },
     };
@@ -146,7 +153,7 @@ export async function getFindingIssuePrefill(
  */
 export async function createIssueForFinding(
   findingId: string,
-  custom?: { title?: string; body?: string },
+  custom?: { title?: string; body?: string; labels?: string[] },
   options: CreateIssueOptions = {},
 ): Promise<CreateFindingIssueResult> {
   try {
@@ -171,6 +178,7 @@ export async function createIssueForFinding(
     if (finding.issueUrl) {
       return {
         ok: false,
+        alreadyCreated: true,
         error: `An issue has already been created for this finding: ${finding.issueUrl}`,
         issueUrl: finding.issueUrl,
       };
@@ -192,6 +200,10 @@ export async function createIssueForFinding(
       explanation: finding.explanation,
       remediation: finding.remediation,
       policyDecision: finding.scanResult.policyDecision,
+      cwe: (finding as { cwe?: string | null }).cwe,
+      tag: (finding as { tag?: string | null }).tag,
+      complianceTags: (finding as { complianceTags?: string[] | null }).complianceTags,
+      suppressionRuleId: (finding as { suppressionRuleId?: string | null }).suppressionRuleId,
       repositoryFullName: repo.fullName,
       pullRequestNumber: finding.scanResult.pullRequest.prNumber,
       commitSha: finding.scanResult.pullRequest.headSha,
@@ -199,6 +211,8 @@ export async function createIssueForFinding(
 
     const finalTitle = maskSecrets(custom?.title?.trim() || template.title);
     const finalBody = maskSecrets(custom?.body?.trim() || template.body);
+    const finalLabels =
+      custom?.labels && custom.labels.length > 0 ? custom.labels : template.labels;
 
     const created = await createGitHubIssue(
       {
@@ -206,6 +220,7 @@ export async function createIssueForFinding(
         repo: repoName,
         title: finalTitle,
         body: finalBody,
+        labels: finalLabels,
       },
       options,
     );

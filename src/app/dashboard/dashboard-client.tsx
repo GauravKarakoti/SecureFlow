@@ -27,11 +27,13 @@ import {
 import { AreaChart, Area, ResponsiveContainer } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { triggerRepositorySync } from "@/lib/actions/sync-repositories";
 import { TimeAgo } from "@/components/time-ago";
 import OnboardingChecklist from "@/components/dashboard/onboarding-checklist";
 import type { OnboardingStatus } from "@/lib/actions/onboarding";
+import type { InstallationTokenBudgetStatus } from "@/lib/limits/token-budget";
 import { calculateHeistRiskScore, calculateVaultIntegrity } from "@/lib/reports/shareable-report";
 import { useTranslations } from "@/components/i18n-provider";
 import { useScanStatusStream } from "@/hooks/use-scan-status-stream";
@@ -67,6 +69,7 @@ interface DashboardClientProps {
   needsGitHubAppInstall?: boolean;
   githubAppUrl?: string;
   onboardingStatus?: OnboardingStatus;
+  tokenBudgetStatus?: InstallationTokenBudgetStatus | null;
 }
 
 export default function DashboardClient({
@@ -83,6 +86,7 @@ export default function DashboardClient({
   needsGitHubAppInstall = false,
   githubAppUrl = "/setup",
   onboardingStatus,
+  tokenBudgetStatus = null,
 }: DashboardClientProps) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
@@ -467,6 +471,86 @@ export default function DashboardClient({
           }
         />
       </div>
+
+      {/* Monthly LLM Token Consumption & Threshold Alerts (#3203) */}
+      {tokenBudgetStatus && (
+        <Card className="glass-card" data-testid="dashboard-token-budget-card">
+          <CardContent className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-semibold">
+                  Monthly LLM Token Consumption ({tokenBudgetStatus.monthKey})
+                </span>
+                <Badge
+                  variant="outline"
+                  className={
+                    tokenBudgetStatus.exhausted
+                      ? "border-red-500/40 bg-red-500/10 text-red-500 text-[11px] font-mono"
+                      : tokenBudgetStatus.warningThresholdReached
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-500 text-[11px] font-mono"
+                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[11px] font-mono"
+                  }
+                  data-testid="dashboard-token-budget-badge"
+                >
+                  {tokenBudgetStatus.budget === null
+                    ? "Unlimited"
+                    : tokenBudgetStatus.exhausted
+                      ? "Exhausted (100%)"
+                      : tokenBudgetStatus.warningThresholdReached
+                        ? `Warning (${tokenBudgetStatus.percentUsed}%)`
+                        : `Healthy (${tokenBudgetStatus.percentUsed}%)`}
+                </Badge>
+              </div>
+              <span
+                className="text-xs font-mono font-semibold"
+                data-testid="dashboard-token-budget-usage"
+              >
+                {tokenBudgetStatus.budget !== null
+                  ? `${tokenBudgetStatus.usedTokens.toLocaleString("en-US")} / ${tokenBudgetStatus.budget.toLocaleString("en-US")} tokens`
+                  : `${tokenBudgetStatus.usedTokens.toLocaleString("en-US")} tokens consumed`}
+              </span>
+            </div>
+
+            {tokenBudgetStatus.budget !== null && (
+              <Progress
+                value={Math.min(100, tokenBudgetStatus.percentUsed)}
+                aria-label="Dashboard monthly LLM token consumption"
+                data-testid="dashboard-token-budget-progress"
+              />
+            )}
+
+            {tokenBudgetStatus.exhausted && tokenBudgetStatus.budget !== null ? (
+              <div
+                className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-300 flex flex-wrap items-center justify-between gap-2"
+                data-testid="dashboard-token-budget-exhausted"
+              >
+                <span>
+                  100% monthly token budget exhausted.{" "}
+                  {tokenBudgetStatus.exhaustedAction === "PAUSE_SCANS"
+                    ? "Automated scans are paused until the monthly reset."
+                    : "Scans are running deterministic rules only (AI analysis skipped) until the monthly reset."}
+                </span>
+                <Link href="/dashboard/audit" className="font-mono underline shrink-0">
+                  View Vault Logs →
+                </Link>
+              </div>
+            ) : tokenBudgetStatus.warningThresholdReached && tokenBudgetStatus.budget !== null ? (
+              <div
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2"
+                data-testid="dashboard-token-budget-warning"
+              >
+                <span>
+                  Warning: Monthly LLM token usage reached {tokenBudgetStatus.percentUsed}% (
+                  {tokenBudgetStatus.warningThresholdPercent ?? 80}% alert threshold).
+                </span>
+                <Link href="/dashboard/audit" className="font-mono underline shrink-0">
+                  View Vault Logs →
+                </Link>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Themed Mission Defense & Vault Status Metrics (#1711) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

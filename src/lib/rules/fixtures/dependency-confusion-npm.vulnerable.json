@@ -1,0 +1,8 @@
+{
+  "name": "@acme/web-portal",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@acme/internal-auth": "^2.1.0"
+  }
+}

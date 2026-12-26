@@ -2,6 +2,11 @@ export type ZeroRetentionViolationCode =
   | "ZDR_SNIPPET_PERSISTENCE_CONFLICT"
   | "ZDR_PROMPT_LOGGING_CONFLICT"
   | "LOCAL_ENDPOINT_MISSING";
+import {
+  evaluateProductionSecurityConfig,
+  type SecurityConfigAuditInput,
+  type SecurityConfigAuditResult,
+} from "./ssrf-config-guard";
 
 export interface ZeroRetentionPolicyAuditInput {
   zeroDataRetention: boolean;
@@ -82,4 +87,10 @@ export function auditOpenApiRouteCoverage(input: {
     documentedCount: docKeys.size,
     registeredCount: input.registeredRoutes.length,
   };
+}
+
+export function auditSecurityConfigConsistency(
+  input: SecurityConfigAuditInput,
+): SecurityConfigAuditResult {
+  return evaluateProductionSecurityConfig(input);
 }

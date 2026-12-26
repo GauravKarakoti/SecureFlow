@@ -120,6 +120,13 @@ export const createPolicySchema = z
       .optional()
       .default([]),
     enabled: z.boolean().optional().default(true),
+    enforcementMode: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .pipe(z.enum(["ENFORCE", "SHADOW"]))
+      .optional()
+      .default("ENFORCE"),
     complianceTags: z.array(z.string().trim().max(64)).max(20).optional().default([]),
     helpUrl: z
       .string()

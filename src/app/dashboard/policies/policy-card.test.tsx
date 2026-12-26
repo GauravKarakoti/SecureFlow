@@ -211,4 +211,33 @@ describe("PolicyCard toggle (#660)", () => {
     );
     expect(screen.getByTestId("policy-severity-label-tpl-override")).toHaveTextContent("CRITICAL");
   });
+
+  it("displays shadow mode badge and switches to enforce in a single click (#3201)", async () => {
+    const setEnforcementModeAction = vi.fn(async () => ({
+      ok: true,
+      enforcementMode: "ENFORCE" as const,
+      previousMode: "SHADOW" as const,
+    }));
+
+    renderCard({
+      id: "tpl-shadow",
+      title: "Experimental Shadow Rule",
+      isActive: true,
+      enforcementMode: "SHADOW",
+      setEnforcementModeAction,
+    });
+
+    expect(screen.getByTestId("policy-mode-badge-tpl-shadow")).toHaveTextContent("Shadow");
+
+    const switchBtn = screen.getByTestId("switch-to-enforce-tpl-shadow");
+    await userEvent.click(switchBtn);
+
+    await waitFor(() =>
+      expect(setEnforcementModeAction).toHaveBeenCalledWith({
+        templateId: "tpl-shadow",
+        enforcementMode: "ENFORCE",
+      }),
+    );
+    expect(screen.getByTestId("policy-mode-badge-tpl-shadow")).toHaveTextContent("Enforce");
+  });
 });

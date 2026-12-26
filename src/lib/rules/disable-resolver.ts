@@ -1,4 +1,9 @@
 import { auditRuleDisableConflicts, type RuleOverrideAuditResult } from "./budget-override-auditor";
+import {
+  auditRuleDisableDirectives,
+  type RuleDisableAuditReport,
+  type RuleDisableDirective,
+} from "./redos-disable-guard";
 
 /**
  * Shared Deterministic Rule Disable Resolver (#2915)
@@ -70,7 +75,8 @@ export type RuleFamilyKey =
   | "dnsCdn"
   | "brokerSearch"
   | "authCmsSecrets"
-  | "cryptoExchanges";
+  | "cryptoExchanges"
+  | "dependencyConfusion";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -540,11 +546,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "iotRules",
       "iotEmbeddedRules",
     ],
-    ruleIds: [
-      "SEC_IOT_WIFI_CREDENTIALS",
-      "SEC_IOT_MQTT_CREDENTIALS",
-      "SEC_IOT_HASS_SECRETS_YAML",
-    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
   },
   dataScience: {
     family: "dataScience",
@@ -811,6 +813,29 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_BINANCE_CREDENTIALS",
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
+    ],
+  },
+  dependencyConfusion: {
+    family: "dependencyConfusion",
+    canonicalKey: "dependencyConfusion",
+    keyAliases: [
+      "dependencyConfusion",
+      "dependencyConfusionRules",
+      "packageRegistries",
+      "registryConfusion",
+    ],
+    topLevelFlag: "dependencyConfusionRulesEnabled",
+    disableAliases: [
+      "dependency-confusion",
+      "dependencyConfusion",
+      "dependencyConfusionRules",
+      "package-registries",
+      "packageRegistries",
+    ],
+    ruleIds: [
+      "SEC_DEP_PIP_EXTRA_INDEX_URL",
+      "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
+      "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
     ],
   },
 };
@@ -1234,4 +1259,12 @@ export function auditRuleConfigOverrides(input: {
   knownRuleIds?: ReadonlySet<string> | readonly string[];
 }): RuleOverrideAuditResult {
   return auditRuleDisableConflicts(input);
+}
+
+export function auditProtectedRuleDisableDirectives(
+  directives: readonly RuleDisableDirective[],
+  criticalRuleIds: ReadonlySet<string> | readonly string[],
+  options: { requireReason?: boolean; nowMs?: number } = {},
+): RuleDisableAuditReport {
+  return auditRuleDisableDirectives(directives, criticalRuleIds, options);
 }
