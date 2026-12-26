@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **203** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **205** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -18,7 +18,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 ## Categories
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
-- [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (14 rules)
 - [Cryptography & Secrets](#cryptography-secrets) (122 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
@@ -234,6 +234,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
+| [`SEC_ROUTE_MISSING_AUTH_NODE`](#secroutemissingauthnode)                            | CWE-862  | MEDIUM   | TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)                                                                                                             | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]` (or `missingAuthRouteRulesEnabled: false`)         |
+| [`SEC_ROUTE_MISSING_AUTH_PYTHON`](#secroutemissingauthpython)                        | CWE-862  | MEDIUM   | Python (Flask, FastAPI)                                                                                                                                                        | `disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]` (or `missingAuthRouteRulesEnabled: false`)       |
 
 ## Injection & Web Sinks
 
@@ -1411,6 +1413,90 @@ def serve(private_key_pem: bytes, cert_chain_pem: bytes):
     )
     server.add_secure_port("[::]:443", server_creds)
     return server
+```
+
+### SEC_ROUTE_MISSING_AUTH_NODE
+
+**Unauthenticated Mutating Node.js Route (Express / Fastify / Next.js)**
+
+Flags newly added POST, PUT, PATCH, and DELETE Express, Fastify, and Next.js Route Handlers lacking recognizable auth middleware (`requireAuth`, `getServerSession`, configurable `.secureflow.json` `authHelpers`) or explicit `@public` allowlist comments.
+
+- **CWE:** `CWE-862`
+- **Severity:** `MEDIUM`
+- **Languages:** TypeScript / JavaScript (Express, Fastify, Next.js Route Handlers)
+- **Disable:** `disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]` (family flag: `missingAuthRouteRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/missing-auth-express.vulnerable.ts`](../src/lib/rules/fixtures/missing-auth-express.vulnerable.ts)):
+
+```typescript
+import express from "express";
+
+const router = express.Router();
+
+router.post("/api/orders", async (req, res) => {
+  res.status(201).json({ order: req.body });
+});
+
+export default router;
+```
+
+**Safe example** ([`src/lib/rules/fixtures/missing-auth-express.safe.ts`](../src/lib/rules/fixtures/missing-auth-express.safe.ts)):
+
+```typescript
+import express from "express";
+
+function requireAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+  next();
+}
+
+const router = express.Router();
+
+router.post("/api/orders", requireAuth, async (req, res) => {
+  res.status(201).json({ order: req.body });
+});
+
+export default router;
+```
+
+### SEC_ROUTE_MISSING_AUTH_PYTHON
+
+**Unauthenticated Mutating Python Route (Flask / FastAPI)**
+
+Flags newly added POST, PUT, PATCH, and DELETE Flask and FastAPI routes missing authentication decorators (`@login_required`), dependencies (`Depends(get_current_user)`), configurable `authHelpers`, or `@public` allowlist comments.
+
+- **CWE:** `CWE-862`
+- **Severity:** `MEDIUM`
+- **Languages:** Python (Flask, FastAPI)
+- **Disable:** `disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]` (family flag: `missingAuthRouteRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py`](../src/lib/rules/fixtures/missing-auth-fastapi.vulnerable.py)):
+
+```python
+from fastapi import APIRouter
+
+router = APIRouter()
+
+
+@router.post("/items")
+async def create_item(name: str):
+    return {"created": name}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/missing-auth-fastapi.safe.py`](../src/lib/rules/fixtures/missing-auth-fastapi.safe.py)):
+
+```python
+from fastapi import APIRouter, Depends
+
+router = APIRouter()
+
+
+def get_current_user():
+    return {"id": "user-1"}
+
+
+@router.post("/items")
+async def create_item(name: str, user=Depends(get_current_user)):
+    return {"created": name, "owner": user["id"]}
 ```
 
 ## Cryptography & Secrets

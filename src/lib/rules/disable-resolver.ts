@@ -70,7 +70,8 @@ export type RuleFamilyKey =
   | "dnsCdn"
   | "brokerSearch"
   | "authCmsSecrets"
-  | "cryptoExchanges";
+  | "cryptoExchanges"
+  | "missingAuthRoute";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -540,11 +541,7 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "iotRules",
       "iotEmbeddedRules",
     ],
-    ruleIds: [
-      "SEC_IOT_WIFI_CREDENTIALS",
-      "SEC_IOT_MQTT_CREDENTIALS",
-      "SEC_IOT_HASS_SECRETS_YAML",
-    ],
+    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
   },
   dataScience: {
     family: "dataScience",
@@ -812,6 +809,14 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_EXCHANGE_COINBASE_CREDENTIALS",
       "SEC_EXCHANGE_KRAKEN_CREDENTIALS",
     ],
+  },
+  missingAuthRoute: {
+    family: "missingAuthRoute",
+    canonicalKey: "missingAuthRoute",
+    keyAliases: ["missingAuthRoute", "missingAuthRouteRules", "unauthenticatedRoutes"],
+    topLevelFlag: "missingAuthRouteRulesEnabled",
+    disableAliases: ["missing-auth-route", "missingAuthRoute", "missing-auth-routes", "cwe-862"],
+    ruleIds: ["SEC_ROUTE_MISSING_AUTH_NODE", "SEC_ROUTE_MISSING_AUTH_PYTHON"],
   },
 };
 

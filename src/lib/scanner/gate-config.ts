@@ -465,6 +465,10 @@ export interface GateConfig {
   webserverRulesEnabled?: boolean;
   /** Toggle deterministic Docker & Kubernetes registry auth config rules (#3061). Default true. */
   dockerAuthRulesEnabled?: boolean;
+  /** Toggle deterministic unauthenticated mutating route rules (#3192). Default true. */
+  missingAuthRouteRulesEnabled?: boolean;
+  /** Custom auth helper names allowed for route auth checks (#3192). */
+  missingAuthRouteHelpers?: string[];
   /** Toggle deterministic password manager export rules (#3062). Default true. */
   passwordManagerRulesEnabled?: boolean;
   /** Allowlisted sample/template paths for password manager exports (#3062). */
@@ -889,6 +893,15 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  missingAuthRoute?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        authHelpers?: string[];
+        helpers?: string[];
+      };
   passwordManagers?:
     | boolean
     | {
@@ -1236,6 +1249,15 @@ export interface SecureFlowConfig {
         enabled?: boolean;
         disabled?: string[];
         disabledRules?: string[];
+      };
+  missingAuthRoute?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+        authHelpers?: string[];
+        helpers?: string[];
       };
   passwordManagers?:
     | boolean
@@ -2209,6 +2231,27 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const dockerAuthRulesEnabled = ruleDisable.familyEnabled.dockerAuth;
+  const missingAuthRouteRulesEnabled = ruleDisable.familyEnabled.missingAuthRoute;
+  let missingAuthRouteHelpers: string[] | undefined = undefined;
+  const rawMissingAuthRoute = ruleDisable.rawFamilyValues.missingAuthRoute;
+  if (
+    rawMissingAuthRoute &&
+    typeof rawMissingAuthRoute === "object" &&
+    !Array.isArray(rawMissingAuthRoute)
+  ) {
+    const marObj = rawMissingAuthRoute as Record<string, unknown>;
+    const rawList = Array.isArray(marObj.authHelpers)
+      ? marObj.authHelpers
+      : Array.isArray(marObj.helpers)
+        ? marObj.helpers
+        : undefined;
+    if (rawList) {
+      missingAuthRouteHelpers = rawList
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim())
+        .filter(Boolean);
+    }
+  }
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
   const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
@@ -2886,6 +2929,10 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(dockerAuthRulesEnabled !== undefined ? { dockerAuthRulesEnabled } : {}),
+    ...(missingAuthRouteRulesEnabled !== undefined ? { missingAuthRouteRulesEnabled } : {}),
+    ...(missingAuthRouteHelpers && missingAuthRouteHelpers.length > 0
+      ? { missingAuthRouteHelpers }
+      : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
       ? { passwordManagerAllowlist }
@@ -3601,6 +3648,24 @@ export function resolveDockerAuthRuleOptions(config?: GateConfig | null): {
     config as Record<string, unknown> | null | undefined,
     "dockerAuth",
   );
+}
+
+/**
+ * Resolves options and custom auth helpers for deterministic unauthenticated route rules (#3192).
+ */
+export function resolveMissingAuthRouteRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+  authHelpers: string[];
+} {
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "missingAuthRoute",
+  );
+  return {
+    ...base,
+    authHelpers: config?.missingAuthRouteHelpers ?? [],
+  };
 }
 
 /**

@@ -3246,6 +3246,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── Unauthenticated Mutating Route Rules (`src/lib/rules/missing-auth-route-rules.ts`) ──
+  {
+    id: "SEC_ROUTE_MISSING_AUTH_NODE",
+    name: "Unauthenticated Mutating Node.js Route (Express / Fastify / Next.js)",
+    family: "missingAuthRoute",
+    cwe: "CWE-862",
+    defaultSeverity: "MEDIUM",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_ROUTE_MISSING_AUTH_NODE"]',
+      "rules.missingAuthRoute: false",
+      "missingAuthRouteRulesEnabled: false",
+    ],
+    description:
+      "Flags newly added POST, PUT, PATCH, and DELETE Express, Fastify, and Next.js Route Handlers without recognizable auth middleware, custom .secureflow.json authHelpers, or @public allowlist comments (CWE-862).",
+  },
+  {
+    id: "SEC_ROUTE_MISSING_AUTH_PYTHON",
+    name: "Unauthenticated Mutating Python Route (Flask / FastAPI)",
+    family: "missingAuthRoute",
+    cwe: "CWE-862",
+    defaultSeverity: "MEDIUM",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_ROUTE_MISSING_AUTH_PYTHON"]',
+      "rules.missingAuthRoute: false",
+      "missingAuthRouteRulesEnabled: false",
+    ],
+    description:
+      "Flags newly added POST, PUT, PATCH, and DELETE Flask and FastAPI routes without recognizable decorators (@login_required), Depends(get_current_user) auth dependencies, custom .secureflow.json authHelpers, or @public comments (CWE-862).",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
