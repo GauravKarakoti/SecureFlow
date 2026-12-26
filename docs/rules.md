@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **203** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **206** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -17,7 +17,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 
 ## Categories
 
-- [Injection & Web Sinks](#injection-web-sinks) (8 rules)
+- [Injection & Web Sinks](#injection-web-sinks) (11 rules)
 - [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
 - [Cryptography & Secrets](#cryptography-secrets) (122 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
@@ -234,6 +234,9 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
+| [`SEC_XXE_NODE_XML_ENTITY`](#secxxenodexmlentity)                                    | CWE-611  | HIGH     | JavaScript / TypeScript (libxmljs, fast-xml-parser, xml2js)                                                                                                                    | `disabledRules: ["SEC_XXE_NODE_XML_ENTITY"]` (or `patternRulesEnabled: false`)                      |
+| [`SEC_XXE_PYTHON_XML_ENTITY`](#secxxepythonxmlentity)                                | CWE-611  | HIGH     | Python (lxml, xml.sax, minidom)                                                                                                                                                | `disabledRules: ["SEC_XXE_PYTHON_XML_ENTITY"]` (or `patternRulesEnabled: false`)                    |
+| [`SEC_XXE_PHP_LIBXML_ENTITY`](#secxxephplibxmlentity)                                | CWE-611  | HIGH     | PHP (libxml, SimpleXML, DOMDocument)                                                                                                                                           | `disabledRules: ["SEC_XXE_PHP_LIBXML_ENTITY"]` (or `patternRulesEnabled: false`)                    |
 
 ## Injection & Web Sinks
 
@@ -628,6 +631,116 @@ export const SAFE_PROTOCOL_REGEX = /(http|https):\/\/[a-z0-9.-]+/;
 
 export function computeRatio(a: number, b: number, c: number) {
   return a / b / c;
+}
+```
+
+### SEC_XXE_NODE_XML_ENTITY
+
+**Node.js Unsafe XML Parser External Entity Processing (XXE)**
+
+Flags `libxmljs` (`noent: true`), `fast-xml-parser` (`processEntities: true`), and `xml2js` entity expansion enabled on user-supplied XML.
+
+- **CWE:** `CWE-611`
+- **Severity:** `HIGH`
+- **Languages:** JavaScript / TypeScript (libxmljs, fast-xml-parser, xml2js)
+- **Disable:** `disabledRules: ["SEC_XXE_NODE_XML_ENTITY"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/xxe-node.vulnerable.ts`](../src/lib/rules/fixtures/xxe-node.vulnerable.ts)):
+
+```typescript
+import libxmljs from "libxmljs";
+import type { Request, Response } from "express";
+
+export function parseUserXml(req: Request, res: Response) {
+  const doc = libxmljs.parseXml(String(req.body ?? ""), { noent: true });
+  res.send(doc.root()?.text() ?? "");
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/xxe-node.safe.ts`](../src/lib/rules/fixtures/xxe-node.safe.ts)):
+
+```typescript
+import libxmljs from "libxmljs";
+import { XMLParser } from "fast-xml-parser";
+import type { Request, Response } from "express";
+
+export function parseUserXml(req: Request, res: Response) {
+  const doc = libxmljs.parseXml(String(req.body ?? ""), { noent: false, dtdload: false });
+  const parser = new XMLParser({ processEntities: false });
+  const data = parser.parse(String(req.body ?? ""));
+  res.json({ root: doc.root()?.text() ?? "", data });
+}
+```
+
+### SEC_XXE_PYTHON_XML_ENTITY
+
+**Python Unsafe XML Parser External Entity Resolution (XXE)**
+
+Flags `lxml.etree.XMLParser(resolve_entities=True / load_dtd=True)` and stdlib `xml.sax` / `minidom` parsing without `defusedxml`.
+
+- **CWE:** `CWE-611`
+- **Severity:** `HIGH`
+- **Languages:** Python (lxml, xml.sax, minidom)
+- **Disable:** `disabledRules: ["SEC_XXE_PYTHON_XML_ENTITY"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/xxe-python.vulnerable.py`](../src/lib/rules/fixtures/xxe-python.vulnerable.py)):
+
+```python
+from lxml import etree
+
+
+def parse_xml_payload(xml_payload: bytes):
+    parser = etree.XMLParser(resolve_entities=True)
+    return etree.fromstring(xml_payload, parser=parser)
+```
+
+**Safe example** ([`src/lib/rules/fixtures/xxe-python.safe.py`](../src/lib/rules/fixtures/xxe-python.safe.py)):
+
+```python
+from defusedxml import ElementTree as SafeET
+from lxml import etree
+
+
+def parse_xml_payload(xml_payload: bytes):
+    safe_parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    _ = etree.fromstring(xml_payload, parser=safe_parser)
+    return SafeET.fromstring(xml_payload)
+```
+
+### SEC_XXE_PHP_LIBXML_ENTITY
+
+**PHP Unsafe libxml External Entity Loading (XXE)**
+
+Flags `libxml_disable_entity_loader(false)` and `LIBXML_NOENT` / `LIBXML_DTDLOAD` flags enabling external entity substitution.
+
+- **CWE:** `CWE-611`
+- **Severity:** `HIGH`
+- **Languages:** PHP (libxml, SimpleXML, DOMDocument)
+- **Disable:** `disabledRules: ["SEC_XXE_PHP_LIBXML_ENTITY"]` (family flag: `patternRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/xxe-php.vulnerable.php`](../src/lib/rules/fixtures/xxe-php.vulnerable.php)):
+
+```php
+<?php
+
+function parseSubmittedXml(string $xmlInput): SimpleXMLElement|false
+{
+    libxml_disable_entity_loader(false);
+    return simplexml_load_string($xmlInput, 'SimpleXMLElement', LIBXML_NOENT);
+}
+```
+
+**Safe example** ([`src/lib/rules/fixtures/xxe-php.safe.php`](../src/lib/rules/fixtures/xxe-php.safe.php)):
+
+```php
+<?php
+
+function parseSubmittedXml(string $xmlInput): DOMDocument
+{
+    libxml_disable_entity_loader(true);
+    $dom = new DOMDocument();
+    $dom->loadXML($xmlInput, LIBXML_NONET);
+    return $dom;
 }
 ```
 

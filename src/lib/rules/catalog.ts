@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { XXE_RULE_IDS } from "./xxe-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2668,12 +2669,13 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     vulnerableExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
     },
     safeExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
     },
   },
   {
@@ -3494,7 +3496,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
     name: "Exposed Cloudflare API Token or Global Key",
@@ -3515,7 +3517,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
-    {
+  {
     id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
     name: "Exposed X (Twitter) API Secret or Bearer Token",
     category: "Cryptography & Secrets",
@@ -4016,6 +4018,67 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
       language: "python",
+    },
+  },
+  // ── XML External Entity (XXE) Rules (#3189) ────────────────────────────────
+  {
+    id: XXE_RULE_IDS.NODE_XXE,
+    name: "Node.js Unsafe XML Parser External Entity Processing (XXE)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-611",
+    severity: "HIGH",
+    languages: ["JavaScript / TypeScript (libxmljs, fast-xml-parser, xml2js)"],
+    description:
+      "Flags `libxmljs` (`noent: true`), `fast-xml-parser` (`processEntities: true`), and `xml2js` entity expansion enabled on user-supplied XML.",
+    disableKey: `disabledRules: ["${XXE_RULE_IDS.NODE_XXE}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/xxe-node.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/xxe-node.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: XXE_RULE_IDS.PYTHON_XXE,
+    name: "Python Unsafe XML Parser External Entity Resolution (XXE)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-611",
+    severity: "HIGH",
+    languages: ["Python (lxml, xml.sax, minidom)"],
+    description:
+      "Flags `lxml.etree.XMLParser(resolve_entities=True / load_dtd=True)` and stdlib `xml.sax` / `minidom` parsing without `defusedxml`.",
+    disableKey: `disabledRules: ["${XXE_RULE_IDS.PYTHON_XXE}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/xxe-python.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/xxe-python.safe.py",
+      language: "python",
+    },
+  },
+  {
+    id: XXE_RULE_IDS.PHP_XXE,
+    name: "PHP Unsafe libxml External Entity Loading (XXE)",
+    category: "Injection & Web Sinks",
+    cwe: "CWE-611",
+    severity: "HIGH",
+    languages: ["PHP (libxml, SimpleXML, DOMDocument)"],
+    description:
+      "Flags `libxml_disable_entity_loader(false)` and `LIBXML_NOENT` / `LIBXML_DTDLOAD` flags enabling external entity substitution.",
+    disableKey: `disabledRules: ["${XXE_RULE_IDS.PHP_XXE}"]`,
+    familyFlag: "patternRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/xxe-php.vulnerable.php",
+      language: "php",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/xxe-php.safe.php",
+      language: "php",
     },
   },
 ];

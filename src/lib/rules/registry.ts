@@ -50,6 +50,7 @@ import { runDnsCdnRules } from "./dns-cdn-rules";
 import { runBrokerSearchRules } from "./broker-search-rules";
 import { runAuthCmsSecretRules } from "./auth-cms-secrets-rules";
 import { runCryptoExchangeRules } from "./crypto-exchange-rules";
+import { runXxeRules } from "./xxe-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -534,6 +535,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "crypto-exchange-rules.ts",
     run: (files, ctx) =>
       runCryptoExchangeRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "xxe-rules",
+    name: "XML External Entity (XXE) Prevention Rules",
+    moduleFile: "xxe-rules.ts",
+    run: (files, ctx) =>
+      runXxeRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

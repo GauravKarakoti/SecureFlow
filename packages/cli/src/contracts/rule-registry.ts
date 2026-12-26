@@ -3246,6 +3246,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── XML External Entity (XXE) Rules (`src/lib/rules/xxe-rules.ts`) ──────────
+  {
+    id: "SEC_XXE_NODE_XML_ENTITY",
+    name: "Node.js Unsafe XML Parser External Entity Processing (XXE)",
+    family: "patterns",
+    cwe: "CWE-611",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_XXE_NODE_XML_ENTITY"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Flags libxmljs (noent: true / dtdload: true), fast-xml-parser, and xml2js XML parsers configured with entity expansion on user input (CWE-611).",
+  },
+  {
+    id: "SEC_XXE_PYTHON_XML_ENTITY",
+    name: "Python Unsafe XML Parser External Entity Resolution (XXE)",
+    family: "patterns",
+    cwe: "CWE-611",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_XXE_PYTHON_XML_ENTITY"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Flags lxml.etree.XMLParser(resolve_entities=True / load_dtd=True) and xml.sax/minidom usage on untrusted input without defusedxml (CWE-611).",
+  },
+  {
+    id: "SEC_XXE_PHP_LIBXML_ENTITY",
+    name: "PHP Unsafe libxml External Entity Loading (XXE)",
+    family: "patterns",
+    cwe: "CWE-611",
+    defaultSeverity: "HIGH",
+    languages: ["php"],
+    disableKeys: [
+      'disabledRules: ["SEC_XXE_PHP_LIBXML_ENTITY"]',
+      "rules.patterns: false",
+      "patternRulesEnabled: false",
+    ],
+    description:
+      "Flags libxml_disable_entity_loader(false) and LIBXML_NOENT / LIBXML_DTDLOAD parser options in PHP (CWE-611).",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(
