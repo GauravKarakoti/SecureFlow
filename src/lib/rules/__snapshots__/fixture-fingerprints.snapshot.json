@@ -2012,6 +2012,49 @@
         }
       ]
     },
+    "ios-ats-info.vulnerable.plist": {
+      "ruleId": "mobile-config-rules",
+      "source": "src/lib/rules/fixtures/ios-ats-info.vulnerable.plist",
+      "virtualPath": "ios/App/Info.plist",
+      "findings": [
+        {
+          "type": "Configuration",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_MOBILE_PUBLIC_CLIENT_IDENTIFIER"
+          ],
+          "fingerprint": "769b11478c721a16e041e10397a2ff32c6f53c3285744aa9f1aa1bf73606d02e",
+          "dynamicFingerprint": "ebf3a06ad858a92ecd359e27e99bfd92933e701b1faf7cc3912fcdec2daf51ce"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 9,
+          "matchedSignatures": [
+            "SEC_MOBILE_IOS_ATS_ARBITRARY_LOADS"
+          ],
+          "fingerprint": "1324a5a10a716e099e26cf6da9d7b5d607d8e1c12f674a5f593270e38dda60c2",
+          "dynamicFingerprint": "52cf34a6bd2e0d322927957978f8d8f9e51acfde15a64c743e0069531adf4eca"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 11,
+          "matchedSignatures": [
+            "SEC_MOBILE_IOS_ATS_LOCAL_NETWORKING"
+          ],
+          "fingerprint": "65ee978f6bb911c7f41922c24dcef6f90f4b833e61554bf42bc5b7fde29697f4",
+          "dynamicFingerprint": "b80e1e2981c00c37229686e860fd4009b7b065fbfd78fe5a39117889715ce3bc"
+        },
+        {
+          "type": "Misconfig",
+          "lineStart": 17,
+          "matchedSignatures": [
+            "SEC_MOBILE_IOS_ATS_INSECURE_HTTP_DOMAIN"
+          ],
+          "fingerprint": "b02f5efa39f79d592378380a798982418acb296222a458a3851710c4951f0988",
+          "dynamicFingerprint": "076333986819a678f675728e45cf207da0ba33658cf397d5e5419edcafa71f96"
+        }
+      ]
+    },
     "jwt-jsonwebtoken.vulnerable.ts": {
       "ruleId": "jwt-rules",
       "source": "src/lib/rules/fixtures/jwt-jsonwebtoken.vulnerable.ts",
