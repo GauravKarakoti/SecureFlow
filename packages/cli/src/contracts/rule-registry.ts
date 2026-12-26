@@ -3307,6 +3307,52 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       'Flags exported <activity>, <activity-alias>, <service>, or <receiver> elements (android:exported="true") lacking an android:permission guard or valid <intent-filter> justification.',
   },
+  // ── Dependency Confusion & Registry Rules (`src/lib/rules/dependency-confusion-rules.ts`) ──
+  {
+    id: "SEC_DEP_PIP_EXTRA_INDEX_URL",
+    name: "Pip Secondary Package Index (--extra-index-url)",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: ["pip.conf", "requirements.txt", "pyproject.toml", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_PIP_EXTRA_INDEX_URL"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects --extra-index-url, extra-index-url, and PIP_EXTRA_INDEX_URL settings across pip.conf, requirements*.txt, pyproject.toml, and Dockerfiles while allowing single --index-url configs, and recommends a single trusted virtual index with lockfile hash checks.",
+  },
+  {
+    id: "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
+    name: "Scoped npm Package Missing Registry Mapping",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects scoped npm packages referenced without an explicit @scope:registry= mapping in .npmrc or CLI flags, preventing public registry fallback.",
+  },
+  {
+    id: "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
+    name: "Unscoped Internal Package Alongside Private Registry",
+    family: "dependencyConfusion",
+    cwe: "CWE-427",
+    defaultSeverity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    disableKeys: [
+      'disabledRules: ["SEC_DEP_UNSCOPED_PRIVATE_REGISTRY"]',
+      "rules.dependencyConfusion: false",
+      "dependencyConfusionRulesEnabled: false",
+    ],
+    description:
+      "Detects unscoped internal package names paired with private registry configurations where public registry packages could take precedence unless scoped or pinned with lockfile integrity checks.",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

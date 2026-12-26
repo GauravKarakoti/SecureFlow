@@ -9,6 +9,10 @@ import {
   type SuppressionReapReport,
   type SuppressionRuleAuditCandidate,
 } from "./collision-reaper";
+import {
+  evaluateSuppressionBlastCap,
+  type BlastCapResult,
+} from "./expiry-blast-guard";
 
 export { validateSuppressionRule };
 export type {
@@ -177,4 +181,13 @@ export function auditSuppressionRuleSet(
   options?: { now?: Date; staleZeroHitDays?: number },
 ): SuppressionReapReport {
   return reapStaleSuppressions(rules, options);
+}
+
+export function evaluateSuppressionFileBlastCap(
+  rulePattern: string,
+  matchedFileCount: number,
+  totalRepoFiles: number,
+  maxRatio = 0.25,
+): BlastCapResult {
+  return evaluateSuppressionBlastCap(rulePattern, matchedFileCount, totalRepoFiles, maxRatio);
 }

@@ -48,6 +48,7 @@ import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
 import { ANDROID_MANIFEST_RULE_IDS } from "./android-manifest-rules";
+import { DEPENDENCY_CONFUSION_RULE_IDS } from "./dependency-confusion-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -4099,6 +4100,67 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/android-manifest-exported.safe.xml",
       language: "xml",
+    },
+  },
+  // ── Dependency Confusion & Misconfigured Registry Rules (#3198) ────────────
+  {
+    id: DEPENDENCY_CONFUSION_RULE_IDS.PIP_EXTRA_INDEX_URL,
+    name: "Pip Secondary Package Index (--extra-index-url)",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-427",
+    severity: "HIGH",
+    languages: ["pip.conf", "requirements.txt", "pyproject.toml", "Dockerfile"],
+    description:
+      "Flags `--extra-index-url`, `extra-index-url =`, and `PIP_EXTRA_INDEX_URL` settings that expose installs to PyPI dependency confusion while permitting single `--index-url` configurations, and recommends a single trusted index plus hash verification.",
+    disableKey: `disabledRules: ["${DEPENDENCY_CONFUSION_RULE_IDS.PIP_EXTRA_INDEX_URL}"]`,
+    familyFlag: "dependencyConfusionRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-pip.vulnerable.txt",
+      language: "text",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-pip.safe.txt",
+      language: "text",
+    },
+  },
+  {
+    id: DEPENDENCY_CONFUSION_RULE_IDS.NPM_SCOPED_NO_REGISTRY_MAPPING,
+    name: "Scoped npm Package Missing Registry Mapping",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-427",
+    severity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    description:
+      "Detects scoped npm packages (`@scope/pkg`) referenced in `.npmrc`, `package.json`, or `Dockerfile` commands without an explicit `@scope:registry=` mapping, recommending scope mappings and lockfile integrity checks.",
+    disableKey: `disabledRules: ["${DEPENDENCY_CONFUSION_RULE_IDS.NPM_SCOPED_NO_REGISTRY_MAPPING}"]`,
+    familyFlag: "dependencyConfusionRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-npm.vulnerable.json",
+      language: "json",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-npm.safe.json",
+      language: "json",
+    },
+  },
+  {
+    id: DEPENDENCY_CONFUSION_RULE_IDS.UNSCOPED_PRIVATE_REGISTRY,
+    name: "Unscoped Internal Package Alongside Private Registry",
+    category: "Supply Chain & Dependencies",
+    cwe: "CWE-427",
+    severity: "HIGH",
+    languages: [".npmrc", "package.json", "Dockerfile"],
+    description:
+      "Flags unscoped internal package names installed alongside private registry settings in `.npmrc`, `package.json`, or `Dockerfile`s, recommending organization scoping with `@scope:registry=`, a single trusted virtual index, and lockfile integrity checks.",
+    disableKey: `disabledRules: ["${DEPENDENCY_CONFUSION_RULE_IDS.UNSCOPED_PRIVATE_REGISTRY}"]`,
+    familyFlag: "dependencyConfusionRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-unscoped.vulnerable.dockerfile",
+      language: "dockerfile",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/dependency-confusion-unscoped.safe.dockerfile",
+      language: "dockerfile",
     },
   },
 ];

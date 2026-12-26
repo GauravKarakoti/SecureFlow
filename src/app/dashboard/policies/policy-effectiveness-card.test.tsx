@@ -169,4 +169,51 @@ describe("PolicyEffectivenessCard Component (#2019)", () => {
       expect(screen.getByText(/Failed to load effectiveness data/i)).toBeInTheDocument();
     });
   });
+
+  it("shows would-have-blocked counts for shadow policies and lets users switch to enforce (#3201)", async () => {
+    const shadowSummary: PolicyEffectivenessSummary = {
+      ...mockSummary,
+      shadowPolicies: 1,
+      totalWouldHaveBlockedPrs: 4,
+      policies: [
+        {
+          ...mockSummary.policies[0]!,
+          enforcementMode: "SHADOW",
+          shadowFindingsCount: 7,
+          wouldHaveBlockedPrCount: 4,
+        },
+        ...mockSummary.policies.slice(1),
+      ],
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        templateId: "pol-1",
+        enforcementMode: "ENFORCE",
+        previousMode: "SHADOW",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PolicyEffectivenessCard initialData={shadowSummary} canToggle={true} />);
+
+    expect(screen.getByTestId("metric-would-have-blocked-prs")).toHaveTextContent("4");
+    expect(screen.getByTestId("would-have-blocked-pol-1")).toHaveTextContent("4");
+    expect(screen.getByTestId("report-mode-pol-1")).toHaveTextContent("Shadow");
+
+    fireEvent.click(screen.getByTestId("report-switch-enforce-pol-1"));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/policies/enforcement",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ templateId: "pol-1", enforcementMode: "ENFORCE" }),
+        }),
+      );
+    });
+    expect(screen.getByTestId("report-mode-pol-1")).toHaveTextContent("Enforce");
+  });
 });

@@ -9,7 +9,12 @@
  */
 
 import { maskSecrets } from "@/lib/armor/secret-masking";
+import { scrubCredentials } from "@/lib/redaction";
+import { resolveFindingRuleIdentity } from "@/lib/analytics/rule-dismissal";
 import { createGitHubAppClient, getGitHubWebUrl } from "@/lib/github/app-auth";
+
+export const DEFAULT_ISSUE_LABELS: readonly string[] = ["security", "secureflow"] as const;
+export const MAX_ISSUE_SNIPPET_CHARS = 1_200;
 
 export interface FindingIssueSourceData {
   id: string;
@@ -22,14 +27,24 @@ export interface FindingIssueSourceData {
   explanation?: string | null;
   remediation?: string | null;
   policyDecision?: string | null;
+  ruleId?: string | null;
+  cwe?: string | null;
+  tag?: string | null;
+  complianceTags?: readonly string[] | null;
+  suppressionRuleId?: string | null;
   repositoryFullName: string;
   pullRequestNumber?: number | null;
   commitSha?: string | null;
+  secureFlowAppUrl?: string | null;
+  labels?: readonly string[] | null;
 }
 
 export interface FormattedIssueTemplate {
   title: string;
   body: string;
+  labels: string[];
+  rule: string;
+  findingUrl: string;
 }
 
 export class GitHubPermissionError extends Error {
@@ -41,10 +56,78 @@ export class GitHubPermissionError extends Error {
   }
 }
 
+function maskIssueText(text: string): string {
+  return scrubCredentials(maskSecrets(text));
+}
+
+export function resolveSecureFlowAppUrl(
+  explicitUrl?: string | null,
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): string {
+  const candidate =
+    explicitUrl?.trim() ||
+    env.NEXT_PUBLIC_APP_URL?.trim() ||
+    env.AUTH_URL?.trim() ||
+    "http://localhost:9002";
+  return candidate.replace(/\/+$/, "");
+}
+
+export function resolveFindingIssueRule(
+  finding: Pick<
+    FindingIssueSourceData,
+    "type" | "ruleId" | "cwe" | "tag" | "complianceTags" | "suppressionRuleId"
+  >,
+): string {
+  const explicit = finding.ruleId?.trim();
+  if (explicit) return explicit;
+  const resolved = resolveFindingRuleIdentity({
+    type: finding.type,
+    cwe: finding.cwe,
+    tag: finding.tag,
+    complianceTags: finding.complianceTags,
+    suppressionRuleId: finding.suppressionRuleId,
+  });
+  return resolved.ruleId || finding.type;
+}
+
+export function maskIssueSnippet(
+  snippet?: string | null,
+  maxLength: number = MAX_ISSUE_SNIPPET_CHARS,
+): string | null {
+  if (!snippet || typeof snippet !== "string" || !snippet.trim()) {
+    return null;
+  }
+  const masked = maskIssueText(snippet).trim();
+  if (!masked) return null;
+  if (masked.length <= maxLength) {
+    return masked;
+  }
+  return `${masked.slice(0, Math.max(0, maxLength - 18)).trimEnd()}\n... [truncated]`;
+}
+
+export function normalizeIssueLabels(
+  labels?: readonly string[] | null,
+  fallback: readonly string[] = DEFAULT_ISSUE_LABELS,
+): string[] {
+  const source = labels && labels.length > 0 ? labels : fallback;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of source) {
+    const clean = maskIssueText(String(raw || "")).trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean.slice(0, 50));
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 /**
- * Builds the pre-filled title and body for a finding issue.
- * Secrets and raw code snippets are redacted using maskSecrets.
- * Raw code snippets are excluded from the body to prevent secret exposure in issues.
+ * Builds the pre-filled title, body, and labels for a finding issue.
+ * Includes rule, severity, file link, remediation, SecureFlow finding URL,
+ * and a masked code snippet with secrets redacted via `maskSecrets` + `scrubCredentials`.
  */
 export function buildFindingIssueTemplate(
   finding: FindingIssueSourceData,
@@ -57,8 +140,9 @@ export function buildFindingIssueTemplate(
         ? `L${finding.lineStart}`
         : null;
 
+  const safeRule = maskIssueText(resolveFindingIssueRule(finding));
   const rawTitle = `[Security] ${finding.severity}: ${finding.type} in ${finding.fileLocation}${lineRange ? ` (${lineRange})` : ""}`;
-  const title = maskSecrets(rawTitle);
+  const title = maskIssueText(rawTitle);
 
   const webUrl = getGitHubWebUrl(env);
   const repoUrl = `${webUrl}/${finding.repositoryFullName}`;
@@ -71,36 +155,56 @@ export function buildFindingIssueTemplate(
     ? `[#${finding.pullRequestNumber}](${repoUrl}/pull/${finding.pullRequestNumber})`
     : "N/A";
 
+  const appUrl = resolveSecureFlowAppUrl(finding.secureFlowAppUrl, env);
+  const findingUrl = `${appUrl}/dashboard/findings/${encodeURIComponent(finding.id)}`;
+
   const safeExplanation = finding.explanation
-    ? maskSecrets(finding.explanation)
+    ? maskIssueText(finding.explanation)
     : "No explanation provided.";
 
   const safeRemediation = finding.remediation
-    ? maskSecrets(finding.remediation)
+    ? maskIssueText(finding.remediation)
     : "Follow standard security practices to resolve this.";
+
+  const maskedSnippet = maskIssueSnippet(finding.codeSnippet);
+  const defaultSeverityLabel = finding.severity
+    ? `severity:${finding.severity.trim().toLowerCase()}`
+    : null;
+  const labels = normalizeIssueLabels(
+    finding.labels,
+    defaultSeverityLabel ? [...DEFAULT_ISSUE_LABELS, defaultSeverityLabel] : DEFAULT_ISSUE_LABELS,
+  );
 
   const bodyParts = [
     `## Security Finding Details`,
     ``,
+    `- **Rule:** \`${safeRule}\``,
     `- **Severity:** ${finding.severity}`,
     `- **Policy Decision:** ${finding.policyDecision || "N/A"}`,
     `- **Finding Type:** ${finding.type}`,
     `- **Location:** ${fileLink}`,
     `- **Pull Request:** ${prLink}`,
+    `- **SecureFlow Finding:** [View in SecureFlow](${findingUrl})`,
     ``,
     `### Explanation`,
     safeExplanation,
+    ...(maskedSnippet
+      ? [``, `### Snippet (Masked)`, "```", maskedSnippet.replace(/```/g, "`\u200b``"), "```"]
+      : []),
     ``,
     `### Remediation Guidance`,
     safeRemediation,
     ``,
     `---`,
-    `*Created automatically by SecureFlow. Raw code snippets and sensitive secrets have been redacted.*`,
+    `*Created automatically by SecureFlow. Secret values inside snippets and descriptions have been masked.*`,
   ];
 
   return {
     title,
-    body: maskSecrets(bodyParts.join("\n")),
+    body: maskIssueText(bodyParts.join("\n")),
+    labels,
+    rule: safeRule,
+    findingUrl,
   };
 }
 
@@ -112,6 +216,7 @@ export interface OctokitIssuesClient {
         repo: string;
         title: string;
         body: string;
+        labels?: string[];
       }) => Promise<{ data: { html_url: string; number: number } }>;
     };
   };
@@ -166,12 +271,15 @@ export async function createGitHubIssue(
     repo: string;
     title: string;
     body: string;
+    labels?: readonly string[];
   },
   options: CreateIssueOptions = {},
 ): Promise<{ url: string; number: number }> {
-  const { owner, repo, title, body } = params;
-  const maskedTitle = maskSecrets(title);
-  const maskedBody = maskSecrets(body);
+  const { owner, repo, title, body, labels } = params;
+  const maskedTitle = maskIssueText(title);
+  const maskedBody = maskIssueText(body);
+  const resolvedLabels =
+    labels !== undefined ? normalizeIssueLabels(labels, []) : [...DEFAULT_ISSUE_LABELS];
 
   try {
     let client = options.octokitClient;
@@ -204,6 +312,7 @@ export async function createGitHubIssue(
       repo,
       title: maskedTitle,
       body: maskedBody,
+      ...(resolvedLabels.length > 0 ? { labels: resolvedLabels } : {}),
     });
 
     return {

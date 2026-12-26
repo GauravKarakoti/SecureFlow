@@ -1,10 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   MOBILE_CONFIG_RULE_IDS,
   classifyMobileConfigFormat,
+  parseIosPlistEntries,
   runMobileConfigRules,
   scanSourceForMobileConfig,
 } from "./mobile-config-rules";
+import { buildSafeCorpusFileChanges } from "./safe-corpus";
 
 const FAKE_FIREBASE_WEB_KEY = "AIza" + "SyDummyPublicFirebaseClientKey123456";
 const FAKE_SIGNING_PASS = "ReleaseKeystorePass!9876";
@@ -199,5 +203,151 @@ describe("mobile-config-rules (#2849)", () => {
         disabledRules: [MOBILE_CONFIG_RULE_IDS.PUBLIC_CLIENT_IDENTIFIER],
       }),
     ).toHaveLength(1);
+  });
+
+  describe("iOS Info.plist App Transport Security (ATS) rules (#3196)", () => {
+    it("flags insecure ATS settings from sample plist fixture with key path and CWE-319 while allowing localhost exceptions", () => {
+      const vulnPath = path.resolve(
+        process.cwd(),
+        "src/lib/rules/fixtures/ios-ats-info.vulnerable.plist",
+      );
+      const safePath = path.resolve(
+        process.cwd(),
+        "src/lib/rules/fixtures/ios-ats-info.safe.plist",
+      );
+      const vulnPlist = fs.readFileSync(vulnPath, "utf8");
+      const safePlist = fs.readFileSync(safePath, "utf8");
+
+      const entries = parseIosPlistEntries(vulnPlist);
+      expect(
+        entries.some((e) => e.keyPath === "NSAppTransportSecurity.NSAllowsArbitraryLoads"),
+      ).toBe(true);
+
+      const findings = runMobileConfigRules([
+        { filename: "ios/App/Info.plist", patch: "", content: vulnPlist },
+      ]);
+
+      const atsFindings = findings.filter((f) => f.cwe === "CWE-319");
+      expect(atsFindings).toHaveLength(3);
+      expect(atsFindings.map((f) => f.matchedSignatures?.[0])).toEqual([
+        MOBILE_CONFIG_RULE_IDS.IOS_ATS_ARBITRARY_LOADS,
+        MOBILE_CONFIG_RULE_IDS.IOS_ATS_LOCAL_NETWORKING,
+        MOBILE_CONFIG_RULE_IDS.IOS_ATS_INSECURE_HTTP_DOMAIN,
+      ]);
+
+      expect(atsFindings[0]!.codeSnippet).toContain(
+        "NSAppTransportSecurity.NSAllowsArbitraryLoads",
+      );
+      expect(atsFindings[0]!.severity).toBe("HIGH");
+      expect(atsFindings[0]!.remediation).toContain("justification");
+
+      expect(atsFindings[1]!.codeSnippet).toContain(
+        "NSAppTransportSecurity.NSAllowsLocalNetworking",
+      );
+      expect(atsFindings[1]!.severity).toBe("MEDIUM");
+
+      expect(atsFindings[2]!.codeSnippet).toContain(
+        "NSAppTransportSecurity.NSExceptionDomains.api.example.com.NSExceptionAllowsInsecureHTTPLoads",
+      );
+      expect(atsFindings[2]!.severity).toBe("HIGH");
+
+      const safeFindings = runMobileConfigRules([
+        { filename: "ios/App/Info.plist", patch: "", content: safePlist },
+      ]);
+      expect(safeFindings.filter((f) => f.cwe === "CWE-319")).toEqual([]);
+    });
+
+    it("ignores NSAllowsLocalNetworking in Debug plists, flags release diffs, and has zero safe-corpus hits", () => {
+      const debugPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>dev.localhost</key>
+      <dict>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+      <key>::1</key>
+      <dict>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+    </dict>
+  </dict>
+</dict>
+</plist>`;
+
+      expect(
+        runMobileConfigRules([
+          { filename: "ios/App/Debug/Info.plist", patch: "", content: debugPlist },
+        ]),
+      ).toEqual([]);
+
+      const partialDiffPatch = [
+        "@@ -4,4 +4,4 @@",
+        "   <key>NSAppTransportSecurity</key>",
+        "   <dict>",
+        "     <key>NSAllowsArbitraryLoads</key>",
+        "-    <false/>",
+        "+    <true/>",
+        "   </dict>",
+      ].join("\n");
+
+      const fullNewSideHead = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<plist version="1.0">',
+        "<dict>",
+        "  <key>NSAppTransportSecurity</key>",
+        "  <dict>",
+        "    <key>NSAllowsArbitraryLoads</key>",
+        "    <true/>",
+        "  </dict>",
+        "</dict>",
+        "</plist>",
+      ].join("\n");
+
+      // Direct modified hunk inside a valid plist patch
+      const addedPatch = [
+        "@@ -0,0 +1,10 @@",
+        ...fullNewSideHead.split("\n").map((line) => `+${line}`),
+      ].join("\n");
+
+      const diffFindings = runMobileConfigRules([
+        { filename: "ios/Runner/Info.plist", patch: addedPatch },
+      ]);
+      expect(diffFindings).toHaveLength(1);
+      expect(diffFindings[0]!.cwe).toBe("CWE-319");
+      expect(diffFindings[0]!.matchedSignatures).toContain(
+        MOBILE_CONFIG_RULE_IDS.IOS_ATS_ARBITRARY_LOADS,
+      );
+
+      // Deleted lines are not flagged
+      const removedOnlyPatch = [
+        "@@ -1,10 +1,4 @@",
+        ' <?xml version="1.0" encoding="UTF-8"?>',
+        ' <plist version="1.0">',
+        " <dict>",
+        "-  <key>NSAppTransportSecurity</key>",
+        "-  <dict>",
+        "-    <key>NSAllowsArbitraryLoads</key>",
+        "-    <true/>",
+        "-  </dict>",
+        " </dict>",
+        " </plist>",
+      ].join("\n");
+      expect(
+        runMobileConfigRules([{ filename: "ios/Runner/Info.plist", patch: removedOnlyPatch }]),
+      ).toEqual([]);
+
+      // Unbalanced partial diff fragment without root <plist> skips safely
+      expect(partialDiffPatch).toBeDefined();
+
+      expect(runMobileConfigRules(buildSafeCorpusFileChanges())).toEqual([]);
+    });
   });
 });

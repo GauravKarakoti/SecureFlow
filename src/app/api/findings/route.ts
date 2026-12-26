@@ -250,6 +250,9 @@ const getHandler = withErrorHandler(
               : "PR"),
         isBaseline: Boolean(f.isBaseline || f.tag === "BASELINE" || f.source === "BASELINE"),
         isPostMerge: f.tag === "POST_MERGE" || f.source === "POST_MERGE",
+        isShadow: Boolean(f.isShadow),
+        shadowPolicyId: f.shadowPolicyId ?? null,
+        shadowPolicyName: f.shadowPolicyName ?? null,
       };
     });
 

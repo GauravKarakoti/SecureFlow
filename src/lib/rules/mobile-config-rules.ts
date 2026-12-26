@@ -20,6 +20,9 @@ export const MOBILE_CONFIG_RULE_IDS = {
   SERVICE_ACCOUNT_CREDENTIAL: "SEC_MOBILE_SERVICE_ACCOUNT_CREDENTIAL",
   SIGNING_OR_PRIVATE_KEY: "SEC_MOBILE_SIGNING_OR_PRIVATE_KEY",
   PUBLIC_CLIENT_IDENTIFIER: "SEC_MOBILE_PUBLIC_CLIENT_IDENTIFIER",
+  IOS_ATS_ARBITRARY_LOADS: "SEC_MOBILE_IOS_ATS_ARBITRARY_LOADS",
+  IOS_ATS_INSECURE_HTTP_DOMAIN: "SEC_MOBILE_IOS_ATS_INSECURE_HTTP_DOMAIN",
+  IOS_ATS_LOCAL_NETWORKING: "SEC_MOBILE_IOS_ATS_LOCAL_NETWORKING",
 } as const;
 
 export type MobileConfigRuleId =
@@ -225,6 +228,32 @@ export function unescapeXmlEntities(value: string): string {
     .replace(/&amp;/g, "&");
 }
 
+interface ParsedPlistEntry {
+  key: string;
+  keyPath: string;
+  valueType: "string" | "data" | "boolean" | "number" | "date";
+  value: string;
+  keyLine: number;
+  valueLine: number;
+}
+
+const ATS_LOCALHOST_DOMAINS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+function isLocalhostAtsDomain(domain: string): boolean {
+  const normalized = domain.trim().toLowerCase().replace(/\.$/, "");
+  if (!normalized) return false;
+  if (ATS_LOCALHOST_DOMAINS.has(normalized)) return true;
+  return normalized.endsWith(".localhost") && normalized.length > ".localhost".length;
+}
+
+function isDebugOrTestPlistPath(filename: string): boolean {
+  const normalized = filename.replace(/\\/g, "/");
+  if (/release/i.test(normalized)) return false;
+  return /(?:^|[/._-])(?:debug|dev|development|test|tests|uitests?|simulator)(?:[/._-]|$)/i.test(
+    normalized,
+  );
+}
+
 /**
  * Computes the 1-based line number for a character offset inside normalized text.
  */
@@ -237,7 +266,11 @@ export function lineNumberAtOffset(source: string, offset: number): number {
   return line;
 }
 
-function parseIosPlistFindings(source: string, filename: string): MobileConfigFinding[] {
+/**
+ * Parses balanced XML property lists linearly while tracking nested `<dict>` key paths
+ * and accurate 1-based line numbers for both keys and values.
+ */
+export function parseIosPlistEntries(source: string): ParsedPlistEntry[] {
   const trimmed = source.trim();
   if (!trimmed || trimmed.startsWith("bplist")) {
     return [];
@@ -247,27 +280,290 @@ function parseIosPlistFindings(source: string, filename: string): MobileConfigFi
   if (!/<plist[\s>]/i.test(trimmed) || !/<\/plist>/i.test(trimmed)) {
     return [];
   }
-  if (!/<dict>/i.test(trimmed) || !/<\/dict>/i.test(trimmed)) {
+  if (!/<dict[\s>]/i.test(trimmed) || !/<\/dict>/i.test(trimmed)) {
     return [];
   }
-  const openDictCount = (trimmed.match(/<dict>/gi) ?? []).length;
+  const openDictCount = (trimmed.match(/<dict\b[^>]*>/gi) ?? []).length;
   const closeDictCount = (trimmed.match(/<\/dict>/gi) ?? []).length;
-  const openKeyCount = (trimmed.match(/<key>/gi) ?? []).length;
+  const openKeyCount = (trimmed.match(/<key\b[^>]*>/gi) ?? []).length;
   const closeKeyCount = (trimmed.match(/<\/key>/gi) ?? []).length;
   if (openDictCount !== closeDictCount || openKeyCount !== closeKeyCount) {
     return [];
   }
 
+  interface ContainerFrame {
+    kind: "dict" | "array";
+    pathPrefix: string[];
+    pendingKey: string | null;
+    pendingKeyLine: number;
+  }
+
+  const entries: ParsedPlistEntry[] = [];
+  const stack: ContainerFrame[] = [];
+  let pos = 0;
+
+  while (pos < source.length) {
+    const lt = source.indexOf("<", pos);
+    if (lt < 0) break;
+
+    if (source.startsWith("<!--", lt)) {
+      const commentEnd = source.indexOf("-->", lt + 4);
+      pos = commentEnd < 0 ? source.length : commentEnd + 3;
+      continue;
+    }
+
+    if (source.startsWith("<?", lt) || source.startsWith("<!", lt)) {
+      const declEnd = source.indexOf(">", lt + 2);
+      pos = declEnd < 0 ? source.length : declEnd + 1;
+      continue;
+    }
+
+    const gt = source.indexOf(">", lt + 1);
+    if (gt < 0) break;
+
+    const rawTag = source.slice(lt + 1, gt).trim();
+    const selfClosing = rawTag.endsWith("/");
+    const tagBody = (selfClosing ? rawTag.slice(0, -1) : rawTag).trim();
+    const isClosing = tagBody.startsWith("/");
+    const tagName = (isClosing ? tagBody.slice(1) : tagBody).split(/\s+/)[0]?.toLowerCase() ?? "";
+
+    const topFrame = stack[stack.length - 1];
+    const currentKey = topFrame?.kind === "dict" ? topFrame.pendingKey : null;
+    const currentKeyLine = topFrame?.pendingKeyLine ?? lineNumberAtOffset(source, lt);
+
+    if (tagName === "key" && !isClosing && !selfClosing) {
+      const closeTag = source.indexOf("</key>", gt + 1);
+      if (closeTag < 0) return [];
+      const keyText = unescapeXmlEntities(source.slice(gt + 1, closeTag).trim());
+      if (topFrame?.kind === "dict") {
+        topFrame.pendingKey = keyText;
+        topFrame.pendingKeyLine = lineNumberAtOffset(source, lt);
+      }
+      pos = closeTag + "</key>".length;
+      continue;
+    }
+
+    if (tagName === "dict") {
+      if (isClosing) {
+        if (stack.length > 0 && stack[stack.length - 1]?.kind === "dict") {
+          stack.pop();
+        }
+      } else {
+        const nextPrefix =
+          topFrame && currentKey
+            ? [...topFrame.pathPrefix, currentKey]
+            : (topFrame?.pathPrefix ?? []);
+        if (topFrame) topFrame.pendingKey = null;
+        if (!selfClosing) {
+          stack.push({
+            kind: "dict",
+            pathPrefix: nextPrefix,
+            pendingKey: null,
+            pendingKeyLine: lineNumberAtOffset(source, lt),
+          });
+        }
+      }
+      pos = gt + 1;
+      continue;
+    }
+
+    if (tagName === "array") {
+      if (isClosing) {
+        if (stack.length > 0 && stack[stack.length - 1]?.kind === "array") {
+          stack.pop();
+        }
+      } else {
+        const nextPrefix =
+          topFrame && currentKey
+            ? [...topFrame.pathPrefix, currentKey]
+            : (topFrame?.pathPrefix ?? []);
+        if (topFrame) topFrame.pendingKey = null;
+        if (!selfClosing) {
+          stack.push({
+            kind: "array",
+            pathPrefix: nextPrefix,
+            pendingKey: null,
+            pendingKeyLine: lineNumberAtOffset(source, lt),
+          });
+        }
+      }
+      pos = gt + 1;
+      continue;
+    }
+
+    if ((tagName === "true" || tagName === "false") && !isClosing) {
+      let nextPos = gt + 1;
+      if (!selfClosing) {
+        const closeBool = source.indexOf(`</${tagName}>`, nextPos);
+        if (closeBool >= 0) {
+          nextPos = closeBool + `</${tagName}>`.length;
+        }
+      }
+      if (topFrame && currentKey) {
+        entries.push({
+          key: currentKey,
+          keyPath: [...topFrame.pathPrefix, currentKey].join("."),
+          valueType: "boolean",
+          value: tagName,
+          keyLine: currentKeyLine,
+          valueLine: lineNumberAtOffset(source, lt),
+        });
+        topFrame.pendingKey = null;
+      }
+      pos = nextPos;
+      continue;
+    }
+
+    if (
+      (tagName === "string" ||
+        tagName === "data" ||
+        tagName === "integer" ||
+        tagName === "real" ||
+        tagName === "date") &&
+      !isClosing
+    ) {
+      let rawVal = "";
+      let nextPos = gt + 1;
+      if (!selfClosing) {
+        const closeVal = source.indexOf(`</${tagName}>`, gt + 1);
+        if (closeVal < 0) return [];
+        rawVal = source.slice(gt + 1, closeVal);
+        nextPos = closeVal + `</${tagName}>`.length;
+      }
+      if (topFrame && currentKey) {
+        const valueType: ParsedPlistEntry["valueType"] =
+          tagName === "data"
+            ? "data"
+            : tagName === "integer" || tagName === "real"
+              ? "number"
+              : tagName === "date"
+                ? "date"
+                : "string";
+        entries.push({
+          key: currentKey,
+          keyPath: [...topFrame.pathPrefix, currentKey].join("."),
+          valueType,
+          value: unescapeXmlEntities(rawVal.trim()),
+          keyLine: currentKeyLine,
+          valueLine: lineNumberAtOffset(source, lt),
+        });
+        topFrame.pendingKey = null;
+      }
+      pos = nextPos;
+      continue;
+    }
+
+    pos = gt + 1;
+  }
+
+  return entries;
+}
+
+function inspectIosAtsEntry(entry: ParsedPlistEntry, filename: string): MobileConfigFinding | null {
+  if (entry.valueType !== "boolean" || entry.value !== "true") {
+    return null;
+  }
+
+  const segments = entry.keyPath.split(".");
+  if (segments[0] !== "NSAppTransportSecurity") {
+    return null;
+  }
+
+  const atsGuidance =
+    "Disable broad App Transport Security bypasses, migrate endpoints to HTTPS/TLS, and limit any remaining `NSExceptionDomains` exceptions strictly to specific unavoidable domains with documented justification.";
+
+  // 1. NSAppTransportSecurity.NSAllowsArbitraryLoads = true
+  if (
+    entry.keyPath === "NSAppTransportSecurity.NSAllowsArbitraryLoads" ||
+    entry.keyPath === "NSAppTransportSecurity.NSAllowsArbitraryLoadsInWebContent"
+  ) {
+    return {
+      ruleId: MOBILE_CONFIG_RULE_IDS.IOS_ATS_ARBITRARY_LOADS,
+      format: "ios-plist",
+      cwe: "CWE-319",
+      severity: "HIGH",
+      type: "Misconfig",
+      fileLocation: filename,
+      lineStart: entry.keyLine,
+      lineEnd: entry.valueLine,
+      snippet: `${entry.keyPath}=true`,
+      description: `Insecure App Transport Security (ATS) configuration disables TLS enforcement at key path \`${entry.keyPath}\` in \`${filename}\`, allowing cleartext HTTP connections (CWE-319).`,
+      remediation: `${atsGuidance} Remove \`${entry.keyPath}\` and enforce HTTPS across application targets.`,
+    };
+  }
+
+  // 2. NSAppTransportSecurity.NSExceptionDomains.<domain>.NSExceptionAllowsInsecureHTTPLoads = true
+  if (
+    segments.length >= 4 &&
+    segments[1] === "NSExceptionDomains" &&
+    (entry.key === "NSExceptionAllowsInsecureHTTPLoads" ||
+      entry.key === "NSTemporaryExceptionAllowsInsecureHTTPLoads")
+  ) {
+    const domain = segments.slice(2, -1).join(".");
+    if (isLocalhostAtsDomain(domain)) {
+      return null;
+    }
+
+    return {
+      ruleId: MOBILE_CONFIG_RULE_IDS.IOS_ATS_INSECURE_HTTP_DOMAIN,
+      format: "ios-plist",
+      cwe: "CWE-319",
+      severity: "HIGH",
+      type: "Misconfig",
+      fileLocation: filename,
+      lineStart: entry.keyLine,
+      lineEnd: entry.valueLine,
+      snippet: `${entry.keyPath}=true`,
+      description: `Insecure App Transport Security exception enables cleartext HTTP loads for non-localhost domain \`${domain}\` at key path \`${entry.keyPath}\` in \`${filename}\` (CWE-319).`,
+      remediation: `${atsGuidance} Scope \`${entry.keyPath}\` only when a domain exception is strictly required with justification, or restrict HTTP to localhost during local development.`,
+    };
+  }
+
+  // 3. NSAppTransportSecurity.NSAllowsLocalNetworking = true in release configuration
+  if (
+    entry.keyPath === "NSAppTransportSecurity.NSAllowsLocalNetworking" &&
+    !isDebugOrTestPlistPath(filename)
+  ) {
+    return {
+      ruleId: MOBILE_CONFIG_RULE_IDS.IOS_ATS_LOCAL_NETWORKING,
+      format: "ios-plist",
+      cwe: "CWE-319",
+      severity: "MEDIUM",
+      type: "Misconfig",
+      fileLocation: filename,
+      lineStart: entry.keyLine,
+      lineEnd: entry.valueLine,
+      snippet: `${entry.keyPath}=true`,
+      description: `Overly broad App Transport Security setting \`${entry.keyPath}\` is enabled in release configuration \`${filename}\`, allowing cleartext HTTP connections to arbitrary local network hosts (CWE-319).`,
+      remediation: `${atsGuidance} Move \`NSAllowsLocalNetworking\` to a debug-only plist/configuration or replace it with scoped \`localhost\`/\`NSExceptionDomains\` entries with justification.`,
+    };
+  }
+
+  return null;
+}
+
+function parseIosPlistFindings(source: string, filename: string): MobileConfigFinding[] {
+  const entries = parseIosPlistEntries(source);
+  if (entries.length === 0) {
+    return [];
+  }
+
   const findings: MobileConfigFinding[] = [];
-  const pairRegex = /<key>\s*([^<]+?)\s*<\/key>\s*<(string|data)>\s*([\s\S]*?)\s*<\/\2>/gi;
-  let match: RegExpExecArray | null;
 
-  while ((match = pairRegex.exec(trimmed)) !== null) {
-    const keyName = unescapeXmlEntities(match[1].trim());
-    const rawValue = unescapeXmlEntities(match[3].trim());
+  for (const entry of entries) {
+    const atsFinding = inspectIosAtsEntry(entry, filename);
+    if (atsFinding) {
+      findings.push(atsFinding);
+      continue;
+    }
+
+    if (entry.valueType !== "string" && entry.valueType !== "data") {
+      continue;
+    }
+
+    const keyName = entry.key;
+    const rawValue = entry.value;
     if (!keyName || isPlaceholderOrTemplateValue(rawValue)) continue;
-
-    const lineStart = source.slice(0, source.indexOf(match[0])).split("\n").length;
 
     if (HIGH_SENSITIVITY_KEY_REGEX.test(keyName) || PRIVATE_VALUE_PATTERN.test(rawValue)) {
       findings.push({
@@ -277,8 +573,8 @@ function parseIosPlistFindings(source: string, filename: string): MobileConfigFi
         severity: "HIGH",
         type: "Secret",
         fileLocation: filename,
-        lineStart,
-        lineEnd: lineStart,
+        lineStart: entry.keyLine,
+        lineEnd: entry.valueLine,
         snippet: maskXmlElementSnippet(keyName, rawValue, true),
         description: `Private key, signing password, or server secret (${keyName}) stored in iOS property list.`,
         remediation:
@@ -295,8 +591,8 @@ function parseIosPlistFindings(source: string, filename: string): MobileConfigFi
         severity: "INFO",
         type: "Configuration",
         fileLocation: filename,
-        lineStart,
-        lineEnd: lineStart,
+        lineStart: entry.keyLine,
+        lineEnd: entry.valueLine,
         snippet: `${keyName}=${rawValue}`,
         description: `Public iOS client identifier (${keyName}) in property list. Informational only.`,
         remediation:
@@ -550,7 +846,13 @@ export function scanFileWithMobileConfigRules(
 
   return scanSourceForMobileConfig(source, file.filename)
     .filter((f) => !disabledSet.has(f.ruleId))
-    .filter((f) => !addedLineNumbers || addedLineNumbers.has(f.lineStart))
+    .filter((f) => {
+      if (!addedLineNumbers) return true;
+      for (let ln = f.lineStart; ln <= f.lineEnd; ln++) {
+        if (addedLineNumbers.has(ln)) return true;
+      }
+      return false;
+    })
     .map((finding) => {
       const standardFp = computeFingerprint(
         repositoryId,
