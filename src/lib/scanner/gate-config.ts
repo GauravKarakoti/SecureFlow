@@ -465,6 +465,8 @@ export interface GateConfig {
   webserverRulesEnabled?: boolean;
   /** Toggle deterministic Docker & Kubernetes registry auth config rules (#3061). Default true. */
   dockerAuthRulesEnabled?: boolean;
+  /** Toggle deterministic WebSocket CSWSH origin & auth rules (#3194). Default true. */
+  websocketRulesEnabled?: boolean;
   /** Toggle deterministic password manager export rules (#3062). Default true. */
   passwordManagerRulesEnabled?: boolean;
   /** Allowlisted sample/template paths for password manager exports (#3062). */
@@ -889,6 +891,13 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
+  websocket?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
   passwordManagers?:
     | boolean
     | {
@@ -1231,6 +1240,13 @@ export interface SecureFlowConfig {
         disabledRules?: string[];
       };
   dockerAuth?:
+    | boolean
+    | {
+        enabled?: boolean;
+        disabled?: string[];
+        disabledRules?: string[];
+      };
+  websocket?:
     | boolean
     | {
         enabled?: boolean;
@@ -2209,6 +2225,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   const historyFileRulesEnabled = ruleDisable.familyEnabled.historyFiles;
   const webserverRulesEnabled = ruleDisable.familyEnabled.webserver;
   const dockerAuthRulesEnabled = ruleDisable.familyEnabled.dockerAuth;
+  const websocketRulesEnabled = ruleDisable.familyEnabled.websocket;
   const passwordManagerRulesEnabled = ruleDisable.familyEnabled.passwordManagers;
   let passwordManagerAllowlist: string[] | undefined = undefined;
   const rawPasswordManagers = ruleDisable.rawFamilyValues.passwordManagers;
@@ -2886,6 +2903,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(historyFileRulesEnabled !== undefined ? { historyFileRulesEnabled } : {}),
     ...(webserverRulesEnabled !== undefined ? { webserverRulesEnabled } : {}),
     ...(dockerAuthRulesEnabled !== undefined ? { dockerAuthRulesEnabled } : {}),
+    ...(websocketRulesEnabled !== undefined ? { websocketRulesEnabled } : {}),
     ...(passwordManagerRulesEnabled !== undefined ? { passwordManagerRulesEnabled } : {}),
     ...(passwordManagerAllowlist && passwordManagerAllowlist.length > 0
       ? { passwordManagerAllowlist }
@@ -3600,6 +3618,19 @@ export function resolveDockerAuthRuleOptions(config?: GateConfig | null): {
   return resolveRuleFamilyOptions(
     config as Record<string, unknown> | null | undefined,
     "dockerAuth",
+  );
+}
+
+/**
+ * Resolves options for deterministic WebSocket CSWSH origin & auth rules (#3194).
+ */
+export function resolveWebSocketRuleOptions(config?: GateConfig | null): {
+  enabled: boolean;
+  disabledRules: string[];
+} {
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "websocket",
   );
 }
 

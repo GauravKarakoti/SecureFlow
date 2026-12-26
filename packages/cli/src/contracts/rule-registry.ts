@@ -3246,6 +3246,37 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
     description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
+  // ── WebSocket Origin & Auth Rules (`src/lib/rules/websocket-security-rules.ts`) ──
+  {
+    id: "SEC_WS_NODE_NO_ORIGIN_OR_AUTH",
+    name: "Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication",
+    family: "websocket",
+    cwe: "CWE-1385",
+    defaultSeverity: "HIGH",
+    languages: ["javascript", "typescript"],
+    disableKeys: [
+      'disabledRules: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH"]',
+      "rules.websocket: false",
+      "websocketRulesEnabled: false",
+    ],
+    description:
+      "Flags ws, socket.io, and uWebSockets.js WebSocket servers missing Origin/CORS restriction or upgrade/middleware token authentication (CWE-1385).",
+  },
+  {
+    id: "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH",
+    name: "Python WebSocket Route Missing Origin Validation or Connect Authentication",
+    family: "websocket",
+    cwe: "CWE-1385",
+    defaultSeverity: "HIGH",
+    languages: ["python"],
+    disableKeys: [
+      'disabledRules: ["SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"]',
+      "rules.websocket: false",
+      "websocketRulesEnabled: false",
+    ],
+    description:
+      "Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without validating Origin headers and session/token authentication (CWE-1385).",
+  },
 ];
 
 export const RULE_REGISTRY_BY_ID: ReadonlyMap<string, RuleRegistryEntry> = new Map(

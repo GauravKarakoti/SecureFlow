@@ -45,6 +45,7 @@ import { runGrpcSecurityRules } from "./grpc-rules";
 import { runDockerAuthConfigRules } from "./docker-auth-rules";
 import { runPasswordManagerExportRules } from "./password-manager-rules";
 import { runMailArchiveRules } from "./mail-archive-rules";
+import { runWebSocketSecurityRules } from "./websocket-security-rules";
 
 export const FINGERPRINT_FIXTURE_REPO_ID = "fingerprint-stability-fixture";
 export const FIXTURES_DIR = path.resolve(process.cwd(), "src/lib/rules/fixtures");
@@ -498,7 +499,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runDockerAuthConfigRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("password-manager-")) {
     return {
       id: filename,
@@ -509,7 +510,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runPasswordManagerExportRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("mail-archive-")) {
     return {
       id: filename,
@@ -518,6 +519,18 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       virtualPath: filename,
       content,
       run: (files) => runMailArchiveRules(files, { repositoryId: repoId }),
+    };
+  }
+
+  if (filename.startsWith("websocket-")) {
+    const ext = filename.endsWith(".py") ? "py" : "ts";
+    return {
+      id: filename,
+      ruleId: "websocket-security-rules",
+      source: `src/lib/rules/fixtures/${filename}`,
+      virtualPath: `src/ws/server.${ext}`,
+      content,
+      run: (files) => runWebSocketSecurityRules(files, { repositoryId: repoId }),
     };
   }
 

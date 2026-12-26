@@ -2,7 +2,7 @@
 
 # Deterministic Security Rules Reference
 
-SecureFlow runs **203** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
+SecureFlow runs **205** deterministic security rules offline across application code, dependency manifests, Infrastructure-as-Code templates, and GitHub Actions workflows before or alongside LLM analysis.
 
 Every rule below can be silenced individually in `.secureflow.json` via `disabledRules` or disabled at the family level using its documented configuration flag.
 
@@ -18,7 +18,7 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 ## Categories
 
 - [Injection & Web Sinks](#injection-web-sinks) (8 rules)
-- [Authentication, CORS & Cookies](#authentication-cors-cookies) (12 rules)
+- [Authentication, CORS & Cookies](#authentication-cors-cookies) (14 rules)
 - [Cryptography & Secrets](#cryptography-secrets) (122 rules)
 - [Error Handling & Debug Exposure](#error-handling-debug-exposure) (5 rules)
 - [Dangerous Language Patterns](#dangerous-language-patterns) (9 rules)
@@ -234,6 +234,8 @@ Every rule below can be silenced individually in `.secureflow.json` via `disable
 | [`SEC_CMS_SANITY_TOKEN`](#seccmssanitytoken)                                         | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_SANITY_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)                   |
 | [`SEC_CMS_STRAPI_API_TOKEN`](#seccmsstrapiapitoken)                                  | CWE-798  | HIGH     | All Languages & Env/Config Files (.env, .ts, .js, .py)                                                                                                                         | `disabledRules: ["SEC_CMS_STRAPI_API_TOKEN"]` (or `authCmsSecretRulesEnabled: false`)               |
 | [`SEC_EXCHANGE_KRAKEN_CREDENTIALS`](#secexchangekrakencredentials)                   | CWE-798  | CRITICAL | All Languages & Env/Config Files (.env, .py, .ts, .js, .json, .yaml)                                                                                                           | `disabledRules: ["SEC_EXCHANGE_KRAKEN_CREDENTIALS"]` (or `cryptoExchangeRulesEnabled: false`)       |
+| [`SEC_WS_NODE_NO_ORIGIN_OR_AUTH`](#secwsnodenooriginorauth)                          | CWE-1385 | HIGH     | TypeScript / JavaScript (ws, socket.io, uWebSockets.js)                                                                                                                        | `disabledRules: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH"]` (or `websocketRulesEnabled: false`)              |
+| [`SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH`](#secwspythonnooriginorauth)                      | CWE-1385 | HIGH     | Python (FastAPI, Starlette, Django Channels)                                                                                                                                   | `disabledRules: ["SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"]` (or `websocketRulesEnabled: false`)            |
 
 ## Injection & Web Sinks
 
@@ -1411,6 +1413,100 @@ def serve(private_key_pem: bytes, cert_chain_pem: bytes):
     )
     server.add_secure_port("[::]:443", server_creds)
     return server
+```
+
+### SEC_WS_NODE_NO_ORIGIN_OR_AUTH
+
+**Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication**
+
+Flags `ws`, `socket.io`, and `uWebSockets.js` servers that accept WebSocket upgrades without validating both an explicit `Origin`/CORS allowlist and connect authentication, recommending `verifyClient`/`io.use`/`upgrade` remediation snippets.
+
+- **CWE:** `CWE-1385`
+- **Severity:** `HIGH`
+- **Languages:** TypeScript / JavaScript (ws, socket.io, uWebSockets.js)
+- **Disable:** `disabledRules: ["SEC_WS_NODE_NO_ORIGIN_OR_AUTH"]` (family flag: `websocketRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/websocket-ws.vulnerable.ts`](../src/lib/rules/fixtures/websocket-ws.vulnerable.ts)):
+
+```typescript
+import { WebSocketServer } from "ws";
+
+export const wss = new WebSocketServer({ port: 8080 });
+
+wss.on("connection", (socket) => {
+  socket.send("connected");
+});
+```
+
+**Safe example** ([`src/lib/rules/fixtures/websocket-ws.safe.ts`](../src/lib/rules/fixtures/websocket-ws.safe.ts)):
+
+```typescript
+import { WebSocketServer } from "ws";
+
+const ALLOWED_ORIGINS = new Set(["https://app.example.com"]);
+
+function verifyJwtToken(token: string | undefined): boolean {
+  return Boolean(token && token.startsWith("valid."));
+}
+
+export const wss = new WebSocketServer({
+  port: 8080,
+  verifyClient: ({ origin, req }, done) => {
+    if (!origin || !ALLOWED_ORIGINS.has(origin)) {
+      return done(false, 403, "Forbidden origin");
+    }
+    const token =
+      new URL(req.url ?? "", "https://localhost").searchParams.get("token") ?? undefined;
+    return done(verifyJwtToken(token), 401, "Unauthorized");
+  },
+});
+```
+
+### SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH
+
+**Python WebSocket Route Missing Origin Validation or Connect Authentication**
+
+Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without checking `Origin` against an allowlist and validating session/token authentication.
+
+- **CWE:** `CWE-1385`
+- **Severity:** `HIGH`
+- **Languages:** Python (FastAPI, Starlette, Django Channels)
+- **Disable:** `disabledRules: ["SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"]` (family flag: `websocketRulesEnabled: false`)
+
+**Vulnerable example** ([`src/lib/rules/fixtures/websocket-fastapi.vulnerable.py`](../src/lib/rules/fixtures/websocket-fastapi.vulnerable.py)):
+
+```python
+from fastapi import FastAPI, WebSocket
+
+app = FastAPI()
+
+
+@app.websocket("/ws/notifications")
+async def notifications_ws(websocket: WebSocket):
+    await websocket.accept()
+    await websocket.send_text("connected")
+```
+
+**Safe example** ([`src/lib/rules/fixtures/websocket-fastapi.safe.py`](../src/lib/rules/fixtures/websocket-fastapi.safe.py)):
+
+```python
+from fastapi import FastAPI, Query, WebSocket, status
+
+app = FastAPI()
+ALLOWED_ORIGINS = {"https://app.example.com"}
+
+
+def verify_session_token(token: str) -> bool:
+    return bool(token)
+
+
+@app.websocket("/ws/notifications")
+async def notifications_ws(websocket: WebSocket, token: str = Query(...)):
+    origin = websocket.headers.get("origin")
+    if origin not in ALLOWED_ORIGINS or not verify_session_token(token):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    await websocket.accept()
 ```
 
 ## Cryptography & Secrets

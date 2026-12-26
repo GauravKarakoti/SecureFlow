@@ -4151,6 +4151,54 @@
           "dynamicFingerprint": "c862673d3e0772bf11c924bcbe5db525cd912add2bdb58cbf0482f1584b6913e"
         }
       ]
+    },
+    "websocket-fastapi.vulnerable.py": {
+      "ruleId": "websocket-security-rules",
+      "source": "src/lib/rules/fixtures/websocket-fastapi.vulnerable.py",
+      "virtualPath": "src/ws/server.py",
+      "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 8,
+          "matchedSignatures": [
+            "SEC_WS_PYTHON_NO_ORIGIN_OR_AUTH"
+          ],
+          "fingerprint": "ff9958b7152f633b93551833721a6b661cfa0a8c03b8d3a46972aa056562d03f",
+          "dynamicFingerprint": "4534a7068af4b3490791792cd92919009a8bc6a5e8bb98768953c0d98ff73e4b"
+        }
+      ]
+    },
+    "websocket-socketio.vulnerable.ts": {
+      "ruleId": "websocket-security-rules",
+      "source": "src/lib/rules/fixtures/websocket-socketio.vulnerable.ts",
+      "virtualPath": "src/ws/server.ts",
+      "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 5,
+          "matchedSignatures": [
+            "SEC_WS_NODE_NO_ORIGIN_OR_AUTH"
+          ],
+          "fingerprint": "4c3b1c126709ed6c0ecbaf7a0a0bc1404d537546f16c6af0dc58c6543dbc31f0",
+          "dynamicFingerprint": "33d93a423a2a2123e54c2682b6efba582fc502a8095eda96ea02a1dc3b974050"
+        }
+      ]
+    },
+    "websocket-ws.vulnerable.ts": {
+      "ruleId": "websocket-security-rules",
+      "source": "src/lib/rules/fixtures/websocket-ws.vulnerable.ts",
+      "virtualPath": "src/ws/server.ts",
+      "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 3,
+          "matchedSignatures": [
+            "SEC_WS_NODE_NO_ORIGIN_OR_AUTH"
+          ],
+          "fingerprint": "f747350d45bb0b6507fce39176f0212e4f6be8bf13af809430765579ba8f595f",
+          "dynamicFingerprint": "bae790e29dc6fb66800e9c718a5a771608cdf3420364717651612bd515e3aba2"
+        }
+      ]
     }
   }
 }

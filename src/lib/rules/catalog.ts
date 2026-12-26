@@ -47,6 +47,7 @@ import { DNS_CDN_RULE_IDS } from "./dns-cdn-rules";
 import { BROKER_SEARCH_RULE_IDS } from "./broker-search-rules";
 import { AUTH_CMS_SECRET_RULE_IDS } from "./auth-cms-secrets-rules";
 import { CRYPTO_EXCHANGE_RULE_IDS } from "./crypto-exchange-rules";
+import { WEBSOCKET_RULE_IDS } from "./websocket-security-rules";
 
 export type RuleCatalogCategory =
   | "Injection & Web Sinks"
@@ -2668,12 +2669,13 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     vulnerableExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: 'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
+      inlineCode:
+        'const char* MQTT_URL = "mqtts://telemetry:BrokerPass99!@broker.example.com:8883";',
     },
     safeExample: {
       fixturePath: "src/lib/rules/iot-embedded-rules.test.ts",
       language: "cpp",
-      inlineCode: '#define MQTT_PASSWORD SECRET_MQTT_PASS',
+      inlineCode: "#define MQTT_PASSWORD SECRET_MQTT_PASS",
     },
   },
   {
@@ -3494,7 +3496,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "yaml",
     },
   },
-    // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
+  // ── DNS & CDN Provider Token Rules (#3069) ──────────────────────────────
   {
     id: DNS_CDN_RULE_IDS.CLOUDFLARE_TOKEN,
     name: "Exposed Cloudflare API Token or Global Key",
@@ -3515,7 +3517,7 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
       language: "dotenv",
     },
   },
-    {
+  {
     id: SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS,
     name: "Exposed X (Twitter) API Secret or Bearer Token",
     category: "Cryptography & Secrets",
@@ -4015,6 +4017,47 @@ export const DETERMINISTIC_RULE_CATALOG: readonly DeterministicRuleCatalogEntry[
     },
     safeExample: {
       fixturePath: "src/lib/rules/fixtures/crypto-exchange-kraken.safe.py",
+      language: "python",
+    },
+  },
+  // ── WebSocket Origin & Authentication Rules (#3194) ───────────────────────
+  {
+    id: WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH,
+    name: "Node.js WebSocket Server Missing Origin Allowlist or Connect Authentication",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1385",
+    severity: "HIGH",
+    languages: ["TypeScript / JavaScript (ws, socket.io, uWebSockets.js)"],
+    description:
+      "Flags `ws`, `socket.io`, and `uWebSockets.js` servers that accept WebSocket upgrades without validating both an explicit `Origin`/CORS allowlist and connect authentication, recommending `verifyClient`/`io.use`/`upgrade` remediation snippets.",
+    disableKey: `disabledRules: ["${WEBSOCKET_RULE_IDS.NODE_NO_ORIGIN_OR_AUTH}"]`,
+    familyFlag: "websocketRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-ws.vulnerable.ts",
+      language: "typescript",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-ws.safe.ts",
+      language: "typescript",
+    },
+  },
+  {
+    id: WEBSOCKET_RULE_IDS.PYTHON_NO_ORIGIN_OR_AUTH,
+    name: "Python WebSocket Route Missing Origin Validation or Connect Authentication",
+    category: "Authentication, CORS & Cookies",
+    cwe: "CWE-1385",
+    severity: "HIGH",
+    languages: ["Python (FastAPI, Starlette, Django Channels)"],
+    description:
+      "Flags FastAPI WebSocket routes and Django Channels consumers accepting connections without checking `Origin` against an allowlist and validating session/token authentication.",
+    disableKey: `disabledRules: ["${WEBSOCKET_RULE_IDS.PYTHON_NO_ORIGIN_OR_AUTH}"]`,
+    familyFlag: "websocketRulesEnabled: false",
+    vulnerableExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-fastapi.vulnerable.py",
+      language: "python",
+    },
+    safeExample: {
+      fixturePath: "src/lib/rules/fixtures/websocket-fastapi.safe.py",
       language: "python",
     },
   },
