@@ -50,17 +50,34 @@ export interface EnvUpsertResult {
 
 export const ENV_FILE_MODE = 0o600;
 
+const UNSUPPORTED_MANIFEST_EVENTS = new Set([
+  "installation",
+  "installation_repositories",
+  "merge_group",
+]);
+
+function sanitizeManifestEvents(events: readonly string[]): string[] {
+  return Array.from(
+    new Set(
+      events
+        .map((evt) => evt.trim())
+        .filter((evt) => evt.length > 0 && !UNSUPPORTED_MANIFEST_EVENTS.has(evt)),
+    ),
+  ).sort();
+}
+
 /**
- * Returns the canonical list of webhook events required by `FEATURE_PERMISSION_REQUIREMENTS`.
+ * Returns the canonical list of webhook events required by `FEATURE_PERMISSION_REQUIREMENTS`,
+ * excluding events that GitHub App manifest creation rejects.
  */
 export function getDocumentedManifestEvents(): string[] {
-  const events = new Set<string>();
+  const events: string[] = [];
   for (const feat of FEATURE_PERMISSION_REQUIREMENTS) {
     for (const evt of feat.requiredEvents ?? []) {
-      events.add(evt);
+      events.push(evt);
     }
   }
-  return Array.from(events).sort();
+  return sanitizeManifestEvents(events);
 }
 
 /**
@@ -124,7 +141,7 @@ export function buildGitHubAppManifest(options: BuildManifestOptions): GitHubApp
     setup_on_update: true,
     public: Boolean(options.isPublic ?? base.public ?? false),
     default_permissions: permissions,
-    default_events: [...base.default_events].sort(),
+    default_events: sanitizeManifestEvents(base.default_events ?? []),
   };
 }
 

@@ -10,8 +10,10 @@
 
 import http from "node:http";
 import path from "node:path";
+import readline from "node:readline/promises";
 import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { stdin as input, stdout as output } from "node:process";
 import {
   buildEnvEntriesFromConversion,
   buildGitHubAppManifest,
@@ -36,6 +38,7 @@ export interface SetupManifestCliOptions {
   appName?: string;
   includeCodeScanning?: boolean;
   port: number;
+  ngrokPort?: number;
   help?: boolean;
 }
 
@@ -45,6 +48,7 @@ export function parseSetupManifestArgs(
 ): SetupManifestCliOptions {
   const options: SetupManifestCliOptions = {
     appUrl: env.NEXT_PUBLIC_APP_URL || "http://localhost:9002",
+    webhookUrl: env.GITHUB_WEBHOOK_URL?.trim() || undefined,
     githubWebUrl: env.GITHUB_WEB_URL || "https://github.com",
     githubApiUrl: env.GITHUB_API_URL || "https://api.github.com",
     envFile: ".env",
@@ -62,7 +66,8 @@ export function parseSetupManifestArgs(
     } else if (arg.startsWith("--url=")) {
       options.appUrl = arg.slice("--url=".length);
     } else if (arg.startsWith("--webhook-url=")) {
-      options.webhookUrl = arg.slice("--webhook-url=".length);
+      const value = arg.slice("--webhook-url=".length).trim();
+      if (value) options.webhookUrl = value;
     } else if (arg.startsWith("--env-file=")) {
       options.envFile = arg.slice("--env-file=".length);
     } else if (arg.startsWith("--manifest=")) {
@@ -78,10 +83,79 @@ export function parseSetupManifestArgs(
       if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535) {
         options.port = parsed;
       }
+    } else if (arg.startsWith("--ngrok-port=")) {
+      const parsed = Number(arg.slice("--ngrok-port=".length));
+      if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+        options.ngrokPort = parsed;
+      }
     }
   }
 
   return options;
+}
+
+function normalizeWebhookUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  const parsed = new URL(trimmed);
+  if (parsed.pathname === "/" || parsed.pathname === "") {
+    parsed.pathname = "/api/webhooks/github";
+  }
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+function resolveNgrokTargetPort(options: SetupManifestCliOptions, appUrl: string): number {
+  if (options.ngrokPort) return options.ngrokPort;
+  try {
+    const parsed = new URL(appUrl);
+    if (parsed.port) return Number(parsed.port);
+  } catch {
+    // Ignore malformed appUrl and fall back below
+  }
+  return options.port > 0 ? options.port : 9002;
+}
+
+export async function resolveWebhookUrlWithNgrokPrompt(
+  options: SetupManifestCliOptions,
+  promptFn?: (question: string) => Promise<string>,
+): Promise<string | undefined> {
+  if (options.webhookUrl) {
+    return normalizeWebhookUrl(options.webhookUrl);
+  }
+
+  const targetPort = resolveNgrokTargetPort(options, options.appUrl);
+  console.log("");
+  console.log("No --webhook-url provided. GitHub App webhooks require a public HTTPS URL.");
+  console.log(`Run ngrok in another terminal:  ngrok http ${targetPort}`);
+
+  if (!promptFn && (!input.isTTY || !output.isTTY)) {
+    console.log("Skipping interactive ngrok prompt (non-TTY shell); pass --webhook-url=<url> if needed.");
+    return undefined;
+  }
+
+  const rl = promptFn ? null : readline.createInterface({ input, output });
+  try {
+    const answer = promptFn
+      ? await promptFn(
+          `Paste your ngrok HTTPS forwarding URL (or press Enter to skip, appends /api/webhooks/github if omitted): `,
+        )
+      : await rl!.question(
+          `Paste your ngrok HTTPS forwarding URL (or press Enter to skip, appends /api/webhooks/github if omitted): `,
+        );
+
+    const trimmed = answer.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+
+    try {
+      return normalizeWebhookUrl(trimmed);
+    } catch {
+      console.warn(`Ignoring invalid webhook URL "${trimmed}"; continuing without override.`);
+      return undefined;
+    }
+  } finally {
+    rl?.close();
+  }
 }
 
 export async function runSetupGithubAppCli(
@@ -99,7 +173,8 @@ Usage:
 Options:
   --org=<slug>               Create the App under a GitHub organization instead of your user account
   --url=<origin>             Public URL of your SecureFlow instance (default: http://localhost:9002)
-  --webhook-url=<url>        Override webhook URL (default: <url>/api/webhooks/github)
+  --webhook-url=<url>        Override webhook URL (default: prompts for ngrok URL or <url>/api/webhooks/github)
+  --ngrok-port=<port>        Local port to display in the ngrok instructions (default: port from --url or 9002)
   --env-file=<path>          Target env file path (default: .env, written with 0600 permissions)
   --manifest=<path>          Base manifest JSON path (default: app-manifest.json)
   --name=<app-name>          Optional GitHub App name override (default: SecureFlow)
@@ -111,6 +186,7 @@ Options:
     return 0;
   }
 
+  const webhookUrl = await resolveWebhookUrlWithNgrokPrompt(options);
   const state = randomBytes(16).toString("hex");
   const baseManifest = loadBaseAppManifest(path.resolve(options.manifestPath));
   const actionUrl = buildManifestCreationUrl({
@@ -141,7 +217,7 @@ Options:
           baseManifest,
           appName: options.appName,
           appUrl: options.appUrl,
-          webhookUrl: options.webhookUrl,
+          webhookUrl,
           redirectUrl: `http://127.0.0.1:${port}/callback`,
           includeCodeScanning: options.includeCodeScanning,
         });
