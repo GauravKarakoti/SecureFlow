@@ -29,6 +29,8 @@ export interface SplitFileBlocksInput {
   framework?: string;
   fileContext: string;
   contextHeader: string;
+  /** Redacted, token-capped helper context marked as [UNCHANGED CONTEXT] (#3276). */
+  helperContext?: string;
   maxChunkChars: number;
   maxChunkTokens: number;
   sanitizeAndMask: (rawRendered: string) => string;
@@ -121,17 +123,37 @@ export function splitFileIntoBudgetBlocks(input: SplitFileBlocksInput): SplitFil
     return { blocks: [], truncated: false };
   }
 
+  const renderedWithHelpers =
+    input.helperContext && input.helperContext.trim().length > 0
+      ? `${fullRendered}\n${input.helperContext}`
+      : fullRendered;
+
   const fullBlock = wrapFileBlock(
     input.filename,
     input.language,
     input.framework,
     input.fileContext,
     input.contextHeader,
-    fullRendered,
+    renderedWithHelpers,
   );
 
   if (fitsChunkBudget(fullBlock, input.maxChunkChars, input.maxChunkTokens)) {
     return { blocks: [fullBlock], truncated: false };
+  }
+
+  // Fallback without helper context when diff alone fits the chunk budget
+  if (renderedWithHelpers !== fullRendered) {
+    const diffOnlyBlock = wrapFileBlock(
+      input.filename,
+      input.language,
+      input.framework,
+      input.fileContext,
+      input.contextHeader,
+      fullRendered,
+    );
+    if (fitsChunkBudget(diffOnlyBlock, input.maxChunkChars, input.maxChunkTokens)) {
+      return { blocks: [diffOnlyBlock], truncated: false };
+    }
   }
 
   const wrapperShell = wrapFileBlock(
