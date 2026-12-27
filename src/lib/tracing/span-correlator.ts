@@ -1,3 +1,5 @@
+import type { SpanSamplingBudgetGuard } from "./traceparent-sampling-guard";
+
 export const DEFAULT_SCAN_STAGE_ORDER = [
   "fetch-diff",
   "deterministic-rules",
@@ -178,5 +180,45 @@ export function correlateScanStageSpans(
     stageMetrics,
     breachedStages,
     overallBottleneckStage,
+  };
+}
+
+export function correlateSpansWithSamplingBudget(
+  spans: readonly ScanStageSpanRecord[],
+  guard: SpanSamplingBudgetGuard,
+  options: {
+    budgetsMs?: Record<string, number>;
+    expectedStages?: readonly string[];
+    nowMs?: number;
+  } = {},
+): {
+  report: ScanSpanCorrelationReport;
+  droppedNormalSpanCount: number;
+  forceSampledErrorSpanCount: number;
+} {
+  const kept: ScanStageSpanRecord[] = [];
+  let droppedNormalSpanCount = 0;
+  let forceSampledErrorSpanCount = 0;
+
+  for (const span of spans) {
+    const isError = span.status === "ERROR";
+    const decision = guard.shouldSampleSpan(isError, options.nowMs);
+    if (decision.sampled) {
+      kept.push(span);
+      if (decision.reason === "ERROR_SPAN_FORCE_SAMPLED") {
+        forceSampledErrorSpanCount += 1;
+      }
+    } else {
+      droppedNormalSpanCount += 1;
+    }
+  }
+
+  return {
+    report: correlateScanStageSpans(kept, {
+      budgetsMs: options.budgetsMs,
+      expectedStages: options.expectedStages,
+    }),
+    droppedNormalSpanCount,
+    forceSampledErrorSpanCount,
   };
 }

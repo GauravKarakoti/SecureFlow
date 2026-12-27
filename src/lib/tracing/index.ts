@@ -22,6 +22,7 @@ import {
   type ScanSpanCorrelationReport,
   type ScanStageSpanRecord,
 } from "./span-correlator";
+import { createChildTraceContext } from "./traceparent-sampling-guard";
 
 const w3cPropagator = new W3CTraceContextPropagator();
 
@@ -425,4 +426,11 @@ export function analyzeScanStageTelemetry(
   options?: { budgetsMs?: Record<string, number>; expectedStages?: readonly string[] },
 ): ScanSpanCorrelationReport {
   return correlateScanStageSpans(spans, options);
+}
+
+export function extractOrMintChildTraceparent(
+  parentHeader: string | null | undefined,
+  sampled = true,
+) {
+  return createChildTraceContext(parentHeader, sampled);
 }
