@@ -46,6 +46,8 @@ export interface PromptRegressionSample {
   expected: ExpectedFinding;
   /** Configured policies for the scan (optional, defaults to regression policies) */
   policies?: ScannerPolicy[];
+  /** Optional prompt version identifier associated with this sample (#3202) */
+  promptVersion?: string;
 }
 
 export interface LlmFindingFixture {
@@ -62,5 +64,6 @@ export interface LlmFindingFixture {
 }
 
 export interface RecordedLlmResponse {
+  promptVersion?: string;
   findings: LlmFindingFixture[];
 }

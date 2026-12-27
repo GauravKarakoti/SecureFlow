@@ -376,6 +376,7 @@ model ScanResult {
   completionTokens Int?
   totalTokens      Int?
   modelUsed        String?
+  promptVersion    String?
   archivedAt       DateTime?
   createdAt        DateTime       @default(now())
 
@@ -390,6 +391,7 @@ model ScanResult {
   @@index([riskScore])
   @@index([policyDecision, createdAt(sort: Desc)])
   @@index([scanType])
+  @@index([promptVersion])
 }
 
 enum FindingSource {
@@ -424,6 +426,7 @@ model Finding {
   suppressionStatus        String?
   suppressionRuleId        String?
   issueUrl                 String?
+  promptVersion            String?
   isShadow                 Boolean                 @default(false)
   shadowPolicyId           String?
   shadowPolicyName         String?
@@ -471,6 +474,7 @@ model Finding {
   @@index([tag, severity, createdAt(sort: Desc)])
   @@index([source, severity, createdAt(sort: Desc)])
   @@index([fileLocation, createdAt(sort: Desc)])
+  @@index([promptVersion])
 }
 
 model FindingNote {

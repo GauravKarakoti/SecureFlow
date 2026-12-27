@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ANALYTICS_RANGES } from "@/lib/analytics/range";
 import {
   LOW_CONFIDENCE_THRESHOLD,
+  type PromptVersionDismissalMetric,
   type RuleDismissalAnalyticsResponse,
   type RuleDismissalMetric,
 } from "@/lib/analytics/rule-dismissal";
@@ -78,6 +79,7 @@ export function RuleDismissalTable({ initialData, defaultDays = 30 }: RuleDismis
   };
 
   const rules: RuleDismissalMetric[] = data?.rules ?? [];
+  const promptVersions: PromptVersionDismissalMetric[] = data?.promptVersions ?? [];
   const repositories = data?.repositories ?? [];
   const minThreshold = data?.summary?.minFindingsForConfidence ?? LOW_CONFIDENCE_THRESHOLD;
 
@@ -326,6 +328,122 @@ export function RuleDismissalTable({ initialData, defaultDays = 30 }: RuleDismis
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {promptVersions.length > 0 && (
+          <div className="mt-6 space-y-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Prompt Version Performance</h3>
+              <p className="text-xs text-muted-foreground">
+                False-positive dismissal and confirmed/fixed rates grouped by scanner prompt
+                version. Scans recorded before prompt tracking appear as{" "}
+                <span className="font-mono">unknown</span>.
+              </p>
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-white/5">
+              <table
+                data-testid="prompt-version-dismissal-table"
+                className="w-full text-sm min-w-[680px]"
+                aria-label="Prompt version dismissal and confirmation rates"
+              >
+                <thead className="border-b border-white/10 bg-background/90">
+                  <tr>
+                    <th
+                      scope="col"
+                      className="text-left py-3 px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Prompt Version
+                    </th>
+                    <th
+                      scope="col"
+                      className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Total
+                    </th>
+                    <th
+                      scope="col"
+                      className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Dismissed (FP)
+                    </th>
+                    <th
+                      scope="col"
+                      className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Confirmed / Fixed
+                    </th>
+                    <th
+                      scope="col"
+                      className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Dismissal Rate
+                    </th>
+                    <th
+                      scope="col"
+                      className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Confirmation Rate
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {promptVersions.map((pv) => (
+                    <tr key={pv.promptVersion} className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-semibold text-foreground">
+                            {pv.promptVersion}
+                          </span>
+                          {pv.promptVersion === "unknown" && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-mono uppercase border-white/10 bg-white/5 text-muted-foreground"
+                            >
+                              Legacy
+                            </Badge>
+                          )}
+                          {pv.lowConfidence && (
+                            <Badge
+                              data-testid={`low-confidence-prompt-${pv.promptVersion}`}
+                              variant="outline"
+                              title={`Fewer than ${minThreshold} findings; treat rates cautiously.`}
+                              className="text-[10px] font-mono border-amber-500/40 bg-amber-500/10 text-amber-300 flex items-center gap-1"
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              Low confidence (&lt;{minThreshold})
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono">{pv.totalCount}</td>
+                      <td className="py-3 px-4 text-right font-mono text-orange-300">
+                        {pv.dismissedFalsePositiveCount}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-emerald-300">
+                        {pv.confirmedOrFixedCount}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono">
+                        <span
+                          className={`font-bold ${
+                            pv.dismissalRate >= 50
+                              ? "text-red-400"
+                              : pv.dismissalRate >= 25
+                                ? "text-amber-300"
+                                : "text-emerald-400"
+                          }`}
+                        >
+                          {pv.dismissalRate.toFixed(1)}%
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-emerald-300 font-semibold">
+                        {pv.confirmationRate.toFixed(1)}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </CardContent>

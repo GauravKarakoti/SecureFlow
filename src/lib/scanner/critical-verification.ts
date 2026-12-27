@@ -6,6 +6,10 @@ import type { GateConfig } from "./gate-config";
 import { resolveScanModel } from "@/lib/armor/scanner";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { awaitMockLlmLatency, isMockLlmEnabled } from "@/lib/scanner/mock-llm";
+import {
+  CRITICAL_VERIFICATION_SYSTEM_PROMPT,
+  buildCriticalVerificationPrompt,
+} from "@/ai/prompt-templates";
 
 /** Default maximum number of verification calls per scan (#2007). */
 export const DEFAULT_MAX_VERIFICATION_CALLS = 5;
@@ -117,36 +121,22 @@ export async function verifySingleCriticalFinding(
       ? options.policies.map((p, i) => `- Rule ${i + 1}: ${p.description}`).join("\n")
       : "Standard security gate: Flag genuine active high-impact vulnerabilities or secrets. Discard test fixtures, safe mocks, documentation, or non-executable code.";
 
-  const prompt = `You are a security auditor performing a secondary verification pass on a CRITICAL finding to prevent false blocks on pull requests.
-
-Reported Finding:
-- Type: ${finding.type}
-- Severity: ${finding.severity}
-- File Location: ${finding.fileLocation}${finding.lineStart ? `:${finding.lineStart}` : ""}
-- Description: ${finding.description}
-
-Code Snippet:
-${finding.codeSnippet || "No snippet provided"}
-
-Enforced Security Policies:
-${policyContext}
-
-Task:
-Determine whether this CRITICAL finding is a genuine, actionable vulnerability or hardcoded secret that should block merging, OR if it is a false positive (mock data, non-exploitable context, test fixture, or benign string) that should be rejected as UNVERIFIED.
-
-Respond strictly in valid JSON format:
-{
-  "decision": "CONFIRM" | "REJECT",
-  "reason": "Short one-sentence explanation of why this finding is confirmed as a real threat or rejected as unverified."
-}`;
+  const prompt = buildCriticalVerificationPrompt({
+    type: finding.type,
+    severity: finding.severity,
+    fileLocation: finding.fileLocation,
+    lineStart: finding.lineStart,
+    description: finding.description,
+    codeSnippet: finding.codeSnippet,
+    policyContext,
+  });
 
   try {
     const response = await provider.chatCompletion({
       messages: [
         {
           role: "system",
-          content:
-            "You are an authorized defensive security auditing tool performing secondary verification. Output valid JSON only.",
+          content: CRITICAL_VERIFICATION_SYSTEM_PROMPT,
         },
         {
           role: "user",

@@ -21,6 +21,7 @@ import { iq } from "@/lib/armor/iq";
 import { computeFingerprint } from "@/lib/armor/fingerprint";
 import type { ProcessScanJobOptions } from "@/lib/scanner/scanEngine";
 import { scanResultCreateData, type EnrichedScanFinding } from "@/lib/scanner/scan-persistence";
+import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import {
   loadBaseGateConfig,
   resolvePostMergeScanEnabled,
@@ -862,6 +863,7 @@ export async function executePostMergePushScan(params: {
       scoredFindings: activeFindings,
       findingsToPersist: normalizedFindings,
       scanType: POST_MERGE_SCAN_TYPE,
+      promptVersion: SCANNER_PROMPT_VERSION,
     });
 
     // Ensure tag: "POST_MERGE" is preserved explicitly on every created Finding row

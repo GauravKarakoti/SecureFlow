@@ -10,6 +10,7 @@
  */
 
 import prisma from "@/lib/prisma";
+import { normalizePromptVersion, UNKNOWN_PROMPT_VERSION } from "@/ai/prompt-registry";
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "./range";
 
 export const LOW_CONFIDENCE_THRESHOLD = 5;
@@ -57,6 +58,8 @@ export interface RawRuleFindingRow {
   complianceTags?: readonly string[] | null;
   suppressionStatus?: string | null;
   suppressionRuleId?: string | null;
+  promptVersion?: string | null;
+  scanPromptVersion?: string | null;
   createdAt: Date | string;
   repositoryId: string;
 }
@@ -81,6 +84,18 @@ export interface RuleDismissalMetric {
   lowConfidence: boolean;
 }
 
+export interface PromptVersionDismissalMetric {
+  promptVersion: string;
+  totalCount: number;
+  dismissedFalsePositiveCount: number;
+  confirmedOrFixedCount: number;
+  otherDismissedCount: number;
+  openCount: number;
+  dismissalRate: number;
+  confirmationRate: number;
+  lowConfidence: boolean;
+}
+
 export interface RuleRepositoryOption {
   id: string;
   fullName: string;
@@ -88,6 +103,7 @@ export interface RuleRepositoryOption {
 
 export interface RuleDismissalAnalyticsResponse {
   rules: RuleDismissalMetric[];
+  promptVersions?: PromptVersionDismissalMetric[];
   repositories: RuleRepositoryOption[];
   summary: {
     totalRules: number;
@@ -284,6 +300,100 @@ export function aggregateRuleDismissals(
   });
 }
 
+export function resolveFindingPromptVersion(finding: {
+  promptVersion?: string | null;
+  scanPromptVersion?: string | null;
+}): string {
+  return normalizePromptVersion(finding.promptVersion ?? finding.scanPromptVersion);
+}
+
+/**
+ * Aggregates finding triage outcomes (dismissal & confirmation rates) grouped
+ * by `promptVersion` (#3202). Legacy rows without a stored prompt version are
+ * reported under `"unknown"`.
+ */
+export function aggregatePromptVersionDismissals(
+  findings: readonly RawRuleFindingRow[],
+  triages: readonly RawRuleTriageRow[],
+  options: AggregateRuleDismissalOptions = {},
+): PromptVersionDismissalMetric[] {
+  const minFindings =
+    typeof options.minFindingsForConfidence === "number" && options.minFindingsForConfidence >= 1
+      ? Math.floor(options.minFindingsForConfidence)
+      : LOW_CONFIDENCE_THRESHOLD;
+
+  const triageMap = new Map<string, RawRuleTriageRow>();
+  for (const t of triages) {
+    if (!t.repositoryId || !t.fingerprint) continue;
+    triageMap.set(`${t.repositoryId}:${t.fingerprint}`, t);
+  }
+
+  const buckets = new Map<
+    string,
+    {
+      promptVersion: string;
+      totalCount: number;
+      dismissedFalsePositiveCount: number;
+      confirmedOrFixedCount: number;
+      otherDismissedCount: number;
+      openCount: number;
+    }
+  >();
+
+  for (const f of findings) {
+    const promptVersion = resolveFindingPromptVersion(f);
+    let bucket = buckets.get(promptVersion);
+    if (!bucket) {
+      bucket = {
+        promptVersion,
+        totalCount: 0,
+        dismissedFalsePositiveCount: 0,
+        confirmedOrFixedCount: 0,
+        otherDismissedCount: 0,
+        openCount: 0,
+      };
+      buckets.set(promptVersion, bucket);
+    }
+
+    bucket.totalCount += 1;
+    const triage = f.fingerprint ? triageMap.get(`${f.repositoryId}:${f.fingerprint}`) : undefined;
+    const outcome = classifyRuleTriageOutcome(triage);
+
+    if (outcome === "dismissed_fp") bucket.dismissedFalsePositiveCount += 1;
+    else if (outcome === "confirmed_or_fixed") bucket.confirmedOrFixedCount += 1;
+    else if (outcome === "other_dismissed") bucket.otherDismissedCount += 1;
+    else bucket.openCount += 1;
+  }
+
+  const rows: PromptVersionDismissalMetric[] = Array.from(buckets.values()).map((b) => {
+    const dismissalRate =
+      b.totalCount > 0 ? Math.round((b.dismissedFalsePositiveCount / b.totalCount) * 1000) / 10 : 0;
+    const confirmationRate =
+      b.totalCount > 0 ? Math.round((b.confirmedOrFixedCount / b.totalCount) * 1000) / 10 : 0;
+    return {
+      promptVersion: b.promptVersion,
+      totalCount: b.totalCount,
+      dismissedFalsePositiveCount: b.dismissedFalsePositiveCount,
+      confirmedOrFixedCount: b.confirmedOrFixedCount,
+      otherDismissedCount: b.otherDismissedCount,
+      openCount: b.openCount,
+      dismissalRate,
+      confirmationRate,
+      lowConfidence: b.totalCount < minFindings,
+    };
+  });
+
+  return rows.sort((a, b) => {
+    if (a.promptVersion === UNKNOWN_PROMPT_VERSION && b.promptVersion !== UNKNOWN_PROMPT_VERSION) {
+      return 1;
+    }
+    if (b.promptVersion === UNKNOWN_PROMPT_VERSION && a.promptVersion !== UNKNOWN_PROMPT_VERSION) {
+      return -1;
+    }
+    return b.promptVersion.localeCompare(a.promptVersion);
+  });
+}
+
 function parseUtcDayStart(yyyyMmDd: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(yyyyMmDd.trim());
   if (!m) return null;
@@ -415,6 +525,7 @@ export async function fetchRuleDismissalAnalytics(
   if (scopedRepoId === null) {
     return {
       rules: [],
+      promptVersions: [],
       repositories: ownedRepos,
       summary: {
         totalRules: 0,
@@ -459,9 +570,11 @@ export async function fetchRuleDismissalAnalytics(
         complianceTags: true,
         suppressionStatus: true,
         suppressionRuleId: true,
+        promptVersion: true,
         createdAt: true,
         scanResult: {
           select: {
+            promptVersion: true,
             pullRequest: {
               select: {
                 repositoryId: true,
@@ -493,11 +606,16 @@ export async function fetchRuleDismissalAnalytics(
     complianceTags: f.complianceTags,
     suppressionStatus: f.suppressionStatus,
     suppressionRuleId: f.suppressionRuleId,
+    promptVersion: f.promptVersion ?? null,
+    scanPromptVersion: f.scanResult?.promptVersion ?? null,
     createdAt: f.createdAt,
     repositoryId: f.scanResult.pullRequest.repositoryId,
   }));
 
   const rules = aggregateRuleDismissals(rawFindings, triageRows, {
+    minFindingsForConfidence: minFindings,
+  });
+  const promptVersions = aggregatePromptVersionDismissals(rawFindings, triageRows, {
     minFindingsForConfidence: minFindings,
   });
 
@@ -513,6 +631,7 @@ export async function fetchRuleDismissalAnalytics(
 
   return {
     rules,
+    promptVersions,
     repositories: ownedRepos,
     summary: {
       totalRules: rules.length,

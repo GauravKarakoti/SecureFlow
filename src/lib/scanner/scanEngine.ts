@@ -222,6 +222,7 @@ import {
   type EnrichedScanFinding,
 } from "./scan-persistence";
 import { deduplicateFindings } from "./finding-dedup";
+import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import { resolvePullRequestRecord, splitRepositoryFullName } from "./pull-request-record";
 import {
   loadTrustedIgnoreConfig,
@@ -1703,7 +1704,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(massAssignmentFindings);
-  
+
   // Ensure deterministic unauthenticated mutating route rules run (#3192)
   const missingAuthRouteOptions = resolveMissingAuthRouteRuleOptions(repositoryGateConfig);
   const missingAuthRouteFindings = await runGuardedRule("missing-auth-route-rules", () =>
@@ -1715,7 +1716,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(missingAuthRouteFindings);
-  
+
   // Ensure deterministic WebSocket origin & authentication rules run (#3194)
   const websocketOptions = resolveWebSocketRuleOptions(repositoryGateConfig);
   const websocketFindings = await runGuardedRule("websocket-security-rules", () =>
@@ -1726,7 +1727,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(websocketFindings);
-  
+
   // Ensure deterministic AndroidManifest.xml security rules run (#3195)
   const androidManifestOptions = resolveAndroidManifestRuleOptions(repositoryGateConfig);
   const androidManifestFindings = await runGuardedRule("android-manifest-rules", () =>
@@ -1737,7 +1738,7 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(androidManifestFindings);
-  
+
   // Ensure deterministic dependency confusion & registry configuration rules run (#3198)
   const dependencyConfusionOptions = resolveDependencyConfusionRuleOptions(repositoryGateConfig);
   const dependencyConfusionFindings = await runGuardedRule("dependency-confusion-rules", () =>
@@ -1748,7 +1749,6 @@ export async function processScanJob(
     }),
   );
   mergeGuardedFindings(dependencyConfusionFindings);
-
   // Ensure deterministic password manager vault export rules run (#3062)
   const passwordManagerOptions = resolvePasswordManagerRuleOptions(repositoryGateConfig);
   const passwordManagerFindings = await runGuardedRule("password-manager-rules", () =>
@@ -3081,6 +3081,8 @@ export async function processScanJob(
           durationMs: computeScanDurationMs(jobStartedAt, persistCompletedAt),
           tokenUsage: scanTokens.reported ? scanTokens : null,
           modelUsed: scanModelUsed,
+          promptVersion:
+            (scanner as { lastPromptVersion?: string }).lastPromptVersion ?? SCANNER_PROMPT_VERSION,
         }),
       });
       await markSupersededPullRequestFindings({

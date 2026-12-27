@@ -33,6 +33,30 @@ const initialPayload: RuleDismissalAnalyticsResponse = {
       lowConfidence: false,
     },
   ],
+  promptVersions: [
+    {
+      promptVersion: "2026-12-15.1",
+      totalCount: 8,
+      dismissedFalsePositiveCount: 2,
+      confirmedOrFixedCount: 6,
+      otherDismissedCount: 0,
+      openCount: 0,
+      dismissalRate: 25,
+      confirmationRate: 75,
+      lowConfidence: false,
+    },
+    {
+      promptVersion: "unknown",
+      totalCount: 4,
+      dismissedFalsePositiveCount: 3,
+      confirmedOrFixedCount: 1,
+      otherDismissedCount: 0,
+      openCount: 0,
+      dismissalRate: 75,
+      confirmationRate: 25,
+      lowConfidence: true,
+    },
+  ],
   repositories: [
     { id: "repo-1", fullName: "acme/api" },
     { id: "repo-2", fullName: "acme/web" },
@@ -73,6 +97,16 @@ describe("RuleDismissalTable (#2921)", () => {
     // Low-confidence marker appears ONLY on AI_MINOR (total=2 < 5), not SEC_NOISY_REGEX (total=10)
     expect(screen.getByTestId("low-confidence-AI_MINOR")).toBeInTheDocument();
     expect(screen.queryByTestId("low-confidence-SEC_NOISY_REGEX")).not.toBeInTheDocument();
+
+    const promptTable = screen.getByTestId("prompt-version-dismissal-table");
+    const promptRows = promptTable.querySelectorAll("tbody tr");
+    expect(promptRows).toHaveLength(2);
+    expect(promptRows[0]).toHaveTextContent("2026-12-15.1");
+    expect(promptRows[0]).toHaveTextContent("25.0%");
+    expect(promptRows[0]).toHaveTextContent("75.0%");
+    expect(promptRows[1]).toHaveTextContent("unknown");
+    expect(promptRows[1]).toHaveTextContent("Legacy");
+    expect(screen.getByTestId("low-confidence-prompt-unknown")).toBeInTheDocument();
   });
 
   it("filters by repository and date range via /api/analytics/rules", async () => {

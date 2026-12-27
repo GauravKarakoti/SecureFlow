@@ -136,4 +136,34 @@ describe("Prompt evaluation precision & recall scoring (#2552)", () => {
     expect(isRealGroqApiKey("mock_api_key")).toBe(false);
     expect(isRealGroqApiKey("gsk_real_live_key_abc")).toBe(true);
   });
+
+  it("groups precision, recall, and F1 metrics per prompt version with unknown fallback (#3202)", async () => {
+    const samples = [
+      {
+        ...PROMPT_REGRESSION_SAMPLES[0]!,
+        promptVersion: "2026-12-15.1",
+      },
+      {
+        ...PROMPT_REGRESSION_SAMPLES[1]!,
+        promptVersion: undefined,
+      },
+    ];
+
+    const resolver = createRecordedFindingsResolver();
+    const report = await scorePromptEvaluation(samples, resolver, { mode: "recorded" });
+
+    expect(report.promptVersion).toBe("unknown");
+    expect(report.promptVersions).toHaveLength(2);
+
+    const v2 = report.promptVersions.find((v) => v.promptVersion === "2026-12-15.1")!;
+    expect(v2).toMatchObject({ samples: 1, precision: 1, recall: 1 });
+
+    const unknownRow = report.promptVersions.find((v) => v.promptVersion === "unknown")!;
+    expect(unknownRow).toMatchObject({ samples: 1 });
+
+    const formatted = formatPromptEvalTable(report);
+    expect(formatted).toContain("Prompt Version");
+    expect(formatted).toContain("2026-12-15.1");
+    expect(formatted).toContain("unknown");
+  });
 });

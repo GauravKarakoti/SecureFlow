@@ -239,3 +239,8 @@ export async function* streamHeistMessage(
     };
   }
 }
+
+export const __internal = {
+  SYSTEM_PROMPT,
+  buildPrompt,
+};

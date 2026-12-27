@@ -22,6 +22,7 @@ import {
   type CheckRunStageTracker,
 } from "../scanner/check-run";
 import { getZeroScanReason, formatZeroScanComment } from "@/lib/scanner/zero-scan";
+import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import {
   registerInFlightScan,
   unregisterInFlightScan,
@@ -2600,6 +2601,9 @@ export async function runPullRequestScan({
                       scanner.lastModelUsed,
                   }
                 : {}),
+              promptVersion:
+                (scanner as { lastPromptVersion?: string }).lastPromptVersion ??
+                SCANNER_PROMPT_VERSION,
               findings: {
                 create: findingsToPersist.map((f: any) => {
                   const encrypted = encryptFinding({
@@ -2642,6 +2646,11 @@ export async function runPullRequestScan({
                         ? f.confidenceReason.trim()
                         : null,
                     encryptionKeyId: encrypted.encryptionKeyId || null,
+                    promptVersion:
+                      typeof f.promptVersion === "string" && f.promptVersion.trim()
+                        ? f.promptVersion.trim()
+                        : ((scanner as { lastPromptVersion?: string }).lastPromptVersion ??
+                          SCANNER_PROMPT_VERSION),
                     ...(f.isShadow ? { isShadow: true } : {}),
                     ...(f.shadowPolicyId ? { shadowPolicyId: f.shadowPolicyId } : {}),
                     ...(f.shadowPolicyName ? { shadowPolicyName: f.shadowPolicyName } : {}),

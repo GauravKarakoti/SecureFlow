@@ -22,6 +22,7 @@ import { runWorkflowSecurityRules } from "@/lib/rules/workflow-rules";
 import { runDependencySecurityRules } from "@/lib/rules/dependency-rules";
 import { fairQueueScheduler, type FairJob } from "@/lib/queue/fair-scheduler";
 import { scanResultCreateData, type EnrichedScanFinding } from "@/lib/scanner/scan-persistence";
+import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
 import { decodeTextBuffer, decodeTextInput, stripUtf8Bom } from "@/lib/armor/text-encoding";
 import {
@@ -608,6 +609,7 @@ export async function executeBaselineScan(
     scoredFindings: taggedFindings,
     findingsToPersist: taggedFindings,
     scanType: BASELINE_TAG,
+    promptVersion: SCANNER_PROMPT_VERSION,
   });
 
   const scanResult = await db.scanResult.create({

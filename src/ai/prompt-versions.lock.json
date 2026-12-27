@@ -1,0 +1,26 @@
+{
+  "scanner.pr": {
+    "version": "2026-12-15.1",
+    "sha256": "634f08ac6f5b83d1a4409ff1e354a84d57945113b2233ee44b6d4cf7a5172bd0"
+  },
+  "explanation.security": {
+    "version": "v1",
+    "sha256": "01dc2dcf678ec79479ea33963df119c593d1cb44f931d65524c111d9e762fab8"
+  },
+  "explanation.web3": {
+    "version": "v1",
+    "sha256": "7798e409c033e271c4bb7227cbd542d4c62ed5faa1cee5731be0a3134baedb58"
+  },
+  "remediation.patch": {
+    "version": "v1",
+    "sha256": "241466f0b9c60ef88b887a1cefad7d5de8fb4803b622f8a91ace769c981b76c1"
+  },
+  "verification.critical": {
+    "version": "v1",
+    "sha256": "3126f90515417c6be22948b9ac129bf1d469dfabc7e11f21e11cc576208b8273"
+  },
+  "explanation.heist": {
+    "version": "v1",
+    "sha256": "3eaaf354f6f19a106f45220b848415c40d9ceca02bcddefd22f382da23315c5f"
+  }
+}

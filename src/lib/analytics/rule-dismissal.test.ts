@@ -9,6 +9,7 @@ const prismaMock = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ default: prismaMock }));
 
 import {
+  aggregatePromptVersionDismissals,
   aggregateRuleDismissals,
   classifyRuleTriageOutcome,
   fetchRuleDismissalAnalytics,
@@ -243,6 +244,90 @@ describe("Rule Dismissal Aggregation (#2921)", () => {
       totalCount: 1,
       dismissedFalsePositiveCount: 1,
       dismissalRate: 100,
+      lowConfidence: true,
+    });
+    expect(res.promptVersions).toHaveLength(1);
+    expect(res.promptVersions?.[0]).toMatchObject({
+      promptVersion: "unknown",
+      totalCount: 1,
+      dismissedFalsePositiveCount: 1,
+      dismissalRate: 100,
+      confirmationRate: 0,
+    });
+  });
+
+  it("groups dismissal and confirmation rates by prompt version and maps null to unknown (#3202)", () => {
+    const findings: RawRuleFindingRow[] = [
+      {
+        id: "f1",
+        type: "VULNERABILITY",
+        severity: "HIGH",
+        fingerprint: "fp-1",
+        promptVersion: "2026-12-15.1",
+        createdAt: new Date("2026-12-16T00:00:00Z"),
+        repositoryId: "repo-1",
+      },
+      {
+        id: "f2",
+        type: "VULNERABILITY",
+        severity: "HIGH",
+        fingerprint: "fp-2",
+        scanPromptVersion: "2026-12-15.1",
+        createdAt: new Date("2026-12-16T00:00:00Z"),
+        repositoryId: "repo-1",
+      },
+      {
+        id: "f3",
+        type: "SECRET",
+        severity: "CRITICAL",
+        fingerprint: "fp-3",
+        promptVersion: null,
+        scanPromptVersion: null,
+        createdAt: new Date("2026-12-01T00:00:00Z"),
+        repositoryId: "repo-1",
+      },
+    ];
+    const triages: RawRuleTriageRow[] = [
+      {
+        repositoryId: "repo-1",
+        fingerprint: "fp-1",
+        status: "RESOLVED",
+      },
+      {
+        repositoryId: "repo-1",
+        fingerprint: "fp-2",
+        status: "DISMISSED",
+        dismissalReason: "FALSE_POSITIVE",
+      },
+      {
+        repositoryId: "repo-1",
+        fingerprint: "fp-3",
+        status: "DISMISSED",
+        dismissalReason: "FALSE_POSITIVE",
+      },
+    ];
+
+    const grouped = aggregatePromptVersionDismissals(findings, triages, {
+      minFindingsForConfidence: 2,
+    });
+
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0]).toMatchObject({
+      promptVersion: "2026-12-15.1",
+      totalCount: 2,
+      dismissedFalsePositiveCount: 1,
+      confirmedOrFixedCount: 1,
+      dismissalRate: 50,
+      confirmationRate: 50,
+      lowConfidence: false,
+    });
+    expect(grouped[1]).toMatchObject({
+      promptVersion: "unknown",
+      totalCount: 1,
+      dismissedFalsePositiveCount: 1,
+      confirmedOrFixedCount: 0,
+      dismissalRate: 100,
+      confirmationRate: 0,
       lowConfidence: true,
     });
   });

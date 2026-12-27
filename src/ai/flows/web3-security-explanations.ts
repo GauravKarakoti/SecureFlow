@@ -415,3 +415,8 @@ export async function web3SecurityExplanation(
 
   return output;
 }
+
+export const __web3Internal = {
+  ECOSYSTEM_SYSTEM_PROMPTS,
+  ECOSYSTEM_PROMPT_BUILDERS,
+};

@@ -346,6 +346,22 @@ describe("scanResultCreateData", () => {
     expect(data.modelUsed).toBe("llama-3.3-70b-versatile");
   });
 
+  it("records promptVersion on both ScanResult and findings (#3202)", () => {
+    const f1 = finding({ fingerprint: "fp-1" });
+    const f2 = finding({ fingerprint: "fp-2", promptVersion: "2026-12-20.1" });
+    const data = scanResultCreateData({
+      pullRequestId: "pr-42",
+      decision: "BLOCKED",
+      scoredFindings: [f1, f2],
+      findingsToPersist: [f1, f2],
+      promptVersion: "2026-12-15.1",
+    });
+
+    expect(data.promptVersion).toBe("2026-12-15.1");
+    expect(data.findings.create[0]?.promptVersion).toBe("2026-12-15.1");
+    expect(data.findings.create[1]?.promptVersion).toBe("2026-12-20.1");
+  });
+
   it("records reusedFromCache on both top-level ScanResult and gateConfig metadata (#2731)", () => {
     const cachedData = scanResultCreateData({
       pullRequestId: "pr-42",

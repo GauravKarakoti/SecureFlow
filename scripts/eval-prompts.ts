@@ -38,6 +38,7 @@ export interface EvalCliOptions {
   update?: boolean;
   sampleId?: string;
   model?: string;
+  promptVersion?: string;
   minPrecision?: number;
   minRecall?: number;
   json?: boolean;
@@ -60,6 +61,8 @@ export function parseEvalArgs(args: string[]): EvalCliOptions {
       options.sampleId = arg.slice("--sample=".length);
     } else if (arg.startsWith("--model=")) {
       options.model = arg.slice("--model=".length);
+    } else if (arg.startsWith("--prompt-version=")) {
+      options.promptVersion = arg.slice("--prompt-version=".length);
     } else if (arg.startsWith("--min-precision=")) {
       const val = Number(arg.slice("--min-precision=".length));
       if (!Number.isNaN(val) && val >= 0 && val <= 1) options.minPrecision = val;
@@ -154,6 +157,7 @@ Options:
   --update, -u           With --live, update recorded response fixture JSON files
   --sample=<id>          Evaluate a single dataset sample by ID
   --model=<model>        Model identifier (live mode defaults to GROQ_MODEL / scanner default)
+  --prompt-version=<v>   Attribute unversioned samples to prompt version (default: current in live, unknown in recorded)
   --min-precision=<0-1>  Fail with exit code 1 if overall precision is below threshold
   --min-recall=<0-1>     Fail with exit code 1 if overall recall is below threshold
   --json                 Print full JSON report instead of formatted text table
@@ -201,6 +205,7 @@ Options:
   const report = await scorePromptEvaluation(samples, resolver, {
     mode: options.mode,
     model,
+    promptVersion: options.promptVersion,
   });
 
   const formatted = formatPromptEvalTable(report);
