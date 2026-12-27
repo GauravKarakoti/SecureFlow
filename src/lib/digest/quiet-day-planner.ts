@@ -3,6 +3,11 @@ import {
   type DigestFindingInput,
   type PrioritizeDigestResult,
 } from "./digest-prioritizer";
+import {
+  evaluateDigestDeliveryWindow,
+  type DigestWindowEvaluation,
+  type QuietHoursConfig,
+} from "./quiet-window-bundler";
 
 export interface DigestBranchFinding extends DigestFindingInput {
   branch?: string | null;
@@ -111,4 +116,30 @@ export function deduplicateAcrossBranchesAndPlanDigest(
     prioritized,
     branchMetadata,
   };
+}
+
+export function planDigestWithTimezoneWindow(
+  findings: readonly DigestBranchFinding[],
+  options: {
+    nowUtcMs: number;
+    tzOffsetMinutes: number;
+    quietHours: QuietHoursConfig;
+    bypassForCritical?: boolean;
+    maxItems?: number;
+    includeZeroDelta?: boolean;
+  },
+): QuietDayDigestPlan & { window: DigestWindowEvaluation } {
+  const plan = deduplicateAcrossBranchesAndPlanDigest(findings, {
+    maxItems: options.maxItems,
+    includeZeroDelta: options.includeZeroDelta,
+  });
+  const hasCritical = plan.prioritized.countsBySeverity.CRITICAL > 0;
+  const window = evaluateDigestDeliveryWindow({
+    nowUtcMs: options.nowUtcMs,
+    tzOffsetMinutes: options.tzOffsetMinutes,
+    quietHours: options.quietHours,
+    hasCritical,
+    bypassForCritical: options.bypassForCritical,
+  });
+  return { ...plan, window };
 }

@@ -7,6 +7,7 @@
  */
 
 export type DigestSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+import type { WeightedDigestBundle } from "./quiet-window-bundler";
 
 export interface DigestFindingInput {
   id: string;
@@ -157,5 +158,29 @@ export function prioritizeDigestFindings(
     overflowCount: Math.max(0, ranked.length - items.length),
     countsBySeverity,
     slaBreachedCount,
+  };
+}
+
+export function bundleDigestFindingsWeighted(
+  findings: readonly DigestFindingInput[],
+  maxItems = 10,
+): WeightedDigestBundle {
+  const all = prioritizeDigestFindings(findings, { maxItems: Math.max(1, findings.length) });
+  const included = all.items.slice(0, Math.max(1, maxItems));
+  const dropped = all.items.slice(included.length);
+  const overflowBySeverity: Record<DigestSeverity, number> = {
+    CRITICAL: 0,
+    HIGH: 0,
+    MEDIUM: 0,
+    LOW: 0,
+    INFO: 0,
+  };
+  for (const item of dropped) {
+    overflowBySeverity[item.severity] += 1;
+  }
+  return {
+    included,
+    overflowBySeverity,
+    overflowCount: dropped.length,
   };
 }
