@@ -6,6 +6,12 @@ import {
   verifyPaginationCursor,
   type CursorVerificationResult,
 } from "../api/cursor-hmac-guard";
+import {
+  clampPaginationLimit,
+  decodeAndVerifyScopeBoundCursor,
+  encodeScopeBoundCursor,
+  type ScopedSignedCursorResult,
+} from "./signed-cursor-guard";
 
 export interface DecodedCursor {
   createdAt: Date;
@@ -265,4 +271,27 @@ export async function resolveEfficientTotalCount(options: {
   }
 
   return { total: exactLimit, isApproximate: true };
+}
+
+export function clampStrictPaginationLimit(
+  rawLimit: unknown,
+  options: { min?: number; max?: number; defaultLimit?: number } = {},
+): number {
+  return clampPaginationLimit(rawLimit, options);
+}
+
+export function encodeScopeBoundPaginationCursor<T>(
+  payload: T,
+  secret: string,
+  options: { scope: string; ttlMs?: number; nowMs?: number },
+): string {
+  return encodeScopeBoundCursor(payload, secret, options);
+}
+
+export function verifyScopeBoundPaginationCursor<T>(
+  token: string | null | undefined,
+  secret: string,
+  options: { expectedScope: string; nowMs?: number },
+): ScopedSignedCursorResult<T> {
+  return decodeAndVerifyScopeBoundCursor<T>(token, secret, options);
 }
