@@ -1,3 +1,10 @@
+import {
+  enforceBulkQuorumPolicy,
+  validateBulkActionBatch,
+  type BulkActionItem,
+  type BulkBatchRejectionCode,
+} from "./bulk-quorum-guard";
+
 export interface BoundedSavedViewFilters {
   severity?: string[];
   confidence?: string[];
@@ -164,4 +171,36 @@ export function evaluateTriageApprovalQuorum(
   }
 
   return { approved: true, requiresQuorum: true, rejectionCode: null };
+}
+
+export function validateAndEnforceBulkQuorum<T extends BulkActionItem>(input: {
+  actorTenantId: string;
+  requesterId: string;
+  approverIds: readonly string[];
+  reason?: string | null;
+  items: readonly T[];
+  maxBatchSize?: number;
+  requiredQuorum?: number;
+}): {
+  allowed: boolean;
+  code?: BulkBatchRejectionCode;
+  dedupedCount: number;
+  distinctApprovers: string[];
+} {
+  const batch = validateBulkActionBatch(input.actorTenantId, input.items, input.maxBatchSize);
+  if (!batch.valid) {
+    return { allowed: false, code: batch.code, dedupedCount: 0, distinctApprovers: [] };
+  }
+  const quorum = enforceBulkQuorumPolicy({
+    requesterId: input.requesterId,
+    approverIds: input.approverIds,
+    reason: input.reason,
+    requiredQuorum: input.requiredQuorum,
+  });
+  return {
+    allowed: quorum.allowed,
+    code: quorum.code,
+    dedupedCount: batch.dedupedItems.length,
+    distinctApprovers: quorum.distinctApprovers,
+  };
 }
