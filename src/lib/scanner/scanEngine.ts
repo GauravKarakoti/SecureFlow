@@ -269,6 +269,7 @@ import {
   type OverrideEvaluationResult,
 } from "./breakglass-override";
 import { buildEffectiveGateConfig } from "./installation-settings";
+import { resolveRuntimeEffectivePolicyForRepo } from "@/lib/policies/org-inheritance-service";
 import { verifyCriticalFindings } from "./critical-verification";
 import { commentableLineNumbers, parseUnifiedPatch } from "@/lib/armor/diff";
 import {
@@ -565,12 +566,26 @@ export async function processScanJob(
   let repoPersistedPresets: string[] = [];
   let repoStatusLabelsEnabled: boolean | null = null;
   let repoRequestChangesOnCritical = false;
+  let repoUserId: string | null = null;
+  let repoOwner: string | null = null;
+  let repoSkipDrafts: boolean | null = null;
+  let repoCommitEmailCheckEnabled: boolean | null = null;
   if (repositoryId) {
     try {
       const repoRecord = await (prisma as any).repository?.findUnique?.({
         where: { id: repositoryId },
-        select: { enabledPresets: true, statusLabelsEnabled: true, requestChangesOnCritical: true },
+        select: {
+          userId: true,
+          owner: true,
+          enabledPresets: true,
+          statusLabelsEnabled: true,
+          requestChangesOnCritical: true,
+          skipDrafts: true,
+          commitEmailCheckEnabled: true,
+        },
       });
+      if (typeof repoRecord?.userId === "string") repoUserId = repoRecord.userId;
+      if (typeof repoRecord?.owner === "string") repoOwner = repoRecord.owner;
       if (Array.isArray(repoRecord?.enabledPresets)) {
         repoPersistedPresets = repoRecord.enabledPresets;
       }
@@ -580,8 +595,51 @@ export async function processScanJob(
       if (typeof repoRecord?.requestChangesOnCritical === "boolean") {
         repoRequestChangesOnCritical = repoRecord.requestChangesOnCritical;
       }
+      if (typeof repoRecord?.skipDrafts === "boolean") {
+        repoSkipDrafts = repoRecord.skipDrafts;
+      }
+      if (typeof repoRecord?.commitEmailCheckEnabled === "boolean") {
+        repoCommitEmailCheckEnabled = repoRecord.commitEmailCheckEnabled;
+      }
     } catch {
       repoPersistedPresets = [];
+    }
+  }
+
+  // Resolve Organization Default Policy Set inheritance & locked setting enforcement (#3277)
+  const effectiveOrgPolicy = await resolveRuntimeEffectivePolicyForRepo({
+    userId: repoUserId,
+    repositoryId,
+    ownerSlug: repoOwner ?? repositoryFullName.split("/")[0] ?? "default",
+    repoConfig: repositoryGateConfig,
+    repoColumns: {
+      skipDrafts: repoSkipDrafts,
+      requestChangesOnCritical: repoRequestChangesOnCritical,
+      commitEmailCheckEnabled: repoCommitEmailCheckEnabled,
+      enabledPresets: repoPersistedPresets,
+    },
+  });
+
+  if (effectiveOrgPolicy) {
+    repositoryGateConfig = {
+      ...repositoryGateConfig,
+      blockOn: effectiveOrgPolicy.settings.gateBlockOn.value,
+      reviewOn: effectiveOrgPolicy.settings.gateReviewOn.value,
+      minCommentConfidence: effectiveOrgPolicy.settings.minCommentConfidence.value,
+      minBlockingConfidence: effectiveOrgPolicy.settings.minBlockingConfidence.value,
+      filterBlocking: effectiveOrgPolicy.settings.filterBlocking.value,
+      includeDefaults: effectiveOrgPolicy.settings.includeDefaults.value,
+      skipDrafts: effectiveOrgPolicy.settings.skipDrafts.value,
+      requestChangesOnCritical: effectiveOrgPolicy.settings.requestChangesOnCritical.value,
+      commitEmailCheckEnabled: effectiveOrgPolicy.settings.commitEmailCheckEnabled.value,
+    };
+    repoPersistedPresets = effectiveOrgPolicy.settings.enabledPresets.value;
+    repoRequestChangesOnCritical = effectiveOrgPolicy.settings.requestChangesOnCritical.value;
+
+    if (effectiveOrgPolicy.blockedAttempts.length > 0) {
+      for (const attempt of effectiveOrgPolicy.blockedAttempts) {
+        log.warn(`[ScanEngine] ${attempt.message}`);
+      }
     }
   }
   const activePresetIds = resolveActivePresetIds(repositoryGateConfig, repoPersistedPresets);

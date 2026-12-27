@@ -74,6 +74,7 @@ model User {
   repositoryGroups  RepositoryGroup[]
   policyToggles     UserPolicyToggle[]
   policyVersions    PolicyVersion[]
+  organizationPolicySets OrganizationPolicySet[]
   roles             UserRole[]
   auditLogs         AuditLog[]
   savedViews        SavedView[]
@@ -222,7 +223,9 @@ model Repository {
   createdAt                  DateTime                    @default(now())
   scanJobs                   ScanJob[]
   storedScanInputs           StoredScanInput[]
-  groupMemberships RepositoryGroupMember[]
+  groupMemberships           RepositoryGroupMember[]
+  policyOverride             RepositoryPolicyOverride?
+  policyRuleOverrides        RepositoryPolicyRuleOverride[]
 
   @@index([userId])
   @@index([userId, isActive])
@@ -277,8 +280,10 @@ model PolicyTemplate {
   helpUrl        String?
   guidance       String?
 
-  activeToggles UserPolicyToggle[]
-  versions      PolicyVersion[]
+  activeToggles       UserPolicyToggle[]
+  versions            PolicyVersion[]
+  organizationRules   OrganizationPolicyRule[]
+  repositoryOverrides RepositoryPolicyRuleOverride[]
   createdAt     DateTime           @default(now())
 
   @@index([isDefault])
@@ -1211,4 +1216,106 @@ model DismissalApprovalRequest {
   @@index([requestedById])
   @@index([reviewedById])
   @@map("dismissal_approval_requests")
+}
+
+/**
+ * Organization-level default policy set and lock baseline (#3277).
+ * Repositories under the organization inherit these settings unless an unlocked
+ * setting is explicitly overridden at the repository level.
+ */
+model OrganizationPolicySet {
+  id                       String                   @id @default(cuid())
+  userId                   String
+  user                     User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationSlug         String                   @default("default")
+  name                     String                   @default("Organization Default Policy Set")
+  gateBlockOn              String?
+  gateReviewOn             String?
+  minCommentConfidence     String?
+  minBlockingConfidence    String?
+  filterBlocking           Boolean?
+  includeDefaults          Boolean?
+  skipDrafts               Boolean?
+  requestChangesOnCritical Boolean?
+  commitEmailCheckEnabled  Boolean?
+  enabledPresets           String[]                 @default([])
+  lockedSettings           String[]                 @default([])
+  lockedPolicyIds          String[]                 @default([])
+  updatedBy                String?
+  ruleDefaults             OrganizationPolicyRule[]
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+
+  @@unique([userId, organizationSlug])
+  @@index([userId])
+  @@index([organizationSlug])
+  @@map("organization_policy_sets")
+}
+
+/**
+ * Organization default state for individual policy templates (#3277).
+ */
+model OrganizationPolicyRule {
+  id               String                 @id @default(cuid())
+  policySetId      String
+  policySet        OrganizationPolicySet  @relation(fields: [policySetId], references: [id], onDelete: Cascade)
+  policyTemplateId String
+  template         PolicyTemplate         @relation(fields: [policyTemplateId], references: [id], onDelete: Cascade)
+  isActive         Boolean                @default(true)
+  severityOverride FindingSeverity?
+  enforcementMode  PolicyEnforcementMode?
+  isLocked         Boolean                @default(false)
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([policySetId, policyTemplateId])
+  @@index([policySetId])
+  @@index([policyTemplateId])
+  @@map("organization_policy_rules")
+}
+
+/**
+ * Explicit per-repository overrides for unlocked organization policy settings (#3277).
+ */
+model RepositoryPolicyOverride {
+  id                       String     @id @default(cuid())
+  repositoryId             String     @unique
+  repository               Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  gateBlockOn              String?
+  gateReviewOn             String?
+  minCommentConfidence     String?
+  minBlockingConfidence    String?
+  filterBlocking           Boolean?
+  includeDefaults          Boolean?
+  skipDrafts               Boolean?
+  requestChangesOnCritical Boolean?
+  commitEmailCheckEnabled  Boolean?
+  enabledPresets           String[]   @default([])
+  hasPresetsOverride       Boolean    @default(false)
+  updatedBy                String?
+  createdAt                DateTime   @default(now())
+  updatedAt                DateTime   @updatedAt
+
+  @@map("repository_policy_overrides")
+}
+
+/**
+ * Per-repository overrides for unlocked organization policy rules (#3277).
+ */
+model RepositoryPolicyRuleOverride {
+  id               String                 @id @default(cuid())
+  repositoryId     String
+  repository       Repository             @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  policyTemplateId String
+  template         PolicyTemplate         @relation(fields: [policyTemplateId], references: [id], onDelete: Cascade)
+  isActive         Boolean?
+  severityOverride FindingSeverity?
+  enforcementMode  PolicyEnforcementMode?
+  updatedBy        String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([repositoryId, policyTemplateId])
+  @@index([repositoryId])
+  @@index([policyTemplateId])
+  @@map("repository_policy_rule_overrides")
 }

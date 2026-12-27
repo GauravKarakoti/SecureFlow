@@ -1,5 +1,6 @@
 import type { HealthScoreTier } from "./health-score";
 import type { SecurityGrade, SecurityGradeBreakdown } from "./security-grade";
+import type { EffectiveRepositoryPolicy } from "@/lib/policies/org-inheritance";
 
 export interface WeeklyTrendPoint {
   week: number; // 1 to 8 (1 = 7 weeks ago, 8 = current week)
@@ -79,4 +80,5 @@ export interface RepositoryDetailData {
   openVsFixed: RepositoryOpenVsFixedCounts;
   triggeredPolicies: RepositoryTriggeredPolicyItem[];
   totalScans: number;
+  effectivePolicy?: EffectiveRepositoryPolicy | null;
 }
