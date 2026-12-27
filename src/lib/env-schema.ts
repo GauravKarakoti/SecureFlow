@@ -213,6 +213,59 @@ export const envSchema = z
       "WEBHOOK_SECURITY_EVENT_MAX_PER_MINUTE",
       "events per minute",
     ),
+    WEBHOOK_RECOVERY_ENABLED: optionalBooleanStringSchema("WEBHOOK_RECOVERY_ENABLED"),
+    WEBHOOK_RECOVERY_INTERVAL_MS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 10_000 && num <= 86_400_000;
+        },
+        {
+          message: "WEBHOOK_RECOVERY_INTERVAL_MS must be an integer between 10000 and 86400000",
+        },
+      ),
+    WEBHOOK_RECOVERY_WINDOW_MINUTES: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 1 && num <= 4_320;
+        },
+        {
+          message: "WEBHOOK_RECOVERY_WINDOW_MINUTES must be an integer between 1 and 4320",
+        },
+      ),
+    WEBHOOK_RECOVERY_MAX_ATTEMPTS: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 1 && num <= 10;
+        },
+        {
+          message: "WEBHOOK_RECOVERY_MAX_ATTEMPTS must be an integer between 1 and 10",
+        },
+      ),
+    WEBHOOK_RECOVERY_MAX_PER_RUN: z
+      .string()
+      .optional()
+      .refine(
+        (val) => {
+          if (val === undefined || val.trim() === "") return true;
+          const num = Number(val.trim());
+          return Number.isInteger(num) && num >= 1 && num <= 500;
+        },
+        {
+          message: "WEBHOOK_RECOVERY_MAX_PER_RUN must be an integer between 1 and 500",
+        },
+      ),
     GITHUB_APP_URL: optionalUrlSchema("GITHUB_APP_URL", ["http:", "https:"]),
     ARMORIQ_API_KEY: z.string().optional(),
     ARMORIQ_PROOF_SIGNING_KEY: z.string().optional(),

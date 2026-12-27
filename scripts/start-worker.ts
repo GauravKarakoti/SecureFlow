@@ -18,6 +18,10 @@ import {
   isWebhookIpAllowlistEnabled,
   startWebhookIpAllowlistScheduler,
 } from "../src/lib/github/webhook-ip-allowlist";
+import {
+  isWebhookDeliveryRecoveryEnabled,
+  startWebhookDeliveryRecoveryScheduler,
+} from "../src/lib/webhooks/delivery-recovery";
 import express, { type Express } from "express";
 import type { Server } from "http";
 
@@ -95,6 +99,13 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     console.log("🛡️  GitHub Webhook IP Allowlist Refresh Scheduler started");
   }
 
+  const stopWebhookRecoveryScheduler = isWebhookDeliveryRecoveryEnabled()
+    ? startWebhookDeliveryRecoveryScheduler()
+    : null;
+  if (stopWebhookRecoveryScheduler) {
+    console.log("🔁 GitHub Webhook Delivery Outage Recovery Scheduler started");
+  }
+
   const recoveryIntervalMs = (() => {
     const raw = Number(process.env.SCAN_JOB_RECOVERY_INTERVAL_MS);
     return Number.isFinite(raw) && raw > 0 ? raw : 60_000;
@@ -159,6 +170,7 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     },
     () => shutdownTracing(),
     ...(stopIpAllowlistScheduler ? [() => stopIpAllowlistScheduler()] : []),
+    ...(stopWebhookRecoveryScheduler ? [() => stopWebhookRecoveryScheduler()] : []),
   ];
 
   if (options.setupSignals !== false) {

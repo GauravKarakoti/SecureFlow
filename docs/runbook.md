@@ -119,16 +119,23 @@ Inbound GitHub webhooks enter through `/api/webhooks/github`. Requests are valid
      ```
    - Update **Webhook Secret** in GitHub App Settings (**General &rarr; Webhook secret**).
    - Update `GITHUB_WEBHOOK_SECRET="<secret>"` in your `.env` or cloud secret manager, then redeploy/restart the service.
-3. **Redeliver Failed Events via GitHub UI**:
+3. **Automatic & Manual Outage Recovery for Missed Deliveries (`#3206`)**:
+   - The background worker (`scripts/start-worker.ts`) periodically calls GitHub's `GET /app/hook/deliveries` endpoint with GitHub App JWT auth, finds failed deliveries (`5xx`, `408`, `429`, or connection timeouts `status_code: 0`) inside the lookback window (`WEBHOOK_RECOVERY_WINDOW_MINUTES`, default `120`), skips delivery IDs already processed in `WebhookEvent` / Redis deduplication or already succeeded on a later attempt, and triggers `POST /app/hook/deliveries/{delivery_id}/attempts` up to `WEBHOOK_RECOVERY_MAX_ATTEMPTS` times per delivery (`3` by default) while honoring GitHub rate limits.
+   - Operators with webhook management permission (`OWNER`) can trigger recovery immediately via:
+     ```bash
+     POST /api/admin/webhooks/recover
+     ```
+     with an optional JSON override `{ "windowMinutes": 180, "maxAttempts": 3, "maxRedeliveriesPerRun": 25 }`.
+4. **Redeliver Failed Events via GitHub UI**:
    - Open **GitHub App &rarr; Advanced &rarr; Recent Deliveries**.
    - Select the failed delivery and click the **Redeliver** button.
    - _Why this works safely_: SecureFlow assigns BullMQ jobs a deterministic ID based on the delivery GUID (`jobId: webhookJobId(deliveryId)`) and specifies `replaceFailed: true`. Redelivering a previously failed webhook replaces the dead job and processes the scan cleanly without creating duplicates.
-4. **Adjust Payload Size Cap (if HTTP 413)**:
+5. **Adjust Payload Size Cap (if HTTP 413)**:
    - If large PR diffs legitimately trigger HTTP 413, increase `GITHUB_WEBHOOK_MAX_BYTES` in `.env`:
      ```env
      GITHUB_WEBHOOK_MAX_BYTES=10485760   # 10 MB
      ```
-5. **Update Expired Tunnel / Ingress URL**:
+6. **Update Expired Tunnel / Ingress URL**:
    - For local development with ngrok:
      ```bash
      ngrok http 9002
