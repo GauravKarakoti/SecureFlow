@@ -85,6 +85,8 @@ import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
 import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
+import { runHelperContextSecurityRules } from "@/lib/rules/helper-context-rules";
+import { resolveHelperContextForFile } from "./helper-context";
 import { logger } from "@/lib/logger";
 import { withSpan } from "@/lib/tracing";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -657,6 +659,11 @@ export class ArmorIQScanner {
       fallbackModels?: readonly string[];
       maxLineLength?: number;
       rateLimitBudget?: SharedLlmRateLimitBudget;
+      helperContextDepth?: number;
+      helperContextMaxTokens?: number;
+      relatedFiles?: Readonly<Record<string, string>>;
+      resolveFileContent?: (repoPath: string) => string | null | undefined;
+      workspaceRoot?: string;
     },
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = {
@@ -1126,6 +1133,18 @@ export class ArmorIQScanner {
             ruleName: "mass-assignment-rules",
             run: () => runMassAssignmentRules(files, { repositoryId }),
           },
+          {
+            ruleName: "helper-context-rules",
+            run: () =>
+              runHelperContextSecurityRules(safeFiles, {
+                repositoryId,
+                depth: timeoutOptions?.helperContextDepth,
+                maxTokens: timeoutOptions?.helperContextMaxTokens,
+                relatedFiles: timeoutOptions?.relatedFiles,
+                resolveFileContent: timeoutOptions?.resolveFileContent,
+                workspaceRoot: timeoutOptions?.workspaceRoot,
+              }),
+          },
         ],
         { budgetMs: effectiveRuleTimeoutMs },
       );
@@ -1292,6 +1311,13 @@ export class ArmorIQScanner {
       const detectedContext = detectFileLanguage(file.filename, file.patch);
       detectedFileMap.set(file.filename, detectedContext);
       const contextHeader = `[File Context: Language=${detectedContext.language}${detectedContext.framework ? `, Framework=${detectedContext.framework}` : ""}]`;
+      const helperContextResult = resolveHelperContextForFile(file, safeFiles, {
+        depth: timeoutOptions?.helperContextDepth,
+        maxTokens: timeoutOptions?.helperContextMaxTokens,
+        relatedFiles: timeoutOptions?.relatedFiles,
+        resolveFileContent: timeoutOptions?.resolveFileContent,
+        workspaceRoot: timeoutOptions?.workspaceRoot,
+      });
 
       const splitResult = splitFileIntoBudgetBlocks({
         filename: file.filename,
@@ -1302,6 +1328,7 @@ export class ArmorIQScanner {
         framework: detectedContext.framework,
         fileContext,
         contextHeader,
+        helperContext: helperContextResult.formattedContext,
         maxChunkChars: MAX_COMBINED_LENGTH,
         maxChunkTokens: MAX_CHUNK_TOKENS,
         sanitizeAndMask: (rendered) =>
