@@ -20,8 +20,14 @@ import { sendTeamsAlert, buildTeamsAlert, type TeamsFindingSummary } from "./tea
 import { logger } from "@/lib/logger";
 import {
   defaultProviderCircuitBreaker,
+  executeWithHalfOpenProbe,
+  type ProviderCircuitBreaker,
   validateProviderPayload,
 } from "./provider-circuit-breaker";
+import {
+  guardChatProviderPayload,
+  type ChatProviderKind,
+} from "./circuit-payload-guard";
 
 export const NOTIFICATION_DEDUPE_TTL_SECONDS = 86_400; // 24 hours
 export const NOTIFICATION_DEDUPE_PREFIX = "notification:scan:blocked:";
@@ -305,4 +311,26 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
   }
 
   return { slackSent, teamsSent, deduplicated: false };
+}
+
+export async function dispatchProviderTextWithGuard(input: {
+  provider: ChatProviderKind;
+  text: string;
+  sendFn: (guardedText: string) => Promise<boolean>;
+  breaker?: ProviderCircuitBreaker;
+  nowMs?: number;
+}): Promise<{ dispatched: boolean; truncated: boolean; state: string }> {
+  const breaker = input.breaker ?? defaultProviderCircuitBreaker;
+  const guarded = guardChatProviderPayload(input.provider, input.text);
+  const probe = await executeWithHalfOpenProbe(
+    breaker,
+    input.provider,
+    () => input.sendFn(guarded.text),
+    input.nowMs,
+  );
+  return {
+    dispatched: Boolean(probe.executed && probe.result),
+    truncated: guarded.truncated,
+    state: probe.state,
+  };
 }
