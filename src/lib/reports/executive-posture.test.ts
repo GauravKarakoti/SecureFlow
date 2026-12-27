@@ -48,4 +48,12 @@ describe("executive-posture (#2866)", () => {
     expect(report.executiveHtml).toContain("org/clean-repo");
     expect(report.html).toContain("<!DOCTYPE html>");
   });
+
+  it("defaults missing repositoryName when generating an executive posture report", () => {
+    const report = generateExecutivePostureReport({
+      findings: [],
+    });
+    expect(report.summary.repositoryName).toBe("Unknown Repository");
+    expect(report.executiveHtml).toContain("Unknown Repository");
+  });
 });

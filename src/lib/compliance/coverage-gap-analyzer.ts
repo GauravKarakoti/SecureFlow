@@ -38,7 +38,7 @@ export function analyzeCrossFrameworkCoverageGaps(
   frameworks: readonly ComplianceFramework[] = DEFAULT_FRAMEWORKS,
 ): CrossFrameworkCoverageReport {
   const activeFrameworks = frameworks.length > 0 ? [...frameworks] : [...DEFAULT_FRAMEWORKS];
-  const bundle = buildComplianceEvidenceBundle(findings, activeFrameworks);
+  const bundle = buildComplianceEvidenceBundle(findings, { frameworks: activeFrameworks });
 
   const unmappedFindingIds = findings
     .filter((f) => {
@@ -83,9 +83,7 @@ export function analyzeCrossFrameworkCoverageGaps(
       evidenceRefs: [...g.evidenceRefs].sort(),
     })),
   }));
-  const manifestDigest = createHash("sha256")
-    .update(JSON.stringify(digestPayload))
-    .digest("hex");
+  const manifestDigest = createHash("sha256").update(JSON.stringify(digestPayload)).digest("hex");
 
   return {
     schemaVersion: "1.0.0",

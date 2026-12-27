@@ -15,22 +15,28 @@ describe("reachability-risk-aggregator", () => {
 
     const matches: VulnerabilityMatch[] = [
       {
+        dependency: {
+          name: "lodash",
+          version: "4.17.20",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
         cveId: "CVE-2024-1111",
-        packageName: "lodash",
-        installedVersion: "4.17.20",
         severity: "HIGH",
-        title: "Prototype pollution",
         description: "Transitive depth 3",
-        fixedVersion: "4.17.21",
+        patchedVersion: "4.17.21",
       },
       {
+        dependency: {
+          name: "express",
+          version: "4.18.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
         cveId: "CVE-2024-2222",
-        packageName: "express",
-        installedVersion: "4.18.0",
         severity: "HIGH",
-        title: "Open redirect",
         description: "Direct depth 1",
-        fixedVersion: "4.19.2",
+        patchedVersion: "4.19.2",
       },
     ];
 
@@ -63,21 +69,28 @@ describe("reachability-risk-aggregator", () => {
 
     const matches: VulnerabilityMatch[] = [
       {
+        dependency: {
+          name: "shared-vuln",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
         cveId: "CVE-2024-0001",
-        packageName: "shared-vuln",
-        installedVersion: "1.0.0",
         severity: "MEDIUM",
-        title: "Unpatched DoS",
         description: "No fix yet",
+        patchedVersion: null,
       },
       {
+        dependency: {
+          name: "shared-vuln",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+        },
         cveId: "CVE-2024-0002",
-        packageName: "shared-vuln",
-        installedVersion: "1.0.0",
         severity: "HIGH",
-        title: "Auth bypass",
         description: "Patch available",
-        fixedVersion: "1.0.2",
+        patchedVersion: "1.0.2",
       },
     ];
 

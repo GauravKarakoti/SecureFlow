@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildDependencyGraph } from "./dependency-graph";
 import { buildSbomReport, isSbomFinding, type SbomFindingInput } from "./findings-report";
 
 /** A row shaped the way `sbomWorker` persists a dependency finding. */
@@ -81,5 +82,17 @@ describe("buildSbomReport", () => {
       description: "",
       patchedVersion: null,
     });
+  });
+
+  it("weights vulnerabilities with dependency graph reachability when graph is provided", () => {
+    const graph = buildDependencyGraph({
+      directDependencies: ["express"],
+      edges: [{ from: "express", to: "lodash" }],
+    });
+    const report = buildSbomReport([dependencyFinding()], { graph });
+
+    expect(report?.vulnerabilities).toHaveLength(1);
+    expect(report?.vulnerabilities[0].dependency.name).toBe("lodash");
+    expect(report?.vulnerabilities[0].patchedVersion).toBe("4.17.21");
   });
 });

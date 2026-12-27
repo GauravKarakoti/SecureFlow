@@ -10,7 +10,7 @@ import {
   type StoredSeverity,
 } from "@/lib/severity";
 
-export type NotificationChannelType = "SLACK" | "DISCORD" | "TEAMS" | "EMAIL";
+export type NotificationChannelType = "SLACK" | "DISCORD" | "TEAMS" | "TELEGRAM" | "EMAIL";
 
 /** Maximum number of findings rendered verbatim before deterministic overflow truncation. */
 export const MAX_LISTED_FINDINGS = 10;
@@ -122,7 +122,7 @@ export interface DiscordEmbedPayload {
 }
 
 export interface GenericAlertPayload {
-  channelType: "TEAMS" | "EMAIL";
+  channelType: "TEAMS" | "TELEGRAM" | "EMAIL";
   repositoryFullName: string;
   prNumber?: number | null;
   minSeverity: Severity;

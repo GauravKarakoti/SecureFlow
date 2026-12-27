@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { formatSeverityDigestForChannel, type DigestAlertEntry } from "./digest-formatter";
-import { prepareDigestDispatches, type AlertChannelRule, type SecurityAlertEvent } from "./alert-router";
+import {
+  prepareDigestDispatches,
+  type AlertChannelRule,
+  type SecurityAlertEvent,
+} from "./alert-router";
+
+const FAKE_GH_TOKEN = "ghp_" + "1234567890abcdefghijklmnopqrstuvwxyz1234";
 
 function makeEntry(
   idx: number,
@@ -29,7 +35,7 @@ describe("digest-formatter", () => {
         makeEntry(
           i + 1,
           i === 0 ? "CRITICAL" : "HIGH",
-          i === 0 ? "const token = 'ghp_1234567890abcdefghijklmnopqrstuvwxyz1234';" : undefined,
+          i === 0 ? `const token = '${FAKE_GH_TOKEN}';` : undefined,
         ),
       ),
     ];
@@ -54,7 +60,7 @@ describe("digest-formatter", () => {
     });
 
     const serialized = JSON.stringify(result!.payload);
-    expect(serialized).not.toContain("ghp_1234567890abcdefghijklmnopqrstuvwxyz1234");
+    expect(serialized).not.toContain(FAKE_GH_TOKEN);
     expect(serialized).toContain("+2 more finding(s) omitted");
     expect(serialized).toContain("View full digest");
   });
@@ -110,5 +116,25 @@ describe("digest-formatter", () => {
     expect(digests).toHaveLength(1);
     expect(digests[0].totalMatched).toBe(2);
     expect(digests[0].channelId).toBe("slack-digest");
+  });
+
+  it("counts INFO severity entries and formats TELEGRAM digest channels", () => {
+    const telegramDigest = formatSeverityDigestForChannel(
+      [makeEntry(1, "INFO"), makeEntry(2, "HIGH")],
+      {
+        channelId: "chan-tg",
+        channelType: "TELEGRAM",
+        minSeverity: "INFO",
+      },
+    );
+
+    expect(telegramDigest).not.toBeNull();
+    expect(telegramDigest!.countsBySeverity).toEqual({
+      CRITICAL: 0,
+      HIGH: 1,
+      MEDIUM: 0,
+      LOW: 0,
+      INFO: 1,
+    });
   });
 });

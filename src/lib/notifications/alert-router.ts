@@ -319,12 +319,7 @@ export function prepareDigestDispatches(
       {
         channelId: channel.id,
         channelType: channel.type,
-        minSeverity: channel.minSeverity as SeverityDigestSummary["countsBySeverity"] extends Record<
-          infer K,
-          number
-        >
-          ? K
-          : never,
+        minSeverity: channel.minSeverity,
         appUrl: options?.appUrl,
         dashboardUrl: options?.dashboardUrl,
       },
