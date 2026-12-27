@@ -1,6 +1,10 @@
 /**
  * P0 zero-day advisory parser & affected-SBOM blast-radius matcher (#2869).
  */
+import {
+  redactIntakePiiAndSecrets,
+  type IntakeRedactionResult,
+} from "./intake-confidence-guard";
 
 export interface EmergencyAdvisory {
   advisoryId: string;
@@ -128,4 +132,17 @@ export function matchAdvisoryBlastRadius(
       b.exposureScore - a.exposureScore ||
       a.repositoryName.localeCompare(b.repositoryName),
   );
+}
+
+export function sanitizeIntakeAndMatchAdvisory(
+  rawIntakeTranscript: string,
+  advisory: EmergencyAdvisory,
+  snapshots: readonly RepoSbomSnapshot[],
+): {
+  redaction: IntakeRedactionResult;
+  impacts: BlastRadiusImpact[];
+} {
+  const redaction = redactIntakePiiAndSecrets(rawIntakeTranscript);
+  const impacts = matchAdvisoryBlastRadius(advisory, snapshots);
+  return { redaction, impacts };
 }
