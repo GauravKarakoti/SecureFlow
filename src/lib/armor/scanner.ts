@@ -94,6 +94,8 @@ import {
   type FileScanCacheDeps,
   type FileScanPartitionStats,
 } from "@/lib/scanner/file-scan-cache";
+import { runHelperContextSecurityRules } from "@/lib/rules/helper-context-rules";
+import { resolveHelperContextForFile } from "./helper-context";
 import { logger } from "@/lib/logger";
 import { withSpan } from "@/lib/tracing";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
@@ -682,6 +684,11 @@ export class ArmorIQScanner {
       useFileCache?: boolean;
       cacheTtlSeconds?: number;
       fileCacheDeps?: FileScanCacheDeps;
+      helperContextDepth?: number;
+      helperContextMaxTokens?: number;
+      relatedFiles?: Readonly<Record<string, string>>;
+      resolveFileContent?: (repoPath: string) => string | null | undefined;
+      workspaceRoot?: string;
     },
   ): Promise<ScanFinding[]> {
     this.lastTokenUsage = {
@@ -897,7 +904,7 @@ export class ArmorIQScanner {
         repositoryId,
         customPlaceholders: combinedPlaceholders,
       });
-      for (const sl of logInspection.skippedLogs) {
+            for (const sl of logInspection.skippedLogs) {
         addSkippedFile(sl.filename, sl.notice);
         logger.warn(`[Scanner] ${sl.notice}`);
       }
@@ -1232,6 +1239,18 @@ export class ArmorIQScanner {
               ruleName: "mass-assignment-rules",
               run: () => runMassAssignmentRules(rawFilesToProcess, { repositoryId }),
             },
+            {
+              ruleName: "helper-context-rules",
+              run: () =>
+                runHelperContextSecurityRules(safeFiles, {
+                  repositoryId,
+                  depth: timeoutOptions?.helperContextDepth,
+                  maxTokens: timeoutOptions?.helperContextMaxTokens,
+                  relatedFiles: timeoutOptions?.relatedFiles,
+                  resolveFileContent: timeoutOptions?.resolveFileContent,
+                  workspaceRoot: timeoutOptions?.workspaceRoot,
+                }),
+            },
           ],
           { budgetMs: effectiveRuleTimeoutMs },
         );
@@ -1375,6 +1394,13 @@ export class ArmorIQScanner {
       const detectedContext = detectFileLanguage(file.filename, file.patch);
       detectedFileMap.set(file.filename, detectedContext);
       const contextHeader = `[File Context: Language=${detectedContext.language}${detectedContext.framework ? `, Framework=${detectedContext.framework}` : ""}]`;
+      const helperContextResult = resolveHelperContextForFile(file, safeFiles, {
+        depth: timeoutOptions?.helperContextDepth,
+        maxTokens: timeoutOptions?.helperContextMaxTokens,
+        relatedFiles: timeoutOptions?.relatedFiles,
+        resolveFileContent: timeoutOptions?.resolveFileContent,
+        workspaceRoot: timeoutOptions?.workspaceRoot,
+      });
 
       const splitResult = splitFileIntoBudgetBlocks({
         filename: file.filename,
@@ -1385,6 +1411,7 @@ export class ArmorIQScanner {
         framework: detectedContext.framework,
         fileContext,
         contextHeader,
+        helperContext: helperContextResult.formattedContext,
         maxChunkChars: MAX_COMBINED_LENGTH,
         maxChunkTokens: MAX_CHUNK_TOKENS,
         sanitizeAndMask: (rendered) =>

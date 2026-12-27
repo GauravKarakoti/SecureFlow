@@ -80,7 +80,8 @@ export type RuleFamilyKey =
   | "missingAuthRoute"
   | "websocket"
   | "androidManifest"
-  | "dependencyConfusion";
+  | "dependencyConfusion"
+  | "helperContext";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -884,6 +885,19 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_DEP_PIP_EXTRA_INDEX_URL",
       "SEC_DEP_NPM_SCOPED_NO_REGISTRY_MAPPING",
       "SEC_DEP_UNSCOPED_PRIVATE_REGISTRY",
+    ],
+  },
+  helperContext: {
+    family: "helperContext",
+    canonicalKey: "helperContext",
+    keyAliases: ["helperContext", "helperContextRules"],
+    topLevelFlag: "helperContextRulesEnabled",
+    disableAliases: ["helper-context", "helperContext", "helperContextRules"],
+    ruleIds: [
+      "SEC_HELPER_CMD_INJECTION",
+      "SEC_HELPER_SQL_INJECTION",
+      "SEC_HELPER_XSS",
+      "SEC_HELPER_CODE_INJECTION",
     ],
   },
 };

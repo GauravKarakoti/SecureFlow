@@ -26,6 +26,7 @@ import {
 } from "@/lib/webhooks/outbound-dispatcher";
 import { can, assertCan } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
+import { enforceOrganizationLocksForRepositoryUpdate } from "@/lib/actions/org-policy";
 import { DEFAULT_SKIP_LABEL } from "@/lib/scanner/gate-config";
 import { normalizePrCommentFormat, type PrCommentFormat } from "@/lib/github/scan-report";
 import { normalizeAllowedDomains } from "@/lib/github/commit-email-privacy";
@@ -574,7 +575,13 @@ export async function updateRepositoryRequestChangesOnCritical(
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
-    select: { id: true, fullName: true },
+    select: {
+      id: true,
+      fullName: true,
+      owner: true,
+      userId: true,
+      requestChangesOnCritical: true,
+    },
   });
 
   if (!repo) {
@@ -582,6 +589,15 @@ export async function updateRepositoryRequestChangesOnCritical(
   }
 
   const nextValue = Boolean(enabled);
+  const lockCheck = await enforceOrganizationLocksForRepositoryUpdate({
+    userId,
+    repository: repo,
+    patch: { settings: { requestChangesOnCritical: nextValue } },
+  });
+  if (!lockCheck.allowed) {
+    return { success: false, error: lockCheck.error };
+  }
+
   await prisma.repository.update({
     where: { id: repositoryId },
     data: { requestChangesOnCritical: nextValue } as any,
@@ -621,7 +637,7 @@ export async function updateRepositoryPresets(
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
-    select: { id: true, fullName: true },
+    select: { id: true, fullName: true, owner: true, userId: true, enabledPresets: true },
   });
 
   if (!repo) {
@@ -629,6 +645,14 @@ export async function updateRepositoryPresets(
   }
 
   const normalized = normalizePresetIds(enabledPresets);
+  const lockCheck = await enforceOrganizationLocksForRepositoryUpdate({
+    userId,
+    repository: repo,
+    patch: { settings: { enabledPresets: normalized } },
+  });
+  if (!lockCheck.allowed) {
+    return { success: false, error: lockCheck.error };
+  }
 
   await prisma.repository.update({
     where: { id: repositoryId },
@@ -682,6 +706,8 @@ export async function updateRepositoryScanSkipSettings(
     select: {
       id: true,
       fullName: true,
+      owner: true,
+      userId: true,
       skipDrafts: true,
       skipLabelEnabled: true,
       skipLabel: true,
@@ -699,6 +725,18 @@ export async function updateRepositoryScanSkipSettings(
   } = {};
 
   if (input.skipDrafts !== undefined) {
+    const lockCheck = await enforceOrganizationLocksForRepositoryUpdate({
+      userId,
+      repository: repo,
+      patch: { settings: { skipDrafts: input.skipDrafts } },
+    });
+    if (!lockCheck.allowed) {
+      return {
+        success: false,
+        error: lockCheck.error,
+      };
+    }
+
     const installationSettings = await getInstallationSettings("default");
     if (
       installationSettings?.lockedSettings?.includes("skipDrafts") &&
@@ -847,7 +885,13 @@ export async function updateRepositoryStatusLabels(
 
   const repo = await prisma.repository.findFirst({
     where: { id: repositoryId, userId },
-    select: { id: true, fullName: true },
+    select: {
+      id: true,
+      fullName: true,
+      owner: true,
+      userId: true,
+      requestChangesOnCritical: true,
+    },
   });
 
   if (!repo) {
@@ -855,6 +899,15 @@ export async function updateRepositoryStatusLabels(
   }
 
   const nextValue = Boolean(enabled);
+  const lockCheck = await enforceOrganizationLocksForRepositoryUpdate({
+    userId,
+    repository: repo,
+    patch: { settings: { requestChangesOnCritical: nextValue } },
+  });
+  if (!lockCheck.allowed) {
+    return { success: false, error: lockCheck.error };
+  }
+
   await prisma.repository.update({
     where: { id: repositoryId },
     data: { statusLabelsEnabled: nextValue },
@@ -903,6 +956,8 @@ export async function updateRepositoryCommitEmailSettings(
     select: {
       id: true,
       fullName: true,
+      owner: true,
+      userId: true,
       commitEmailCheckEnabled: true,
       commitEmailAllowedDomains: true,
     },
@@ -916,6 +971,17 @@ export async function updateRepositoryCommitEmailSettings(
     typeof settings.enabled === "boolean"
       ? settings.enabled
       : (repo.commitEmailCheckEnabled ?? false);
+
+  if (typeof settings.enabled === "boolean") {
+    const lockCheck = await enforceOrganizationLocksForRepositoryUpdate({
+      userId,
+      repository: repo,
+      patch: { settings: { commitEmailCheckEnabled: nextEnabled } },
+    });
+    if (!lockCheck.allowed) {
+      return { success: false, error: lockCheck.error };
+    }
+  }
   const nextDomains =
     settings.allowedDomains !== undefined
       ? normalizeAllowedDomains(settings.allowedDomains)

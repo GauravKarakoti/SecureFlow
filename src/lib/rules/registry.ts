@@ -58,6 +58,7 @@ import { runFileUploadRules } from "./file-upload-rules";
 import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
+import { runHelperContextSecurityRules } from "./helper-context-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -614,6 +615,15 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "dependency-confusion-rules.ts",
     run: (files, ctx) =>
       runDependencyConfusionRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "helper-context-rules",
+    name: "Cross-File & Helper Context Sink Rules",
+    moduleFile: "helper-context-rules.ts",
+    run: (files, ctx) =>
+      runHelperContextSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

@@ -109,6 +109,10 @@ export const DEFAULT_DIFF_CHUNK_MAX_CHARS = 32_000;
 export const DEFAULT_DIFF_CHUNK_MAX_TOKENS = 8_000;
 export const DEFAULT_SCAN_CHUNK_CONCURRENCY = 3;
 export const MAX_SCAN_CHUNK_CONCURRENCY = 10;
+export const DEFAULT_HELPER_CONTEXT_DEPTH = 2;
+export const MAX_HELPER_CONTEXT_DEPTH = 5;
+export const DEFAULT_HELPER_CONTEXT_MAX_TOKENS = 600;
+export const MAX_HELPER_CONTEXT_MAX_TOKENS = 4_000;
 
 function parsePositiveInt(raw: string | number | undefined, fallback: number): number {
   if (typeof raw === "number") {
@@ -116,6 +120,31 @@ function parsePositiveInt(raw: string | number | undefined, fallback: number): n
   }
   const n = Number(raw?.trim());
   return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+export function resolveHelperContextDepth(configured?: string | number): number {
+  if (configured !== undefined) {
+    const num = typeof configured === "number" ? configured : Number(String(configured).trim());
+    if (Number.isInteger(num) && num >= 0) {
+      return Math.min(MAX_HELPER_CONTEXT_DEPTH, num);
+    }
+  }
+  const envVal = process.env.SCAN_HELPER_CONTEXT_DEPTH;
+  if (envVal !== undefined) {
+    const num = Number(envVal.trim());
+    if (Number.isInteger(num) && num >= 0) {
+      return Math.min(MAX_HELPER_CONTEXT_DEPTH, num);
+    }
+  }
+  return DEFAULT_HELPER_CONTEXT_DEPTH;
+}
+
+export function resolveHelperContextMaxTokens(configured?: string | number): number {
+  const parsed = parsePositiveInt(
+    configured ?? process.env.SCAN_HELPER_CONTEXT_MAX_TOKENS,
+    DEFAULT_HELPER_CONTEXT_MAX_TOKENS,
+  );
+  return Math.min(MAX_HELPER_CONTEXT_MAX_TOKENS, parsed);
 }
 
 export function resolveDiffMaxChars(configured?: string | number): number {
