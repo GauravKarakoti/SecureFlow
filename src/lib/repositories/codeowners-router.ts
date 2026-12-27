@@ -121,3 +121,26 @@ export function routeFindingsToCodeowners(
     };
   });
 }
+
+export function resolveDeduplicatedCodeownersForFiles(
+  codeownersContent: string,
+  filePaths: readonly string[],
+): {
+  routes: FindingOwnerRoute[];
+  uniqueOwners: string[];
+} {
+  const routes = routeFindingsToCodeowners(
+    codeownersContent,
+    filePaths.map((fileLocation) => ({ fileLocation })),
+  );
+  const ownerSet = new Set<string>();
+  for (const r of routes) {
+    for (const o of r.owners) {
+      ownerSet.add(o);
+    }
+  }
+  return {
+    routes,
+    uniqueOwners: Array.from(ownerSet).sort(),
+  };
+}
