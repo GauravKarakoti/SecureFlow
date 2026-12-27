@@ -13,6 +13,7 @@ import {
   SESSION_TOUCH_INTERVAL_MS,
   touchUserSession,
 } from "@/lib/auth/sessions";
+import { getLatestChangelogVersion } from "@/lib/changelog";
 
 async function readSafeRequestHeaders(): Promise<Headers | null> {
   try {
@@ -89,6 +90,7 @@ const nextAuthResult = NextAuth({
           image: user.image ?? null,
           githubLogin: user.githubLogin ?? null,
           codename: null,
+          lastSeenChangelogVersion: getLatestChangelogVersion(),
           organizationMembership: {
             create: {
               role: "OWNER",

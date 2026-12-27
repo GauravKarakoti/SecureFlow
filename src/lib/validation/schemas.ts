@@ -308,6 +308,17 @@ export const privacyAccountDeleteBodySchema = z
   })
   .strict();
 
+export const changelogMarkReadBodySchema = z
+  .object({
+    version: z
+      .string()
+      .trim()
+      .min(1, "version cannot be empty")
+      .max(64, "version exceeds maximum length of 64")
+      .optional(),
+  })
+  .strict();
+
 export function ssrfSafeUrlSchema(options: { allowHttpsOnly?: boolean } = {}) {
   return z
     .string()

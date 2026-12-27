@@ -8,17 +8,20 @@ import { VoiceAlertProvider } from "@/components/audio/voice-alert-provider";
 import { CommandPalette } from "@/components/command-palette";
 import { SessionIdleGuard } from "@/components/auth/session-idle-guard";
 import { TimezoneProvider } from "@/components/timezone-provider";
+import type { WhatsNewState } from "@/lib/changelog";
 
 export function DashboardClientLayout({
   children,
   voiceAlertsEnabled,
   initialTimezone = null,
+  initialWhatsNew,
   idleTimeoutMs,
   warningDurationMs,
 }: {
   children: React.ReactNode;
   voiceAlertsEnabled: boolean;
   initialTimezone?: string | null;
+  initialWhatsNew?: WhatsNewState;
   idleTimeoutMs?: number;
   warningDurationMs?: number;
 }) {
@@ -52,6 +55,7 @@ export function DashboardClientLayout({
               user={session?.user}
               menuOpen={drawerOpen}
               onMenuClick={() => setDrawerOpen(true)}
+              initialWhatsNew={initialWhatsNew}
             />
             <main
               id="main-content"

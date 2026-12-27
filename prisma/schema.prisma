@@ -127,8 +127,9 @@ model User {
    */
   notifyOnAssignment      Boolean        @default(true)
   notifyOnMention         Boolean        @default(true)
-  notifyOnDismissalExpiry Boolean        @default(true)
+  notifyOnDismissalExpiry    Boolean        @default(true)
   onboardingDismissed        Boolean        @default(false)
+  lastSeenChangelogVersion   String?
   calendarFeedTokenHash      String?        @unique
   calendarFeedTokenPrefix    String?
   calendarFeedTokenCreatedAt DateTime?

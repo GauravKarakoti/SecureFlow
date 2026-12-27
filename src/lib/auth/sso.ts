@@ -14,6 +14,7 @@ import { sanitizeAuditMetadata } from "@/lib/audit/minimization";
 import type { InstallationRole } from "@/lib/auth/permissions";
 import { validateOutboundUrlSafety } from "@/lib/security/ssrf-guard";
 import { validateOutboundWebhookUrl } from "@/lib/webhooks/outbound-security";
+import { getLatestChangelogVersion } from "@/lib/changelog";
 
 export type SsoProviderType = "oidc" | "saml";
 
@@ -1271,6 +1272,7 @@ export async function completeSsoLogin(params: {
       email: identity.email,
       name: identity.name || identity.email.split("@")[0] || "SSO User",
       emailVerified: new Date(),
+      lastSeenChangelogVersion: getLatestChangelogVersion(),
     },
     update: {
       ...(identity.name ? { name: identity.name } : {}),
