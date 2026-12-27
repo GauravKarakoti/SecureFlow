@@ -25,9 +25,11 @@ import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import {
   evaluateTriageApprovalQuorum,
+  validateAndEnforceBulkQuorum,
   type TriageApprovalQuorumInput,
   type TriageApprovalQuorumResult,
 } from "./filter-quorum-guard";
+import type { BulkActionItem, BulkBatchRejectionCode } from "./bulk-quorum-guard";
 import {
   cancelPendingDismissalRequests,
   createOrUpdatePendingDismissalRequest,
@@ -666,4 +668,21 @@ export async function checkBulkTriageQuorum(
   input: TriageApprovalQuorumInput,
 ): Promise<TriageApprovalQuorumResult> {
   return evaluateTriageApprovalQuorum(input);
+}
+
+export async function validateBulkTriageWithTenantQuorum<T extends BulkActionItem>(input: {
+  actorTenantId: string;
+  requesterId: string;
+  approverIds: readonly string[];
+  reason?: string | null;
+  items: readonly T[];
+  maxBatchSize?: number;
+  requiredQuorum?: number;
+}): Promise<{
+  allowed: boolean;
+  code?: BulkBatchRejectionCode;
+  dedupedCount: number;
+  distinctApprovers: string[];
+}> {
+  return validateAndEnforceBulkQuorum(input);
 }
