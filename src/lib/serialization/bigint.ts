@@ -112,7 +112,7 @@ export function serializePullRequestDto<T extends PullRequestWithOptionalRepo>(
         : unknown
     : unknown) {
   const mapped: Record<string, unknown> = {
-    ...pullRequest,
+    ...(pullRequest as unknown as Record<string, unknown>),
     githubId: serializeBigIntId(pullRequest.githubId) ?? "",
   };
 

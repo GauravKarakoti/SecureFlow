@@ -17,12 +17,13 @@
  * themselves are never cached.
  */
 
-/** How long a filter list stays servable. */
-export const FILTER_CACHE_TTL_MS = 60_000;
 import {
+  FILTER_CACHE_TTL_MS,
   defaultTenantAuditFilterCache,
   type TenantAuditFilterCache,
-} from "./privilege-cache-guard";
+} from "./tenant-audit-filter-cache";
+
+export { FILTER_CACHE_TTL_MS };
 
 interface CachedFilters {
   actions: string[];

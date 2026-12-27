@@ -1,17 +1,25 @@
-import {
-  FILTER_CACHE_TTL_MS,
-  invalidateCachedActions,
-} from "./audit-filter-cache";
-import {
-  hasOwnerRole,
-  removesOwnerRole,
-  type RoleName,
-} from "./role-guard";
+import { invalidateCachedActions } from "./audit-filter-cache";
+import { TenantAuditFilterCache, defaultTenantAuditFilterCache } from "./tenant-audit-filter-cache";
+
+export { TenantAuditFilterCache, defaultTenantAuditFilterCache };
+
+export const OWNER_ROLE = "OWNER";
+
+export type OrganizationRoleName = "OWNER" | "ADMIN" | "VIEWER";
+export type RoleName = "OWNER" | "ADMIN" | "USER" | "TRIAGER" | "VIEWER";
+
+/** Whether `roles` includes the organization owner role. */
+export function hasOwnerRole(roles: readonly string[]): boolean {
+  return roles.includes(OWNER_ROLE);
+}
+
+/** Whether replacing `oldRoles` with `newRole` removes the owner role. */
+export function removesOwnerRole(oldRoles: readonly string[], newRole: RoleName): boolean {
+  return newRole !== OWNER_ROLE && hasOwnerRole(oldRoles);
+}
 
 export type PrivilegeRejectionCode =
-  | "LAST_OWNER_PROTECTED"
-  | "SELF_ESCALATION_FORBIDDEN"
-  | "SELF_OWNER_DEMOTION_FORBIDDEN";
+  "LAST_OWNER_PROTECTED" | "SELF_ESCALATION_FORBIDDEN" | "SELF_OWNER_DEMOTION_FORBIDDEN";
 
 export interface PrivilegeMutationInput {
   tenantId: string;
@@ -49,50 +57,6 @@ function highestRoleRank(roles: readonly string[]): number {
   }
   return max;
 }
-
-/**
- * Tenant-scoped audit-filter cache isolating cached action lists by `tenantId`
- * so mutating one tenant never flushes unrelated tenants' cached facets.
- */
-export class TenantAuditFilterCache {
-  private readonly store = new Map<string, { actions: string[]; expiresAt: number }>();
-  private readonly ttlMs: number;
-  private readonly clock: () => number;
-
-  constructor(options: { ttlMs?: number; clock?: () => number } = {}) {
-    this.ttlMs = Math.max(100, options.ttlMs ?? FILTER_CACHE_TTL_MS);
-    this.clock = options.clock ?? Date.now;
-  }
-
-  read(tenantId: string): string[] | null {
-    const entry = this.store.get(tenantId);
-    if (!entry) return null;
-    if (entry.expiresAt <= this.clock()) {
-      this.store.delete(tenantId);
-      return null;
-    }
-    return [...entry.actions];
-  }
-
-  write(tenantId: string, actions: readonly string[]): void {
-    this.store.set(tenantId, {
-      actions: [...actions],
-      expiresAt: this.clock() + this.ttlMs,
-    });
-  }
-
-  invalidateTenant(tenantId: string): string[] {
-    const key = `audit-filter:${tenantId}`;
-    const existed = this.store.delete(tenantId);
-    return existed ? [key] : [];
-  }
-
-  size(): number {
-    return this.store.size;
-  }
-}
-
-export const defaultTenantAuditFilterCache = new TenantAuditFilterCache();
 
 /**
  * Evaluates privilege-mutation invariants (last-owner protection, self-escalation

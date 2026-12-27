@@ -1,4 +1,12 @@
-import { severityRank, type Severity } from "@/lib/severity";
+import {
+  STORED_SEVERITIES,
+  emptyStoredSeverityCounts,
+  severityRank,
+  toStoredSeverity,
+  type Severity,
+  type StoredSeverity,
+  type StoredSeverityCountMap,
+} from "@/lib/severity";
 import { scrubSensitiveData } from "@/lib/redaction";
 import {
   DISCORD_EMBED_DESCRIPTION_LIMIT,
@@ -26,7 +34,7 @@ export interface DigestAlertEntry {
 export interface DigestChannelTarget {
   channelId: string;
   channelType: NotificationChannelType;
-  minSeverity: Severity;
+  minSeverity: Severity | StoredSeverity | string;
   dashboardUrl?: string;
   appUrl?: string;
 }
@@ -37,21 +45,17 @@ export interface SeverityDigestSummary {
   totalMatched: number;
   listedCount: number;
   overflowCount: number;
-  countsBySeverity: Record<Severity, number>;
+  countsBySeverity: StoredSeverityCountMap;
   overflowUrl: string;
   payload: SlackBlockKitPayload | DiscordEmbedPayload | Record<string, unknown>;
 }
 
-const DIGEST_SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
+const DIGEST_SEVERITY_ORDER = STORED_SEVERITIES;
 
 function clampText(text: string, maxLen: number): string {
   const scrubbed = scrubSensitiveData(text);
   if (scrubbed.length <= maxLen) return scrubbed;
   return `${scrubbed.slice(0, Math.max(0, maxLen - 3))}...`;
-}
-
-function emptySeverityCounts(): Record<Severity, number> {
-  return { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
 }
 
 /**
@@ -73,9 +77,9 @@ export function formatSeverityDigestForChannel(
     return null;
   }
 
-  const countsBySeverity = emptySeverityCounts();
+  const countsBySeverity = emptyStoredSeverityCounts();
   for (const item of eligible) {
-    countsBySeverity[item.finding.severity] += 1;
+    countsBySeverity[toStoredSeverity(item.finding.severity)] += 1;
   }
 
   const listed = eligible.slice(0, MAX_LISTED_FINDINGS);
@@ -87,10 +91,8 @@ export function formatSeverityDigestForChannel(
     appUrl: target.appUrl,
   });
 
-  const severityBreakdownText = DIGEST_SEVERITY_ORDER.filter(
-    (sev) => (countsBySeverity[sev as Severity] ?? 0) > 0,
-  )
-    .map((sev) => `${sev}: ${countsBySeverity[sev as Severity]}`)
+  const severityBreakdownText = DIGEST_SEVERITY_ORDER.filter((sev) => countsBySeverity[sev] > 0)
+    .map((sev) => `${sev}: ${countsBySeverity[sev]}`)
     .join(" | ");
 
   if (target.channelType === "SLACK") {

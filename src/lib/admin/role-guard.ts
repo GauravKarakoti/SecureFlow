@@ -16,16 +16,20 @@
  * `"use server"` and every export in it must be an async server action.
  */
 
-export const OWNER_ROLE = "OWNER";
 import {
+  OWNER_ROLE,
   evaluatePrivilegeMutationGuard,
+  hasOwnerRole,
+  removesOwnerRole,
+  type OrganizationRoleName,
   type PrivilegeMutationGuardResult,
   type PrivilegeMutationInput,
+  type RoleName,
 } from "./privilege-cache-guard";
-export const ADMIN_ROLE = "ADMIN";
 
-export type OrganizationRoleName = "OWNER" | "ADMIN" | "VIEWER";
-export type RoleName = "OWNER" | "ADMIN" | "USER" | "TRIAGER" | "VIEWER";
+export { OWNER_ROLE, hasOwnerRole, removesOwnerRole, type OrganizationRoleName, type RoleName };
+
+export const ADMIN_ROLE = "ADMIN";
 
 /**
  * Raised when a write would leave the application with no administrator.
@@ -46,19 +50,9 @@ export const DEMOTE_LAST_OWNER_MESSAGE = "Cannot demote the last remaining organ
 export const DEMOTE_LAST_ADMIN_MESSAGE = "Cannot demote the last remaining administrator.";
 export const DELETE_LAST_ADMIN_MESSAGE = "Cannot delete the last remaining administrator.";
 
-/** Whether `roles` includes the organization owner role. */
-export function hasOwnerRole(roles: readonly string[]): boolean {
-  return roles.includes(OWNER_ROLE);
-}
-
 /** Whether `roles` includes the administrator role. */
 export function hasAdminRole(roles: readonly string[]): boolean {
   return roles.includes(ADMIN_ROLE);
-}
-
-/** Whether replacing `oldRoles` with `newRole` removes the owner role. */
-export function removesOwnerRole(oldRoles: readonly string[], newRole: RoleName): boolean {
-  return newRole !== OWNER_ROLE && hasOwnerRole(oldRoles);
 }
 
 /** Whether an organization owner is attempting to take their own owner role away. */

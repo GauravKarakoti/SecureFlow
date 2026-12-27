@@ -47,4 +47,14 @@ describe("coverage-gap-analyzer", () => {
     const r2 = analyzeCrossFrameworkCoverageGaps(findings);
     expect(r1.manifestDigest).toBe(r2.manifestDigest);
   });
+
+  it("evaluates only the requested subset of frameworks", () => {
+    const report = analyzeCrossFrameworkCoverageGaps(
+      [{ id: "f-sqli", cwe: "CWE-89", severity: "CRITICAL", status: "OPEN" }],
+      ["SOC2"],
+    );
+    expect(report.frameworks).toHaveLength(1);
+    expect(report.frameworks[0].framework).toBe("SOC2");
+    expect(report.frameworks[0].failingControls).toBeGreaterThan(0);
+  });
 });

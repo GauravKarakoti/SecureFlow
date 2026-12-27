@@ -1,13 +1,7 @@
-import type { CheckAnnotation } from "@/lib/github/code-scanning";
+import type { CheckAnnotation } from "@/lib/scanner/check-run";
 import { severityRank } from "@/lib/severity";
-import {
-  batchCheckAnnotations,
-  type BatchedAnnotationsResult,
-} from "./check-annotation-batcher";
-import {
-  routeSecurityReviewers,
-  type ReviewerRoutingResult,
-} from "./reviewer-router";
+import { batchCheckAnnotations, type BatchedAnnotationsResult } from "./check-annotation-batcher";
+import { routeSecurityReviewers, type ReviewerRoutingResult } from "./reviewer-router";
 
 export interface DispatchableFinding {
   path: string;
@@ -72,10 +66,7 @@ export function prepareCheckRunAndReviewerPlan(
   });
 
   const paths = Array.from(
-    new Set([
-      ...(input.changedPaths ?? []),
-      ...sortedFindings.map((f) => f.path),
-    ].filter(Boolean)),
+    new Set([...(input.changedPaths ?? []), ...sortedFindings.map((f) => f.path)].filter(Boolean)),
   );
 
   const reviewerRouting = routeSecurityReviewers({
