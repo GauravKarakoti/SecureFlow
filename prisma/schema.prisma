@@ -926,16 +926,21 @@ model AudioDebriefCache {
  * Maps diff + active policy set + version hash to stored findings.
  */
 model ScanCache {
-  id           String    @id @default(cuid())
-  cacheKey     String    @unique
-  findingsJson String    @db.Text
-  hitCount     Int       @default(0)
-  lastAccessed DateTime  @default(now())
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  expiresAt    DateTime?
+  id             String    @id @default(cuid())
+  cacheKey       String    @unique
+  tenantId       String    @default("global")
+  rulesetVersion String?
+  promptVersion  String?
+  findingsJson   String    @db.Text
+  hitCount       Int       @default(0)
+  lastAccessed   DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  expiresAt      DateTime?
 
   @@index([cacheKey])
+  @@index([tenantId])
+  @@index([tenantId, expiresAt])
   @@index([expiresAt])
   @@map("scan_cache")
 }

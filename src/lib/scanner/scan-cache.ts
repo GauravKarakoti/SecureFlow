@@ -126,6 +126,7 @@ export interface CachePolicyInput {
 }
 
 export interface ComputeScanCacheHashInput {
+  tenantId?: string;
   files: FileChange[];
   activePolicies: CachePolicyInput[];
   policyVersion?: string;
@@ -158,6 +159,7 @@ export function computeScanCacheHash(input: ComputeScanCacheHashInput): string {
   const normalizedPolicies = normalizePoliciesForHash(input.activePolicies);
 
   const payload = JSON.stringify({
+    ...(input.tenantId ? { tenantId: input.tenantId } : {}),
     detectorRevision: input.detectorRevision ?? SCAN_DETECTOR_REVISION,
     promptVersion: input.promptVersion ?? SCANNER_PROMPT_VERSION,
     detectionConfig: canonical(input.detectionConfig ?? scanDetectionConfig()),
@@ -209,6 +211,7 @@ export function normalizeHunk(
 }
 
 export interface ComputeHunkCacheHashInput {
+  tenantId?: string;
   filename: string;
   hunk: ParsedHunk;
   content?: string | null;
@@ -238,6 +241,7 @@ export function computeHunkCacheHash(input: ComputeHunkCacheHashInput): string {
 
   const payload = JSON.stringify({
     kind: "hunk-v1",
+    ...(input.tenantId ? { tenantId: input.tenantId } : {}),
     detectorRevision: input.detectorRevision ?? SCAN_DETECTOR_REVISION,
     promptVersion: input.promptVersion ?? SCANNER_PROMPT_VERSION,
     detectionConfig: canonical(input.detectionConfig ?? scanDetectionConfig()),
@@ -489,6 +493,7 @@ export function buildHunkHashDescriptors(input: BuildHunkHashesInput): HunkHashD
       : input.activePolicies;
     for (const hunk of hunks) {
       const hash = computeHunkCacheHash({
+        ...(input.tenantId ? { tenantId: input.tenantId } : {}),
         filename: file.filename,
         hunk,
         content: file.content,
