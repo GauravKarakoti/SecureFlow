@@ -4,6 +4,11 @@
  */
 import crypto from "node:crypto";
 import type { NormalizedFindingsQuery } from "./query";
+import {
+  decodeAndVerifyScopeBoundCursor,
+  encodeScopeBoundCursor,
+  type ScopedSignedCursorResult,
+} from "../pagination/signed-cursor-guard";
 
 export interface CursorPayload {
   v: 1;
@@ -143,4 +148,40 @@ export function buildCursorPaginationPlan(
     cursorStatus: "valid",
     limit,
   };
+}
+
+export function encodeSignedFilterCursor(
+  input: {
+    id: string;
+    sortKey: string;
+    dir: "next" | "prev";
+    filterHash: string;
+  },
+  secret: string,
+  options: { ttlMs?: number; nowMs?: number } = {},
+): string {
+  const payload: CursorPayload = {
+    v: 1,
+    id: input.id,
+    sortKey: input.sortKey,
+    dir: input.dir,
+    filterHash: input.filterHash,
+  };
+  return encodeScopeBoundCursor(payload, secret, {
+    scope: `findings:${input.filterHash}`,
+    ttlMs: options.ttlMs,
+    nowMs: options.nowMs,
+  });
+}
+
+export function decodeSignedFilterCursor(
+  token: string | null | undefined,
+  secret: string,
+  expectedFilterHash: string,
+  nowMs?: number,
+): ScopedSignedCursorResult<CursorPayload> {
+  return decodeAndVerifyScopeBoundCursor<CursorPayload>(token, secret, {
+    expectedScope: `findings:${expectedFilterHash}`,
+    nowMs,
+  });
 }
