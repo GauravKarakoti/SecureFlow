@@ -1,4 +1,8 @@
 import { redactRotationNote } from "./secret-rotation";
+import {
+  computeSecretRotationUrgencyDecay,
+  type SecretDecayUrgencyResult,
+} from "./urgency-rewrite-verifier";
 
 export type SecretProviderCategory =
   | "CLOUD_IAM"
@@ -124,4 +128,19 @@ export function reconcileReappearingFindings<T extends ReappearableFindingLike>(
   }
 
   return { eligibleForAutoResolve, blockedByReappearance };
+}
+
+export function computeSecretRotationUrgencyWithDecay(
+  input: SecretRotationUrgencyInput & { onDefaultBranch?: boolean; slaBudgetHours?: number },
+): SecretRotationUrgencyScore & { decay: SecretDecayUrgencyResult } {
+  const base = scoreSecretRotationUrgency(input);
+  const decay = computeSecretRotationUrgencyDecay({
+    baseUrgencyScore: base.urgencyScore,
+    exposureHours: base.exposureHours,
+    isPublicRepo: base.isPublicRepo,
+    onDefaultBranch: Boolean(input.onDefaultBranch),
+    rotated: base.tier === "ROTATED",
+    slaBudgetHours: input.slaBudgetHours,
+  });
+  return { ...base, decay };
 }
