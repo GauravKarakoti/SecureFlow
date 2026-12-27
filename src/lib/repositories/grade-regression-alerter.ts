@@ -1,4 +1,9 @@
 import type { SecurityGrade } from "./security-grade";
+import { resolveDeduplicatedCodeownersForFiles } from "./codeowners-router";
+import {
+  evaluateGradeThresholdAndOwners,
+  type GradeRegressionAlertPayload,
+} from "./ownership-grade-guard";
 
 export type PostureTrajectory = "IMPROVING" | "STABLE" | "DEGRADING" | "INSUFFICIENT_DATA";
 
@@ -97,4 +102,28 @@ export function analyzeGradeTrendAndRegressions(
     currentGrade: curr.grade,
     reasons,
   };
+}
+
+export function evaluateGradeRegressionWithOwnerAlert(
+  weeklySamples: readonly WeeklyScoreSample[],
+  codeownersContent: string,
+  changedFiles: readonly string[],
+  options: {
+    steepDropPoints?: number;
+    minVelocityThreshold?: number;
+    minimumAcceptableGrade?: SecurityGrade;
+  } = {},
+): {
+  analysis: GradeRegressionAnalysis;
+  ownerAlert: GradeRegressionAlertPayload;
+} {
+  const analysis = analyzeGradeTrendAndRegressions(weeklySamples, options);
+  const ownership = resolveDeduplicatedCodeownersForFiles(codeownersContent, changedFiles);
+  const ownerAlert = evaluateGradeThresholdAndOwners(
+    analysis.previousGrade,
+    analysis.currentGrade,
+    ownership.uniqueOwners,
+    options.minimumAcceptableGrade,
+  );
+  return { analysis, ownerAlert };
 }
