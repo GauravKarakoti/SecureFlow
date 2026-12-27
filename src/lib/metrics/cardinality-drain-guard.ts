@@ -119,3 +119,33 @@ export function evaluateDrainReadiness(input: {
     remainingGraceSeconds,
   };
 }
+
+export class BoundedLabelRegistry {
+  private readonly maxPerLabel: number;
+  private readonly seen = new Map<string, Set<string>>();
+  private readonly overflowCounts = new Map<string, number>();
+
+  constructor(maxPerLabel = 100) {
+    this.maxPerLabel = Math.max(1, Math.floor(maxPerLabel));
+  }
+
+  normalizeValue(labelName: string, rawValue: string): string {
+    const clean = sanitizePrometheusLabelValue(rawValue);
+    let set = this.seen.get(labelName);
+    if (!set) {
+      set = new Set<string>();
+      this.seen.set(labelName, set);
+    }
+    if (set.has(clean)) return clean;
+    if (set.size < this.maxPerLabel) {
+      set.add(clean);
+      return clean;
+    }
+    this.overflowCounts.set(labelName, (this.overflowCounts.get(labelName) ?? 0) + 1);
+    return "__other__";
+  }
+
+  getOverflowCount(labelName: string): number {
+    return this.overflowCounts.get(labelName) ?? 0;
+  }
+}

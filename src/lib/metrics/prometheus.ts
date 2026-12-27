@@ -3,6 +3,10 @@ import {
   defaultMetricCardinalityLimiter,
   type MetricCardinalityLimiter,
 } from "./cardinality-drain-guard";
+import {
+  evaluateSliBurnRate,
+  type SliBurnRateEvaluation,
+} from "./cardinality-burn-guard";
 
 export const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
 
@@ -98,4 +102,28 @@ export function formatBoundedLabeledMetric(
   const resolved = limiter.resolveLabels(metricName, labels);
   const labelString = limiter.formatLabelSet(resolved.labels);
   return `${metricName}${labelString} ${value}`;
+}
+
+export function formatSliBurnRateMetric(
+  serviceName: string,
+  input: {
+    goodEvents: number;
+    totalEvents: number;
+    sloTarget: number;
+    windowHours?: number;
+    sloPeriodHours?: number;
+  },
+  limiter: MetricCardinalityLimiter = defaultMetricCardinalityLimiter,
+): {
+  evaluation: SliBurnRateEvaluation;
+  prometheusLine: string;
+} {
+  const evaluation = evaluateSliBurnRate(input);
+  const prometheusLine = formatBoundedLabeledMetric(
+    "secureflow_sli_burn_rate",
+    { service: serviceName, alert_level: evaluation.alertLevel },
+    evaluation.burnRate,
+    limiter,
+  );
+  return { evaluation, prometheusLine };
 }
