@@ -35,6 +35,11 @@ import {
   evaluatePoolSaturationGuard,
   type PoolSaturationEvaluation,
 } from "./backup-pool-guard";
+import {
+  evaluatePoolAdmission,
+  type PoolAdmissionDecision,
+  type QueryPriority,
+} from "./pool-backup-integrity";
 
 export const DEFAULT_POOL_MAX = 10;
 
@@ -236,4 +241,20 @@ export function checkPoolSaturation(
     waitingCount: snapshot.waitingCount,
     maxConnections: value,
   });
+}
+
+export function evaluatePoolAdmissionByPriority(
+  snapshot: { activeConnections: number; waitingCount: number },
+  priority: QueryPriority,
+  env: NodeJS.ProcessEnv = process.env,
+): PoolAdmissionDecision {
+  const { value } = resolvePoolMax(env);
+  return evaluatePoolAdmission(
+    {
+      activeConnections: snapshot.activeConnections,
+      waitingCount: snapshot.waitingCount,
+      maxConnections: value,
+    },
+    priority,
+  );
 }
