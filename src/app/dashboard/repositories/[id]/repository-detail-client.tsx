@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { SecurityGradeBadge } from "@/components/repositories/security-grade-badge";
 import { RepositoryHealthScoreCard } from "@/components/repositories/health-score-card";
+import { EffectivePolicyPanel } from "@/components/repositories/effective-policy-panel";
 import { TrendSparkline } from "@/components/repositories/trend-sparkline";
 import { TimeAgo } from "@/components/time-ago";
 import { SECURITY_GRADE_FORMULA_DOCS } from "@/lib/repositories/security-grade";
@@ -491,6 +492,14 @@ export default function RepositoryDetailClient({ overview }: RepositoryDetailCli
           </CardContent>
         </Card>
       </div>
+
+      {/* Effective Policy Configuration (#3277) */}
+      {overview.effectivePolicy && (
+        <EffectivePolicyPanel
+          repositoryId={repository.id}
+          initialPolicy={overview.effectivePolicy}
+        />
+      )}
 
       {/* Grade Breakdown & Trend */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

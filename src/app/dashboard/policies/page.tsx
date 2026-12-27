@@ -13,6 +13,8 @@ import { TestPolicyPanel } from "./test-policy-panel";
 import { PolicyExportImport } from "./policy-export-import";
 import { PolicyCreateModal } from "./policy-create-modal";
 import { PolicyEffectivenessCard } from "./policy-effectiveness-card";
+import { OrgDefaultPolicyPanel } from "@/components/policies/org-default-policy-panel";
+import { getOrganizationPolicySet } from "@/lib/actions/org-policy";
 import {
   deletePolicy,
   overridePolicySeverity,
@@ -83,6 +85,8 @@ export default async function PoliciesPage(props?: {
   const userScope = armoriqClient?.forUser(userEmail);
   void userScope; // reserved for upcoming per-user intent-token enforcement
   const armoriqConfigured = ArmorIQService.isConfigured();
+  const orgPolicySet = await getOrganizationPolicySet().catch(() => null);
+  const canEditOrgPolicy = canEditPolicies && can(effectiveUser, null, "settings:edit");
   const activePolicies = policiesToRender.filter((p: any) => p.isActive);
   const compiledPolicy = ArmorIQService.compileToArmorIQPolicy(activePolicies);
   const catalogItems: PolicyCatalogItem[] = policiesToRender.map((policy: any) => ({
@@ -194,6 +198,11 @@ export default async function PoliciesPage(props?: {
 
       {/* Policy Effectiveness & Dismissal Analytics Report (#2019, #3201) */}
       <PolicyEffectivenessCard canToggle={canTogglePolicies} />
+
+      {/* Organization Default Policy Set & Repository Locks (#3277) */}
+      {orgPolicySet && (
+        <OrgDefaultPolicyPanel initialPolicySet={orgPolicySet} canEdit={canEditOrgPolicy} />
+      )}
 
       <PolicyCatalog
         policies={catalogItems}

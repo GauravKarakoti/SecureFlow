@@ -16,6 +16,12 @@ import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { SUPERSEDED_SUPPRESSION_STATUS } from "@/lib/scanner/pull-request-head";
 import { computeScanDurationMs } from "@/lib/scans/telemetry";
 import { fetchRepositoryDetailData } from "./health-service";
+import { resolveEffectiveRepositoryPolicy } from "@/lib/policies/org-inheritance";
+import {
+  buildRepositoryOverrideInput,
+  findOrganizationPolicySetForUser,
+  loadRepositoryOverrideSafe,
+} from "@/lib/policies/org-inheritance-service";
 import type {
   RepositoryDetailData,
   RepositoryOpenVsFixedCounts,
@@ -390,11 +396,49 @@ export async function fetchRepositoryOverview(
     (policyTemplates ?? []) as RawPolicyTemplateRecord[],
   );
 
+  let effectivePolicy = null;
+  try {
+    const [repoSettingsRow, orgSet, overrideRow] = await Promise.all([
+      prisma.repository.findFirst({
+        where: { id: repositoryId, userId, isActive: true },
+        select: {
+          id: true,
+          owner: true,
+          skipDrafts: true,
+          requestChangesOnCritical: true,
+          commitEmailCheckEnabled: true,
+          enabledPresets: true,
+        },
+      }),
+      findOrganizationPolicySetForUser(userId, healthItem.owner),
+      loadRepositoryOverrideSafe(repositoryId),
+    ]);
+    if (orgSet || overrideRow || (policyTemplates && policyTemplates.length > 0)) {
+      effectivePolicy = resolveEffectiveRepositoryPolicy({
+        organizationPolicySet: orgSet,
+        repositoryOverride: repoSettingsRow
+          ? buildRepositoryOverrideInput(repoSettingsRow, overrideRow)
+          : null,
+        policyTemplates: (policyTemplates ?? []).map((t: any) => ({
+          id: t.id,
+          name: t.name,
+          description: t.description ?? "",
+          severity: t.severity,
+          enforcementMode: t.enforcementMode ?? "ENFORCE",
+          isDefault: Boolean(t.isDefault),
+        })),
+      });
+    }
+  } catch {
+    effectivePolicy = null;
+  }
+
   return {
     repository: healthItem,
     recentScans,
     openVsFixed,
     triggeredPolicies,
     totalScans: typeof totalScans === "number" ? totalScans : recentScans.length,
+    ...(effectivePolicy ? { effectivePolicy } : {}),
   };
 }

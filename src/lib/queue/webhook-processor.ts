@@ -102,6 +102,7 @@ import {
   shouldRequestChangesForScan,
 } from "@/lib/github/pull-request-review";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
+import { resolveRuntimeEffectivePolicyForRepo } from "@/lib/policies/org-inheritance-service";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
 import { recalculateRepositoryGradeAfterScan } from "@/lib/repositories/health-service";
@@ -1104,6 +1105,38 @@ export async function runPullRequestScan({
         );
       } else {
         gateConfig = buildEffectiveGateConfig(gateConfig, null, dbRepoOverrides);
+      }
+
+      const effectiveOrgPolicy = await resolveRuntimeEffectivePolicyForRepo({
+        userId: (dbRepo as { userId?: string | null } | null)?.userId ?? null,
+        repositoryId: dbRepo?.id ?? null,
+        ownerSlug: repository.owner?.login ?? "default",
+        repoConfig: gateConfig,
+        repoColumns: {
+          skipDrafts: (dbRepo as { skipDrafts?: boolean | null } | null)?.skipDrafts ?? null,
+          requestChangesOnCritical:
+            (dbRepo as { requestChangesOnCritical?: boolean | null } | null)
+              ?.requestChangesOnCritical ?? null,
+          commitEmailCheckEnabled:
+            (dbRepo as { commitEmailCheckEnabled?: boolean | null } | null)
+              ?.commitEmailCheckEnabled ?? null,
+          enabledPresets:
+            (dbRepo as { enabledPresets?: string[] | null } | null)?.enabledPresets ?? null,
+        },
+      });
+      if (effectiveOrgPolicy) {
+        gateConfig = {
+          ...gateConfig,
+          blockOn: effectiveOrgPolicy.settings.gateBlockOn.value,
+          reviewOn: effectiveOrgPolicy.settings.gateReviewOn.value,
+          minCommentConfidence: effectiveOrgPolicy.settings.minCommentConfidence.value,
+          minBlockingConfidence: effectiveOrgPolicy.settings.minBlockingConfidence.value,
+          filterBlocking: effectiveOrgPolicy.settings.filterBlocking.value,
+          includeDefaults: effectiveOrgPolicy.settings.includeDefaults.value,
+          skipDrafts: effectiveOrgPolicy.settings.skipDrafts.value,
+          requestChangesOnCritical: effectiveOrgPolicy.settings.requestChangesOnCritical.value,
+          commitEmailCheckEnabled: effectiveOrgPolicy.settings.commitEmailCheckEnabled.value,
+        };
       }
     } catch {
       // Safe fallback if installation settings cannot be loaded
