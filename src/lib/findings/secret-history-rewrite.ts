@@ -8,6 +8,11 @@
  */
 
 import { maskSecrets } from "@/lib/armor/secret-masking";
+import {
+  verifySecretRemovedFromHistory,
+  type HistoryRewriteVerificationResult,
+  type RefSecretScanEntry,
+} from "./urgency-rewrite-verifier";
 
 export interface SecretHistoryRewriteStep {
   stepNumber: number;
@@ -154,4 +159,11 @@ export function renderSecretHistoryRewriteMarkdown(
     ``,
     `</details>`,
   ].join("\n");
+}
+
+export function verifySecretRemovedFromRefs(
+  secretFingerprint: string,
+  scannedRefs: readonly RefSecretScanEntry[],
+): HistoryRewriteVerificationResult {
+  return verifySecretRemovedFromHistory(secretFingerprint, scannedRefs);
 }
