@@ -85,6 +85,15 @@ import { runMissingAuthRouteRules } from "@/lib/rules/missing-auth-route-rules";
 import { runWebSocketSecurityRules } from "@/lib/rules/websocket-security-rules";
 import { runAndroidManifestRules } from "@/lib/rules/android-manifest-rules";
 import { runDependencyConfusionRules } from "@/lib/rules/dependency-confusion-rules";
+import {
+  isCacheBackendConfigured,
+  partitionFilesByContentCache,
+  resolveCacheTenantId,
+  setCachedFileScanResult,
+  type FileCacheKeyDescriptor,
+  type FileScanCacheDeps,
+  type FileScanPartitionStats,
+} from "@/lib/scanner/file-scan-cache";
 import { runHelperContextSecurityRules } from "@/lib/rules/helper-context-rules";
 import { resolveHelperContextForFile } from "./helper-context";
 import { logger } from "@/lib/logger";
@@ -624,6 +633,13 @@ export class ArmorIQScanner {
   public lastPromptVersion: string = SCANNER_PROMPT_VERSION;
   public lastSkippedRules: GuardedRuleSkipReport[] = [];
   public lastMergeDecisions: FindingMergeDecision[] = [];
+  public lastFileCacheStats: FileScanPartitionStats = {
+    totalFiles: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+    savedRuleEvaluations: 0,
+    savedAiCalls: 0,
+  };
   public lastTokenUsage: {
     promptTokens: number;
     completionTokens: number;
@@ -659,6 +675,15 @@ export class ArmorIQScanner {
       fallbackModels?: readonly string[];
       maxLineLength?: number;
       rateLimitBudget?: SharedLlmRateLimitBudget;
+      tenantId?: string;
+      installationId?: string | number;
+      rulesetVersion?: string;
+      policyVersion?: string;
+      promptVersion?: string;
+      disabledRules?: readonly string[];
+      useFileCache?: boolean;
+      cacheTtlSeconds?: number;
+      fileCacheDeps?: FileScanCacheDeps;
       helperContextDepth?: number;
       helperContextMaxTokens?: number;
       relatedFiles?: Readonly<Record<string, string>>;
@@ -755,446 +780,504 @@ export class ArmorIQScanner {
 
     let deadlineHit = false;
     const skippedRules: GuardedRuleSkipReport[] = [];
+    this.lastFileCacheStats = {
+      totalFiles: safeFiles.length,
+      cacheHits: 0,
+      cacheMisses: safeFiles.length,
+      savedRuleEvaluations: 0,
+      savedAiCalls: 0,
+    };
 
-    const precheckOutcome = await runSingleRuleWithGuard(
-      {
-        ruleName: "deterministic-precheck",
-        run: () =>
-          runDeterministicPrecheck(safeFiles, {
-            customPlaceholders: combinedPlaceholders,
-            customIgnores: combinedIgnores,
-            repositoryId,
-          }),
-      },
-      effectiveRuleTimeoutMs,
-    );
-    if (precheckOutcome.skipped) {
-      skippedRules.push(precheckOutcome.skipped);
-      logger.warn(`[Scanner] ${precheckOutcome.skipped.detail}`);
-    }
-    const deterministicFindings = precheckOutcome.findings;
+    const fileCacheEnabled =
+      timeoutOptions?.useFileCache !== false &&
+      (Boolean(timeoutOptions?.fileCacheDeps) || isCacheBackendConfigured());
 
-    const notebookInspection = inspectNotebooks(safeFiles, {
-      repositoryId,
-      customPlaceholders: combinedPlaceholders,
-    });
-    const skippedNotebookFilenames = new Set<string>();
-    for (const sn of notebookInspection.skippedNotebooks) {
-      if (sn.reason === "oversized-notebook" || sn.reason === "malformed-notebook") {
-        skippedNotebookFilenames.add(sn.filename);
-        addSkippedFile(sn.filename, sn.reason);
-      }
-      logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
-    }
+    let filesToProcess = safeFiles;
+    let rawFilesToProcess = files;
+    let cachedFileFindings: ScanFinding[] = [];
+    let cacheDescriptors = new Map<string, FileCacheKeyDescriptor>();
+    const cachedFilenameSet = new Set<string>();
 
-    // Source maps are frequently single-line JSON and live in build directories, so
-    // inspect raw `files` prior to long-line filtering (#2996).
-    const sourceMapInspection = inspectSourceMaps(files, {
-      repositoryId,
-      customPlaceholders: combinedPlaceholders,
-    });
-    for (const sm of sourceMapInspection.skippedMaps) {
-      addSkippedFile(sm.filename, sm.notice);
-      logger.warn(`[Scanner] ${sm.notice}`);
-    }
-
-    const logInspection = inspectLogFiles(safeFiles, {
-      repositoryId,
-      customPlaceholders: combinedPlaceholders,
-    });
-    for (const sl of logInspection.skippedLogs) {
-      addSkippedFile(sl.filename, sl.notice);
-      logger.warn(`[Scanner] ${sl.notice}`);
-    }
-
-    const mailArchiveInspection = inspectMailArchives(files, {
-      repositoryId,
-      customPlaceholders: combinedPlaceholders,
-    });
-    for (const ma of mailArchiveInspection.skippedArchives) {
-      addSkippedFile(ma.filename, ma.notice);
-      logger.warn(`[Scanner] ${ma.notice}`);
-    }
-
-    const guardedRuleSuite = await withSpan("rule.scan", async (ruleSpan) => {
-      ruleSpan.setAttribute("secureflow.repository_id", repositoryId);
-      ruleSpan.setAttribute("secureflow.files_scanned", files.length);
-      const suite = await runDeterministicRulesWithGuard(
-        [
-          {
-            ruleName: "dependency-rules",
-            run: () => runDependencySecurityRules(files, { repositoryId }),
+    if (fileCacheEnabled && safeFiles.length > 0) {
+      const tenantId = resolveCacheTenantId({
+        tenantId: timeoutOptions?.tenantId,
+        installationId: timeoutOptions?.installationId,
+        repositoryId,
+      });
+      const partition = await partitionFilesByContentCache(
+        {
+          tenantId,
+          files: safeFiles,
+          rulesetVersion: timeoutOptions?.rulesetVersion,
+          policyVersion: timeoutOptions?.policyVersion,
+          promptVersion: timeoutOptions?.promptVersion ?? this.lastPromptVersion,
+          activePolicies,
+          disabledRules: timeoutOptions?.disabledRules,
+          customIgnores: combinedIgnores,
+          customPlaceholders: combinedPlaceholders,
+          detectionConfig: {
+            contextLines: effectiveContextLines,
+            maxChunkChars: MAX_COMBINED_LENGTH,
+            maxChunkTokens: MAX_CHUNK_TOKENS,
+            maxDiffChars: MAX_TOTAL_DIFF_CHARS,
+            model: timeoutOptions?.model ?? null,
           },
-          {
-            ruleName: "workflow-rules",
-            run: () => runWorkflowSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "iac-rules",
-            run: () => runIacSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "license-rules",
-            run: () => runLicenseSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "pattern-rules",
-            run: () => runPatternSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "unicode-rules",
-            run: () => runUnicodeSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "obfuscation-rules",
-            run: () => runObfuscationSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "outbound-rules",
-            run: () => runOutboundSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "sensitive-file-rules",
-            run: () => runSensitiveFileRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "weak-crypto-rules",
-            run: () => runWeakCryptoRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "redos-rules",
-            run: () => runRedosSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "path-traversal-rules",
-            run: () => runPathTraversalRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "jwt-rules",
-            run: () => runJwtSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "api-artifact-rules",
-            run: () =>
-              runApiCollectionHarRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "pii-rules",
-            run: () =>
-              runPiiSecurityRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "graphql-rules",
-            run: () => runGraphqlSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "ci-pipeline-rules",
-            run: () =>
-              runCiPipelineSecurityRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "submodule-rules",
-            run: () => runSubmoduleSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "ansible-serverless-rules",
-            run: () => runAnsibleServerlessRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "mobile-config-rules",
-            run: () => runMobileConfigRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "frontend-rules",
-            run: () => runFrontendSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "cloud-provider-rules",
-            run: () =>
-              runCloudProviderRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "saas-token-rules",
-            run: () =>
-              runSaasTokenRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "payment-gateway-rules",
-            run: () =>
-              runPaymentGatewayRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "user-dump-rules",
-            run: () => runUserDumpRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "framework-config-rules",
-            run: () =>
-              runFrameworkConfigRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "social-gaming-secrets-rules",
-            run: () =>
-              runSocialGamingSecretRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "framework-secrets-rules",
-            run: () =>
-              runFrameworkSecretRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "credential-file-rules",
-            run: () =>
-              runCredentialFileRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "dns-cdn-rules",
-            run: () =>
-              runDnsCdnRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "broker-search-rules",
-            run: () =>
-              runBrokerSearchRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "auth-cms-secrets-rules",
-            run: () =>
-              runAuthCmsSecretRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "crypto-exchange-rules",
-            run: () =>
-              runCryptoExchangeRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "data-platform-rules",
-            run: () =>
-              runDataPlatformRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "registry-token-rules",
-            run: () =>
-              runRegistryTokenRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "ai-platform-key-rules",
-            run: () =>
-              runAiPlatformKeyRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "monitoring-key-rules",
-            run: () =>
-              runMonitoringAdminKeyRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "presigned-url-rules",
-            run: () =>
-              runPresignedUrlSecurityRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "ide-config-rules",
-            run: () =>
-              inspectIdeConfigs(files, { repositoryId, customPlaceholders: combinedPlaceholders })
-                .findings,
-          },
-          {
-            ruleName: "log-file-rules",
-            run: () =>
-              inspectLogFiles(files, { repositoryId, customPlaceholders: combinedPlaceholders })
-                .findings,
-          },
-          {
-            ruleName: "iot-embedded-rules",
-            run: () =>
-              runIotEmbeddedRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "data-science-credential-rules",
-            run: () =>
-              runDataScienceCredentialRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "legacy-credential-rules",
-            run: () =>
-              inspectLegacyCredentials(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "history-file-rules",
-            run: () =>
-              inspectHistoryFiles(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "webserver-rules",
-            run: () => runWebServerConfigRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "grpc-rules",
-            run: () => runGrpcSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "docker-auth-rules",
-            run: () =>
-              runDockerAuthConfigRules(files, {
-                repositoryId,
-                customPlaceholders: combinedPlaceholders,
-              }),
-          },
-          {
-            ruleName: "password-manager-rules",
-            run: () => runPasswordManagerExportRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "dependency-confusion-rules",
-            run: () => runDependencyConfusionRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "android-manifest-rules",
-            run: () => runAndroidManifestRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "websocket-security-rules",
-            run: () => runWebSocketSecurityRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "missing-auth-route-rules",
-            run: () => runMissingAuthRouteRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "mass-assignment-rules",
-            run: () => runMassAssignmentRules(files, { repositoryId }),
-          },
-          {
-            ruleName: "helper-context-rules",
-            run: () =>
-              runHelperContextSecurityRules(safeFiles, {
-                repositoryId,
-                depth: timeoutOptions?.helperContextDepth,
-                maxTokens: timeoutOptions?.helperContextMaxTokens,
-                relatedFiles: timeoutOptions?.relatedFiles,
-                resolveFileContent: timeoutOptions?.resolveFileContent,
-                workspaceRoot: timeoutOptions?.workspaceRoot,
-              }),
-          },
-        ],
-        { budgetMs: effectiveRuleTimeoutMs },
+          deterministicOnly,
+        },
+        timeoutOptions?.fileCacheDeps,
       );
-      ruleSpan.setAttribute("secureflow.findings_count", suite.findings.length);
-      ruleSpan.setAttribute("secureflow.rules_skipped", suite.skippedRules.length);
-      return suite;
-    });
 
-    skippedRules.push(...guardedRuleSuite.skippedRules);
-    this.lastSkippedRules = skippedRules;
+      this.lastFileCacheStats = partition.stats;
+      cachedFileFindings = partition.cachedFindings;
+      cacheDescriptors = partition.descriptorsByFilename;
+      for (const cf of partition.cachedFiles) {
+        cachedFilenameSet.add(cf.filename);
+        analyzedFiles.push(cf.filename);
+      }
+      filesToProcess = partition.uncachedFiles;
+      rawFilesToProcess = files.filter((f) => !cachedFilenameSet.has(f.filename));
+    }
 
-    // Deterministic dependency security checks for manifests (#2003).
-    const dependencyFindings = runDependencySecurityRules(safeFiles, { repositoryId });
-    // Deterministic workflow security rules for files under .github/workflows/ (#2002).
-    const workflowFindings = runWorkflowSecurityRules(safeFiles, { repositoryId });
-    // Deterministic infrastructure-as-code rules for Dockerfile, Kubernetes, Terraform (#2004).
-    const iacFindings = runIacSecurityRules(safeFiles, { repositoryId });
-    // Deterministic license compliance rules for dependencies (#2093).
-    const licenseFindings = runLicenseSecurityRules(safeFiles, { repositoryId });
-    // Deterministic pattern security rules for dangerous APIs (#2088).
-    const patternFindings = runPatternSecurityRules(safeFiles, { repositoryId });
-    // Deterministic hidden Unicode / Trojan Source rules (#2089).
-    const unicodeFindings = runUnicodeSecurityRules(safeFiles, { repositoryId });
-    // Deterministic obfuscation detection rules (#2090).
-    const obfuscationFindings = runObfuscationSecurityRules(safeFiles, { repositoryId });
-    // Deterministic outbound-destination rules (#2091).
-    const outboundFindings = runOutboundSecurityRules(safeFiles, { repositoryId });
-    // Deterministic sensitive filename rules (#2092).
-    const sensitiveFileFindings = runSensitiveFileRules(safeFiles, { repositoryId });
-    // Deterministic weak cryptography rules (#2131).
-    const weakCryptoFindings = runWeakCryptoRules(safeFiles, { repositoryId });
-    // Deterministic ReDoS detection rules (#2132).
-    const redosFindings = runRedosSecurityRules(safeFiles, { repositoryId });
-    // Deterministic path traversal & zip slip rules (#2133).
-    const pathTraversalFindings = runPathTraversalRules(safeFiles, { repositoryId });
-    // Deterministic JWT misuse detection rules (#2134).
-    const jwtFindings = runJwtSecurityRules(safeFiles, { repositoryId });
-    const allDeterministicFindings = [
-      ...deterministicFindings,
-      ...guardedRuleSuite.findings,
-      ...notebookInspection.findings,
-      ...sourceMapInspection.findings,
-      ...logInspection.findings,
-      ...mailArchiveInspection.findings,
-    ];
+    let deterministicFindings: ScanFinding[] = [];
+    let notebookInspection: ReturnType<typeof inspectNotebooks> = {
+      findings: [],
+      skippedNotebooks: [],
+    };
+    let sourceMapInspection: ReturnType<typeof inspectSourceMaps> = {
+      findings: [],
+      skippedMaps: [],
+    };
+    let logInspection: ReturnType<typeof inspectLogFiles> = {
+      findings: [],
+      skippedLogs: [],
+    };
+    let mailArchiveInspection: ReturnType<typeof inspectMailArchives> = {
+      findings: [],
+      skippedArchives: [],
+    };
+    const skippedNotebookFilenames = new Set<string>();
+    let allDeterministicFindings: ScanFinding[] = [];
+
+    if (filesToProcess.length > 0) {
+      const precheckOutcome = await runSingleRuleWithGuard(
+        {
+          ruleName: "deterministic-precheck",
+          run: () =>
+            runDeterministicPrecheck(filesToProcess, {
+              customPlaceholders: combinedPlaceholders,
+              customIgnores: combinedIgnores,
+              repositoryId,
+            }),
+        },
+        effectiveRuleTimeoutMs,
+      );
+      if (precheckOutcome.skipped) {
+        skippedRules.push(precheckOutcome.skipped);
+        logger.warn(`[Scanner] ${precheckOutcome.skipped.detail}`);
+      }
+      deterministicFindings = precheckOutcome.findings;
+
+      notebookInspection = inspectNotebooks(filesToProcess, {
+        repositoryId,
+        customPlaceholders: combinedPlaceholders,
+      });
+      for (const sn of notebookInspection.skippedNotebooks) {
+        if (sn.reason === "oversized-notebook" || sn.reason === "malformed-notebook") {
+          skippedNotebookFilenames.add(sn.filename);
+          addSkippedFile(sn.filename, sn.reason);
+        }
+        logger.warn(`[Scanner] Notebook skipped (${sn.reason}): ${sn.filename} — ${sn.detail}`);
+      }
+
+      // Source maps are frequently single-line JSON and live in build directories, so
+      // inspect raw uncached `files` prior to long-line filtering (#2996).
+      sourceMapInspection = inspectSourceMaps(rawFilesToProcess, {
+        repositoryId,
+        customPlaceholders: combinedPlaceholders,
+      });
+      for (const sm of sourceMapInspection.skippedMaps) {
+        addSkippedFile(sm.filename, sm.notice);
+        logger.warn(`[Scanner] ${sm.notice}`);
+      }
+
+      logInspection = inspectLogFiles(filesToProcess, {
+        repositoryId,
+        customPlaceholders: combinedPlaceholders,
+      });
+            for (const sl of logInspection.skippedLogs) {
+        addSkippedFile(sl.filename, sl.notice);
+        logger.warn(`[Scanner] ${sl.notice}`);
+      }
+
+      mailArchiveInspection = inspectMailArchives(rawFilesToProcess, {
+        repositoryId,
+        customPlaceholders: combinedPlaceholders,
+      });
+      for (const ma of mailArchiveInspection.skippedArchives) {
+        addSkippedFile(ma.filename, ma.notice);
+        logger.warn(`[Scanner] ${ma.notice}`);
+      }
+
+      const guardedRuleSuite = await withSpan("rule.scan", async (ruleSpan) => {
+        ruleSpan.setAttribute("secureflow.repository_id", repositoryId);
+        ruleSpan.setAttribute("secureflow.files_scanned", rawFilesToProcess.length);
+        const suite = await runDeterministicRulesWithGuard(
+          [
+            {
+              ruleName: "dependency-rules",
+              run: () => runDependencySecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "workflow-rules",
+              run: () => runWorkflowSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "iac-rules",
+              run: () => runIacSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "license-rules",
+              run: () => runLicenseSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "pattern-rules",
+              run: () => runPatternSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "unicode-rules",
+              run: () => runUnicodeSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "obfuscation-rules",
+              run: () => runObfuscationSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "outbound-rules",
+              run: () => runOutboundSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "sensitive-file-rules",
+              run: () => runSensitiveFileRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "weak-crypto-rules",
+              run: () => runWeakCryptoRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "redos-rules",
+              run: () => runRedosSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "path-traversal-rules",
+              run: () => runPathTraversalRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "jwt-rules",
+              run: () => runJwtSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "api-artifact-rules",
+              run: () =>
+                runApiCollectionHarRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "pii-rules",
+              run: () =>
+                runPiiSecurityRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "graphql-rules",
+              run: () => runGraphqlSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "ci-pipeline-rules",
+              run: () =>
+                runCiPipelineSecurityRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "submodule-rules",
+              run: () => runSubmoduleSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "ansible-serverless-rules",
+              run: () => runAnsibleServerlessRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "mobile-config-rules",
+              run: () => runMobileConfigRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "frontend-rules",
+              run: () => runFrontendSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "cloud-provider-rules",
+              run: () =>
+                runCloudProviderRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "saas-token-rules",
+              run: () =>
+                runSaasTokenRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "payment-gateway-rules",
+              run: () =>
+                runPaymentGatewayRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "user-dump-rules",
+              run: () => runUserDumpRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "framework-config-rules",
+              run: () =>
+                runFrameworkConfigRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "social-gaming-secrets-rules",
+              run: () =>
+                runSocialGamingSecretRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "framework-secrets-rules",
+              run: () =>
+                runFrameworkSecretRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "credential-file-rules",
+              run: () =>
+                runCredentialFileRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "dns-cdn-rules",
+              run: () =>
+                runDnsCdnRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "broker-search-rules",
+              run: () =>
+                runBrokerSearchRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "auth-cms-secrets-rules",
+              run: () =>
+                runAuthCmsSecretRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "crypto-exchange-rules",
+              run: () =>
+                runCryptoExchangeRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "data-platform-rules",
+              run: () =>
+                runDataPlatformRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "registry-token-rules",
+              run: () =>
+                runRegistryTokenRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "ai-platform-key-rules",
+              run: () =>
+                runAiPlatformKeyRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "monitoring-key-rules",
+              run: () =>
+                runMonitoringAdminKeyRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "presigned-url-rules",
+              run: () =>
+                runPresignedUrlSecurityRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "ide-config-rules",
+              run: () =>
+                inspectIdeConfigs(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }).findings,
+            },
+            {
+              ruleName: "log-file-rules",
+              run: () =>
+                inspectLogFiles(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }).findings,
+            },
+            {
+              ruleName: "iot-embedded-rules",
+              run: () =>
+                runIotEmbeddedRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "data-science-credential-rules",
+              run: () =>
+                runDataScienceCredentialRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "legacy-credential-rules",
+              run: () =>
+                inspectLegacyCredentials(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "history-file-rules",
+              run: () =>
+                inspectHistoryFiles(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "webserver-rules",
+              run: () => runWebServerConfigRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "grpc-rules",
+              run: () => runGrpcSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "docker-auth-rules",
+              run: () =>
+                runDockerAuthConfigRules(rawFilesToProcess, {
+                  repositoryId,
+                  customPlaceholders: combinedPlaceholders,
+                }),
+            },
+            {
+              ruleName: "password-manager-rules",
+              run: () => runPasswordManagerExportRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "dependency-confusion-rules",
+              run: () => runDependencyConfusionRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "android-manifest-rules",
+              run: () => runAndroidManifestRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "websocket-security-rules",
+              run: () => runWebSocketSecurityRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "missing-auth-route-rules",
+              run: () => runMissingAuthRouteRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "mass-assignment-rules",
+              run: () => runMassAssignmentRules(rawFilesToProcess, { repositoryId }),
+            },
+            {
+              ruleName: "helper-context-rules",
+              run: () =>
+                runHelperContextSecurityRules(safeFiles, {
+                  repositoryId,
+                  depth: timeoutOptions?.helperContextDepth,
+                  maxTokens: timeoutOptions?.helperContextMaxTokens,
+                  relatedFiles: timeoutOptions?.relatedFiles,
+                  resolveFileContent: timeoutOptions?.resolveFileContent,
+                  workspaceRoot: timeoutOptions?.workspaceRoot,
+                }),
+            },
+          ],
+          { budgetMs: effectiveRuleTimeoutMs },
+        );
+        ruleSpan.setAttribute("secureflow.findings_count", suite.findings.length);
+        ruleSpan.setAttribute("secureflow.rules_skipped", suite.skippedRules.length);
+        return suite;
+      });
+
+      skippedRules.push(...guardedRuleSuite.skippedRules);
+      this.lastSkippedRules = skippedRules;
+
+      allDeterministicFindings = [
+        ...deterministicFindings,
+        ...guardedRuleSuite.findings,
+        ...notebookInspection.findings,
+        ...sourceMapInspection.findings,
+        ...logInspection.findings,
+        ...mailArchiveInspection.findings,
+      ];
+    } else {
+      this.lastSkippedRules = skippedRules;
+    }
 
     const deterministicFilesWithSecrets = new Set(deterministicFindings.map((f) => f.fileLocation));
 
     const { skippedByDefault, skippedCount, exemptSecretFiles } = resolveDefaultSkippedFiles(
-      safeFiles,
+      filesToProcess,
       combinedIgnores,
       {
         includeDefaults: ignoreOptions?.includeDefaults,
@@ -1208,7 +1291,7 @@ export class ArmorIQScanner {
     this.lastDefaultSkippedCount = skippedCount;
     this.lastDefaultSkippedFiles = Array.from(skippedByDefault);
 
-    for (const file of safeFiles) {
+    for (const file of filesToProcess) {
       if (deadlineExceeded()) {
         deadlineHit = true;
         console.warn(
@@ -1857,8 +1940,36 @@ export class ArmorIQScanner {
       proximityLines: effectiveDedupProximityLines,
     });
     this.lastMergeDecisions = dedupResult.mergeDecisions;
+
+    // Persist newly scanned per-file results to the content-addressed cache (#3275)
+    if (fileCacheEnabled && filesToProcess.length > 0 && skippedRules.length === 0) {
+      const skippedNames = new Set(skippedFiles.map((s) => s.filename));
+      await Promise.all(
+        filesToProcess.map(async (scannedFile) => {
+          if (
+            skippedNames.has(scannedFile.filename) ||
+            excludedFiles.includes(scannedFile.filename)
+          ) {
+            return;
+          }
+          const desc = cacheDescriptors.get(scannedFile.filename);
+          if (!desc) return;
+          const perFileFindings = dedupResult.findings.filter(
+            (f) => f.fileLocation === scannedFile.filename,
+          );
+          await setCachedFileScanResult(
+            desc,
+            perFileFindings,
+            { ttlSeconds: timeoutOptions?.cacheTtlSeconds },
+            timeoutOptions?.fileCacheDeps,
+          );
+        }),
+      );
+    }
+
+    const mergedWithCached = [...dedupResult.findings, ...cachedFileFindings];
     const combinedFindings = tagShadowFindings(
-      applyPolicySeverityOverrides(dedupResult.findings, activePolicies),
+      applyPolicySeverityOverrides(mergedWithCached, activePolicies),
       activePolicies,
     ).map((finding) => ({
       ...finding,

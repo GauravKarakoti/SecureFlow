@@ -306,6 +306,7 @@ import {
   scanDetectionConfig,
   type StoredHunkHashRecord,
 } from "./scan-cache";
+import { resolveCacheTenantId } from "./file-scan-cache";
 import { getPolicyVersion } from "@/lib/policies/policy-cache";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
@@ -719,7 +720,14 @@ export async function processScanJob(
     }
   }
 
+  const tenantId = resolveCacheTenantId({
+    installationId,
+    repositoryId,
+    userId,
+  });
+
   const cacheHash = computeScanCacheHash({
+    tenantId,
     files: fileChanges,
     activePolicies: effectiveActivePolicies,
     policyVersion,
@@ -820,6 +828,7 @@ export async function processScanJob(
     allFindings = cachedFindings.map((f) => ({ ...f }));
     allAnalyzedFiles = fileChanges.map((f) => f.filename);
     const fullHitDescriptors = buildHunkHashDescriptors({
+      tenantId,
       files: scannableFileChanges,
       activePolicies: effectiveActivePolicies,
       policyVersion,
@@ -859,6 +868,7 @@ export async function processScanJob(
   } else {
     const hunkPartition = await partitionFileChangesByHunkCache(
       {
+        tenantId,
         files: scannableFileChanges,
         activePolicies: effectiveActivePolicies,
         policyVersion,
