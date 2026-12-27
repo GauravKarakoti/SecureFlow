@@ -170,3 +170,34 @@ export function validateProviderPayload(
 
   return { valid: errors.length === 0, errors };
 }
+
+export async function executeWithHalfOpenProbe<T>(
+  breaker: ProviderCircuitBreaker,
+  provider: IntegrationProvider | string,
+  fn: () => Promise<T>,
+  nowMs = Date.now(),
+): Promise<{
+  executed: boolean;
+  state: CircuitState;
+  retryAfterMs: number;
+  result?: T;
+  error?: string;
+}> {
+  const attempt = breaker.canAttempt(provider, nowMs);
+  if (!attempt.allowed) {
+    return { executed: false, state: attempt.state, retryAfterMs: attempt.retryAfterMs };
+  }
+  try {
+    const result = await fn();
+    breaker.recordSuccess(provider);
+    return { executed: true, state: "CLOSED", retryAfterMs: 0, result };
+  } catch (err) {
+    const nextState = breaker.recordFailure(provider, nowMs);
+    return {
+      executed: true,
+      state: nextState,
+      retryAfterMs: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
