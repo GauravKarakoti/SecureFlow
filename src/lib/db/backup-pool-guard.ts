@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { computeBackupManifestRootDigest } from "./pool-backup-integrity";
 
 export interface BackupChunkSpec {
   chunkId: string;
@@ -137,5 +138,25 @@ export function evaluatePoolSaturationGuard(
     headroom,
     admitWork: true,
     recommendedBackoffMs: 0,
+  };
+}
+
+export function verifyBackupManifestWithRootHash(
+  manifest: BackupManifest,
+  expectedRootDigest: string,
+  options: { expectedSchemaVersion?: string } = {},
+): BackupManifestVerificationResult & {
+  computedRootDigest: string;
+  rootDigestMatches: boolean;
+} {
+  const base = verifyBackupManifestIntegrity(manifest, options);
+  const computedRootDigest = computeBackupManifestRootDigest(manifest);
+  const rootDigestMatches =
+    computedRootDigest === expectedRootDigest.trim().toLowerCase();
+  return {
+    ...base,
+    valid: base.valid && rootDigestMatches,
+    computedRootDigest,
+    rootDigestMatches,
   };
 }
