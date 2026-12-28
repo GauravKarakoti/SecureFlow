@@ -33,9 +33,7 @@ describe("cursor-hmac-guard", () => {
       secret,
       { ttlMs: 1000, nowMs },
     );
-    expect(
-      verifyPaginationCursor(expired, secret, { nowMs: nowMs + 5000 }).reason,
-    ).toBe("EXPIRED");
+    expect(verifyPaginationCursor(expired, secret, { nowMs: nowMs + 5000 }).reason).toBe("EXPIRED");
   });
 
   it("injects RFC 8594 Deprecation and Sunset headers via withDeprecation without overwriting custom headers", async () => {
@@ -53,7 +51,7 @@ describe("cursor-hmac-guard", () => {
           headers: { Sunset: "Wed, 01 Jan 2028 00:00:00 GMT" },
         }),
       {
-        sunset: "2027-01-15T00:00:00Z",
+        sunsetAt: "2027-01-15T00:00:00Z",
       },
     );
 

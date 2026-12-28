@@ -5,7 +5,7 @@ info:
     SecureFlow is a GitHub App that provides automated security scanning for pull requests.
     This API enables programmatic access to findings, repositories, SBOM scanning, and more.
 
-    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://secureflow-docs.netlify.app/api-versioning).
+    For versioning and breaking change lifecycle rules, consult our [API Versioning and Deprecation Policy](https://secureflow-docs.netlify.app/api-versioning) (source: [docs/api-versioning.md](docs/api-versioning.md)).
     Deprecated routes emit RFC 8594 `Deprecation` and `Sunset` headers alongside `Link: <...>; rel="successor-version"`.
   version: 1.0.0
   contact:
@@ -4248,6 +4248,596 @@ paths:
         "409":
           description: Request already reviewed
 
+  /api/admin/security/events:
+    get:
+      summary: Get webhook security rejection summary and recent events
+      description: Returns 24h/7d/all-time webhook signature rejection counts, unique source counts, reason breakdown, alert threshold configuration, and recent events. Requires OWNER or ADMIN role with webhooks:read permission.
+      operationId: getAdminSecurityEvents
+      tags:
+        - Admin
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Webhook security event summary and recent events
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total24h
+                  - total7d
+                  - totalAllTime
+                  - uniqueSources24h
+                  - reasonBreakdown
+                  - recentEvents
+                  - thresholdConfig
+                  - thresholdExceeded
+                properties:
+                  total24h:
+                    type: integer
+                  total7d:
+                    type: integer
+                  totalAllTime:
+                    type: integer
+                  uniqueSources24h:
+                    type: integer
+                  reasonBreakdown:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        reason:
+                          type: string
+                        count:
+                          type: integer
+                  recentEvents:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        type:
+                          type: string
+                        sourceHash:
+                          type: string
+                        reason:
+                          type: string
+                        deliveryId:
+                          type: string
+                          nullable: true
+                        eventType:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+                  thresholdConfig:
+                    type: object
+                    properties:
+                      threshold:
+                        type: integer
+                      windowSeconds:
+                        type: integer
+                      enabled:
+                        type: boolean
+                  thresholdExceeded:
+                    type: boolean
+        "403":
+          description: Forbidden (Admin or Owner role with webhooks:read required)
+
+  /api/auth/sso/login:
+    get:
+      summary: Initiate enterprise SSO login (OIDC or SAML)
+      description: Validates organization SSO availability, issues a signed HttpOnly state cookie, and redirects the browser to the configured OIDC authorization endpoint or SAML 2.0 SSO endpoint.
+      operationId: initiateSsoLogin
+      tags:
+        - Auth
+      parameters:
+        - in: query
+          name: org
+          required: false
+          description: Organization slug whose SSO configuration should be used
+          schema:
+            type: string
+            default: default
+        - in: query
+          name: callbackUrl
+          required: false
+          description: Relative application path to redirect to after successful SSO authentication
+          schema:
+            type: string
+            default: /dashboard
+      responses:
+        "307":
+          description: Redirect to the identity provider login URL with signed sf_sso_state cookie
+        "400":
+          description: SAML SSO URL is not configured
+        "403":
+          description: SSO is not enabled for this organization
+
+  /api/auth/sso/callback:
+    get:
+      summary: Handle OIDC SSO authorization code callback
+      description: Exchanges the authorization code with the OIDC token endpoint, verifies the ID token signature/claims against the signed state cookie nonce, provisions the user session, and redirects to callbackUrl.
+      operationId: handleOidcSsoCallback
+      tags:
+        - Auth
+      parameters:
+        - in: query
+          name: code
+          required: false
+          description: Authorization code returned by the OIDC identity provider
+          schema:
+            type: string
+        - in: query
+          name: state
+          required: false
+          description: Anti-CSRF state token matching the sf_sso_state cookie
+          schema:
+            type: string
+        - in: query
+          name: error
+          required: false
+          description: Optional error code returned by the identity provider
+          schema:
+            type: string
+        - in: query
+          name: org
+          required: false
+          description: Organization slug override when state cookie is inspected
+          schema:
+            type: string
+        - in: cookie
+          name: sf_sso_state
+          required: false
+          description: Signed SSO state and nonce cookie issued by /api/auth/sso/login
+          schema:
+            type: string
+      responses:
+        "307":
+          description: Redirect to destination application URL on successful authentication
+        "401":
+          description: Invalid state, IdP error, token exchange failure, or invalid ID token
+        "403":
+          description: OIDC SSO is not enabled
+    post:
+      summary: Handle SAML 2.0 Assertion Consumer Service (ACS) callback
+      description: Verifies an incoming SAMLResponse XML assertion (application/x-www-form-urlencoded or application/json), maps group claims to SecureFlow roles, creates a login ticket, and issues a 303 redirect.
+      operationId: handleSamlSsoCallback
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                SAMLResponse:
+                  type: string
+                RelayState:
+                  type: string
+                org:
+                  type: string
+          application/json:
+            schema:
+              type: object
+              properties:
+                SAMLResponse:
+                  type: string
+                RelayState:
+                  type: string
+                org:
+                  type: string
+      responses:
+        "303":
+          description: Redirect (See Other) to destination application URL after SAML verification
+        "401":
+          description: SAML assertion verification failed
+        "403":
+          description: SAML SSO is not enabled
+
+  /api/extension/pr-summary:
+    options:
+      summary: CORS preflight for browser extension PR summary endpoint
+      description: Returns CORS headers allowing browser extension and github.com origins to call GET /api/extension/pr-summary.
+      operationId: optionsExtensionPrSummary
+      tags:
+        - Extension
+      responses:
+        "204":
+          description: Preflight response with CORS headers
+    get:
+      summary: Fetch compact PR scan summary for browser extension
+      description: Returns policy verdict, severity counts, top three finding metadata entries (excluding code snippets), and a Mission Control link for an actively connected repository. Requires scans:read scope.
+      operationId: getExtensionPrSummary
+      tags:
+        - Extension
+      security:
+        - bearerAuth: []
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: repository
+          required: true
+          description: Repository full name in owner/repo format
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        - in: query
+          name: pr
+          required: true
+          description: Positive integer pull request number
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Pull request scan summary (or pending status when unscanned)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - connected
+                  - scanned
+                  - repository
+                  - prNumber
+                  - verdict
+                  - status
+                  - riskScore
+                  - severityCounts
+                  - totalFindings
+                  - topFindings
+                  - missionControlUrl
+                properties:
+                  connected:
+                    type: boolean
+                  scanned:
+                    type: boolean
+                  repository:
+                    type: string
+                  prNumber:
+                    type: integer
+                  verdict:
+                    type: string
+                  status:
+                    type: string
+                  riskScore:
+                    type: number
+                  scannedAt:
+                    type: string
+                    format: date-time
+                  severityCounts:
+                    type: object
+                    properties:
+                      CRITICAL:
+                        type: integer
+                      HIGH:
+                        type: integer
+                      MEDIUM:
+                        type: integer
+                      LOW:
+                        type: integer
+                      INFO:
+                        type: integer
+                  totalFindings:
+                    type: integer
+                  topFindings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        type:
+                          type: string
+                        severity:
+                          type: string
+                        fileLocation:
+                          type: string
+                        lineStart:
+                          type: integer
+                          nullable: true
+                        lineEnd:
+                          type: integer
+                          nullable: true
+                  missionControlUrl:
+                    type: string
+                    format: uri
+        "400":
+          description: Missing or invalid repository or pr query parameter
+        "401":
+          description: Invalid or expired API token
+        "403":
+          description: Insufficient token scope (requires scans:read)
+        "404":
+          description: Repository is not connected to the authenticated account
+
+  /api/settings/sessions:
+    get:
+      summary: List active tracked sessions for the authenticated user
+      description: Returns the current session ID and all active session records with masked IP prefixes and timestamps.
+      operationId: listUserSessions
+      tags:
+        - Settings
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Active user sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - currentSessionId
+                  - sessions
+                properties:
+                  currentSessionId:
+                    type: string
+                    nullable: true
+                  sessions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        userAgent:
+                          type: string
+                        ipPrefix:
+                          type: string
+                          nullable: true
+                        createdAt:
+                          type: string
+                          format: date-time
+                        lastSeenAt:
+                          type: string
+                          format: date-time
+                        expires:
+                          type: string
+                          format: date-time
+                        isCurrent:
+                          type: boolean
+        "401":
+          description: Unauthorized
+    delete:
+      summary: Revoke all active sessions for the authenticated user
+      description: Revokes all tracked user sessions, invalidates cached session tokens, and records a SESSION_REVOKED_ALL audit log entry.
+      operationId: revokeAllUserSessions
+      tags:
+        - Settings
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: Sessions revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - revokedCount
+                  - revokedCurrent
+                properties:
+                  success:
+                    type: boolean
+                  revokedCount:
+                    type: integer
+                  revokedCurrent:
+                    type: boolean
+        "401":
+          description: Unauthorized
+
+  /api/settings/sessions/{id}:
+    delete:
+      summary: Revoke a specific session for the authenticated user
+      description: Revokes a single tracked session belonging to the authenticated user and records a SESSION_REVOKED audit log entry.
+      operationId: revokeUserSessionById
+      tags:
+        - Settings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: Tracked session identifier to revoke
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - revokedCurrent
+                properties:
+                  success:
+                    type: boolean
+                  revokedCurrent:
+                    type: boolean
+        "400":
+          description: Session ID is required
+        "401":
+          description: Unauthorized
+        "404":
+          description: Session not found or already revoked
+
+  /api/settings/sso:
+    get:
+      summary: Get enterprise SSO configuration for an organization
+      description: Retrieves the sanitized organization SSO configuration (secret values redacted as hasClientSecret). Requires settings:read permission.
+      operationId: getSsoSettings
+      tags:
+        - Settings
+      security:
+        - sessionAuth: []
+      parameters:
+        - in: query
+          name: org
+          required: false
+          description: Organization slug (defaults to default)
+          schema:
+            type: string
+            default: default
+      responses:
+        "200":
+          description: Organization SSO configuration view (or null if unconfigured)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - config
+                properties:
+                  config:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (requires settings:read permission)
+    put:
+      summary: Create or update enterprise SSO configuration
+      description: Saves organization OIDC or SAML 2.0 SSO configuration and encrypted secrets. Requires settings:edit permission.
+      operationId: upsertSsoSettings
+      tags:
+        - Settings
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+                - providerType
+                - displayName
+                - issuer
+              properties:
+                organizationSlug:
+                  type: string
+                enabled:
+                  type: boolean
+                providerType:
+                  type: string
+                  enum: [oidc, saml]
+                displayName:
+                  type: string
+                issuer:
+                  type: string
+                ssoUrl:
+                  type: string
+                  nullable: true
+                tokenUrl:
+                  type: string
+                  nullable: true
+                jwksUri:
+                  type: string
+                  nullable: true
+                clientId:
+                  type: string
+                  nullable: true
+                clientSecret:
+                  type: string
+                  nullable: true
+                samlCertificatePem:
+                  type: string
+                  nullable: true
+                audience:
+                  type: string
+                  nullable: true
+                groupClaimName:
+                  type: string
+                groupRoleMappings:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      group:
+                        type: string
+                      role:
+                        type: string
+                defaultRole:
+                  type: string
+                allowGithubFallback:
+                  type: boolean
+      responses:
+        "200":
+          description: Saved SSO configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - config
+                properties:
+                  ok:
+                    type: boolean
+                  config:
+                    type: object
+                    additionalProperties: true
+        "400":
+          description: Invalid SSO configuration payload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (requires settings:edit permission)
+    post:
+      summary: Test saved enterprise SSO identity provider connectivity
+      description: Tests the persisted OIDC discovery/JWKS or SAML metadata configuration for an organization. Requires settings:edit permission.
+      operationId: testSsoSettingsConnection
+      tags:
+        - Settings
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                organizationSlug:
+                  type: string
+                  default: default
+      responses:
+        "200":
+          description: SSO connection test succeeded
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - message
+                properties:
+                  ok:
+                    type: boolean
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties: true
+        "400":
+          description: SSO connection test failed or SSO configuration is missing
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (requires settings:edit permission)
+
 tags:
   - name: SBOM
     description: Software Bill of Materials scanning
@@ -4277,3 +4867,9 @@ tags:
     description: Security policy configuration and effectiveness analysis
   - name: Privacy
     description: Self-service account data export and deletion
+  - name: Auth
+    description: Enterprise SSO authentication flows
+  - name: Extension
+    description: Browser extension integrations
+  - name: Settings
+    description: User session and organization SSO management
