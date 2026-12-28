@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.8.0
+
+### Minor Changes
+
+- a0b31cb: feat(actions): add server-action quorum-gate verifier and bulk-mutation rate-guard
+
 ## 1.7.0
 
 ### Minor Changes
