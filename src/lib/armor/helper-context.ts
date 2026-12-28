@@ -386,7 +386,7 @@ function findBalancedBlockEnd(source: string, openBraceIdx: number, maxScanChars
     const prev = source[i - 1] ?? "";
 
     if (inLineComment) {
-      if (ch === "\n") inLineComment = false;
+      if (ch === "\n" || ch === "\r") inLineComment = false;
       continue;
     }
     if (inBlockComment) {
@@ -457,14 +457,25 @@ export function extractFunctionDefinitions(
   if (!source) return [];
 
   const defs: ParsedFunctionDefinition[] = [];
-  const lines = source.split(/\r?\n/);
-
-  const lineOffsetStarts: number[] = [];
-  let acc = 0;
-  for (const l of lines) {
-    lineOffsetStarts.push(acc);
-    acc += l.length + 1;
+  const lines: string[] = [];
+  const lineOffsetStarts: number[] = [0];
+  let lineStart = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === "\r") {
+      lines.push(source.slice(lineStart, i));
+      if (source[i + 1] === "\n") {
+        i++;
+      }
+      lineStart = i + 1;
+      lineOffsetStarts.push(lineStart);
+    } else if (ch === "\n") {
+      lines.push(source.slice(lineStart, i));
+      lineStart = i + 1;
+      lineOffsetStarts.push(lineStart);
+    }
   }
+  lines.push(source.slice(lineStart));
 
   const lineNumberAt = (charIndex: number): number => {
     let low = 0;
@@ -481,13 +492,20 @@ export function extractFunctionDefinitions(
   };
 
   const declRegex =
-    /(?:^|\n)\s*(?:export\s+(?:default\s+)?)?(?:(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)[^{;\n]*\{|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\s*)?(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>\s*\{?|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)[^{;\n]*\{|(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(([^)]*)\)|function\s*\(([^)]*)\))\s*(?:=>)?\s*\{?)/g;
+    /(?:^|\r\n|\r|\n)[ \t]*(?:export\s+(?:default\s+)?)?(?:(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)[^{;\r\n]*\{|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\r\n]+)?=\s*(?:async\s*)?(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>\s*\{?|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function(?:\s+[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)[^{;\r\n]*\{|(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(([^)]*)\)|function\s*\(([^)]*)\))\s*(?:=>)?\s*\{?)/g;
 
   const seenStartLines = new Set<number>();
 
   for (const match of source.matchAll(declRegex)) {
     const matchIndex = match.index ?? 0;
-    const rawSnippetStart = source[matchIndex] === "\n" ? matchIndex + 1 : matchIndex;
+    const rawSnippetStart =
+      source[matchIndex] === "\r"
+        ? source[matchIndex + 1] === "\n"
+          ? matchIndex + 2
+          : matchIndex + 1
+        : source[matchIndex] === "\n"
+          ? matchIndex + 1
+          : matchIndex;
     const startLine = lineNumberAt(rawSnippetStart);
     if (seenStartLines.has(startLine)) continue;
 
