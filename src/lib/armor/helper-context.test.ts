@@ -259,4 +259,59 @@ const { formatRow: formatDbRow } = require("./fmt");
     expect(defs[0]?.params).toEqual(["table", "col"]);
     expect(defs[1]?.params).toEqual(["x"]);
   });
+
+  it("computes accurate line numbers and bodies for LF, CRLF, mixed line endings, empty lines, and EOF without trailing newline", () => {
+    const lines = [
+      "// header comment",
+      "",
+      "export function firstHelper(a: string) {",
+      "  return a.trim();",
+      "}",
+      "",
+      "export function secondHelper(b: string) {",
+      "  const out = b.toUpperCase();",
+      "  return out;",
+      "}",
+      "",
+      "export function eofHelper(c: string) {",
+      "  return c;",
+      "}",
+    ];
+
+    const cases: Array<{ name: string; source: string }> = [
+      { name: "LF", source: lines.join("\n") },
+      { name: "CRLF", source: lines.join("\r\n") },
+      {
+        name: "mixed CRLF/LF",
+        source: lines
+          .map((line, idx) => {
+            if (idx === lines.length - 1) return line;
+            return idx % 2 === 0 ? `${line}\r\n` : `${line}\n`;
+          })
+          .join(""),
+      },
+      { name: "standalone CR", source: lines.join("\r") },
+    ];
+
+    for (const { name, source } of cases) {
+      const defs = extractFunctionDefinitions(source, `src/${name}.ts`);
+      expect(defs.map((d) => d.symbolName), `${name} symbols`).toEqual([
+        "firstHelper",
+        "secondHelper",
+        "eofHelper",
+      ]);
+
+      expect(defs[0]?.startLine, `${name} firstHelper startLine`).toBe(3);
+      expect(defs[0]?.endLine, `${name} firstHelper endLine`).toBe(5);
+      expect(defs[0]?.code, `${name} firstHelper code`).toBe(lines.slice(2, 5).join("\n"));
+
+      expect(defs[1]?.startLine, `${name} secondHelper startLine`).toBe(7);
+      expect(defs[1]?.endLine, `${name} secondHelper endLine`).toBe(10);
+      expect(defs[1]?.code, `${name} secondHelper code`).toBe(lines.slice(6, 10).join("\n"));
+
+      expect(defs[2]?.startLine, `${name} eofHelper startLine`).toBe(12);
+      expect(defs[2]?.endLine, `${name} eofHelper endLine`).toBe(14);
+      expect(defs[2]?.code, `${name} eofHelper code`).toBe(lines.slice(11, 14).join("\n"));
+    }
+  });
 });
