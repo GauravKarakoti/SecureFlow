@@ -156,14 +156,24 @@ export function parseIgnoreRuleLine(rawLine: string): {
       .trim();
 
     if (!reason && commentPart) {
-      const commentExpires = commentPart.match(/expires[:=]\s*(\S+)/i);
+      const commentExpires = commentPart.match(/\bexpires[:=]\s*(\S+)/i);
       if (commentExpires && commentExpires[1] && !expires) {
         expires = commentExpires[1].trim();
       }
-      const commentReason = commentPart.match(/reason[:=]\s*(.+)/i);
+      const commentReason = commentPart.match(/\breason[:=]\s*(.+)/i);
       if (commentReason && commentReason[1]) {
         reason = commentReason[1].trim();
-      } else if (!commentExpires) {
+      } else if (commentExpires) {
+        const remainingComment = commentPart
+          .replace(commentExpires[0], " ")
+          .replace(/^\s*(?:--|[-:;])\s*/, "")
+          .replace(/\s*(?:--|[-:;])\s*$/, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (remainingComment) {
+          reason = remainingComment;
+        }
+      } else {
         reason = commentPart;
       }
     }
