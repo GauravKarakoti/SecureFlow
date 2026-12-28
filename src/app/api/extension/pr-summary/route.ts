@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { authenticateUserOrToken } from "@/lib/auth/api-token";
-import { SEVERITY_ORDER, type Severity } from "@/lib/severity";
+import {
+  SEVERITY_ORDER,
+  emptyStoredSeverityCounts,
+  toStoredSeverity,
+  type Severity,
+  type StoredSeverityCountMap,
+} from "@/lib/severity";
 
 export const dynamic = "force-dynamic";
 
@@ -168,19 +174,11 @@ export async function GET(req: NextRequest) {
   }
 
   const latestScan = pullRequest.scans[0]!;
-  const severityCounts: Record<Severity, number> = {
-    CRITICAL: 0,
-    HIGH: 0,
-    MEDIUM: 0,
-    LOW: 0,
-    INFO: 0,
-  };
+  const severityCounts: StoredSeverityCountMap = emptyStoredSeverityCounts();
 
   for (const f of latestScan.findings) {
-    const sev = String(f.severity || "INFO").toUpperCase() as Severity;
-    if (sev in severityCounts) {
-      severityCounts[sev]++;
-    }
+    const sev = toStoredSeverity(f.severity, "INFO");
+    severityCounts[sev]++;
   }
 
   const topFindings = [...latestScan.findings]

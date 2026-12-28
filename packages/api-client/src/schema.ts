@@ -741,6 +741,33 @@ export interface paths {
       };
     };
   };
+  "/api/admin/webhooks/recover": {
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            windowMinutes?: number;
+            maxAttempts?: number;
+            maxRedeliveriesPerRun?: number;
+          };
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "400": {
+        };
+        "403": {
+        };
+        "409": {
+        };
+        "429": {
+        };
+        "500": {
+        };
+      };
+    };
+  };
   "/api/webhooks/gitlab": {
     "post": {
       parameters: {
@@ -2146,6 +2173,318 @@ export interface paths {
       };
     };
   };
+  "/api/admin/security/events": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              total24h: number;
+              total7d: number;
+              totalAllTime: number;
+              uniqueSources24h: number;
+              reasonBreakdown: Array<{
+                reason?: string;
+                count?: number;
+              }>;
+              recentEvents: Array<{
+                id?: string;
+                type?: string;
+                sourceHash?: string;
+                reason?: string;
+                deliveryId?: string;
+                eventType?: string;
+                createdAt?: string;
+              }>;
+              thresholdConfig: {
+                threshold?: number;
+                windowSeconds?: number;
+                enabled?: boolean;
+              };
+              thresholdExceeded: boolean;
+            };
+          };
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/auth/sso/login": {
+    "get": {
+      parameters: {
+        query?: {
+          "org"?: string;
+          "callbackUrl"?: string;
+        };
+      };
+      responses: {
+        "307": {
+        };
+        "400": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/auth/sso/callback": {
+    "get": {
+      parameters: {
+        query?: {
+          "code"?: string;
+          "state"?: string;
+          "error"?: string;
+          "org"?: string;
+        };
+      };
+      responses: {
+        "307": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            SAMLResponse?: string;
+            RelayState?: string;
+            org?: string;
+          };
+        };
+      };
+      responses: {
+        "303": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
+  "/api/extension/pr-summary": {
+    "options": {
+      responses: {
+        "204": {
+        };
+      };
+    };
+    "get": {
+      parameters: {
+        query?: {
+          "repository": string;
+          "pr": number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              connected: boolean;
+              scanned: boolean;
+              repository: string;
+              prNumber: number;
+              verdict: string;
+              status: string;
+              riskScore: number;
+              scannedAt?: string;
+              severityCounts: {
+                CRITICAL?: number;
+                HIGH?: number;
+                MEDIUM?: number;
+                LOW?: number;
+                INFO?: number;
+              };
+              totalFindings: number;
+              topFindings: Array<{
+                id?: string;
+                type?: string;
+                severity?: string;
+                fileLocation?: string;
+                lineStart?: number;
+                lineEnd?: number;
+              }>;
+              missionControlUrl: string;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
+  "/api/settings/sessions": {
+    "get": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              currentSessionId: string;
+              sessions: Array<{
+                id?: string;
+                userAgent?: string;
+                ipPrefix?: string;
+                createdAt?: string;
+                lastSeenAt?: string;
+                expires?: string;
+                isCurrent?: boolean;
+              }>;
+            };
+          };
+        };
+        "401": {
+        };
+      };
+    };
+    "delete": {
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              success: boolean;
+              revokedCount: number;
+              revokedCurrent: boolean;
+            };
+          };
+        };
+        "401": {
+        };
+      };
+    };
+  };
+  "/api/settings/sessions/{id}": {
+    "delete": {
+      parameters: {
+        path: {
+          "id": string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              success: boolean;
+              revokedCurrent: boolean;
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "404": {
+        };
+      };
+    };
+  };
+  "/api/settings/sso": {
+    "get": {
+      parameters: {
+        query?: {
+          "org"?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              config: {
+                [key: string]: unknown;
+              };
+            };
+          };
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+    "put": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            organizationSlug?: string;
+            enabled: boolean;
+            providerType: "oidc" | "saml";
+            displayName: string;
+            issuer: string;
+            ssoUrl?: string;
+            tokenUrl?: string;
+            jwksUri?: string;
+            clientId?: string;
+            clientSecret?: string;
+            samlCertificatePem?: string;
+            audience?: string;
+            groupClaimName?: string;
+            groupRoleMappings?: Array<{
+              group?: string;
+              role?: string;
+            }>;
+            defaultRole?: string;
+            allowGithubFallback?: boolean;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok: boolean;
+              config: {
+                [key: string]: unknown;
+              };
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+    "post": {
+      requestBody?: {
+        content: {
+          "application/json": {
+            organizationSlug?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok: boolean;
+              message: string;
+              details?: {
+                [key: string]: unknown;
+              };
+            };
+          };
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+      };
+    };
+  };
 }
 
 export interface components {
@@ -2242,6 +2581,7 @@ export interface operations {
   "exportAdminAuditLogs": paths["/api/admin/export"]["get"];
   "getWebhookDelivery": paths["/api/admin/webhooks"]["get"];
   "redeliverWebhookDelivery": paths["/api/admin/webhooks/{id}/redeliver"]["post"];
+  "recoverWebhookDeliveries": paths["/api/admin/webhooks/recover"]["post"];
   "ingestGitLabWebhook": paths["/api/webhooks/gitlab"]["post"];
   "ingestBitbucketWebhook": paths["/api/webhooks/bitbucket"]["post"];
   "handleGitHubWebhook": paths["/api/webhooks/github"]["post"];
@@ -2305,4 +2645,16 @@ export interface operations {
   "updateDismissalApprovalPolicy": paths["/api/settings/dismissal-policy"]["put"];
   "listDismissalApprovalRequests": paths["/api/dismissals/approvals"]["get"];
   "reviewDismissalApprovalRequest": paths["/api/dismissals/approvals/{id}/review"]["post"];
+  "getAdminSecurityEvents": paths["/api/admin/security/events"]["get"];
+  "initiateSsoLogin": paths["/api/auth/sso/login"]["get"];
+  "handleOidcSsoCallback": paths["/api/auth/sso/callback"]["get"];
+  "handleSamlSsoCallback": paths["/api/auth/sso/callback"]["post"];
+  "optionsExtensionPrSummary": paths["/api/extension/pr-summary"]["options"];
+  "getExtensionPrSummary": paths["/api/extension/pr-summary"]["get"];
+  "listUserSessions": paths["/api/settings/sessions"]["get"];
+  "revokeAllUserSessions": paths["/api/settings/sessions"]["delete"];
+  "revokeUserSessionById": paths["/api/settings/sessions/{id}"]["delete"];
+  "getSsoSettings": paths["/api/settings/sso"]["get"];
+  "upsertSsoSettings": paths["/api/settings/sso"]["put"];
+  "testSsoSettingsConnection": paths["/api/settings/sso"]["post"];
 }
