@@ -99,6 +99,53 @@ no-reason/**
       );
       expect(config.warnings?.some((w) => w.includes("has no reason specified"))).toBe(true);
     });
+
+    it("preserves plain reasons alongside expires= in trailing hash comments", () => {
+      const fixedNow = new Date("2026-11-18T12:00:00Z");
+      const content = `
+trailing-reason/** # expires=2026-12-31 temporary test mock
+leading-reason/** # temporary test mock expires=2026-12-31
+dash-separator/** # expires=2026-12-31 -- temporary test mock
+explicit-reason/** # expires=2026-12-31 reason=explicit reason value
+expires-only/** # expires=2026-12-31
+`;
+      const config = parseSecureFlowIgnore(content, { now: fixedNow });
+
+      expect(config.rules).toEqual([
+        {
+          pattern: "trailing-reason/**",
+          expires: "2026-12-31",
+          rawExpires: "2026-12-31",
+          reason: "temporary test mock",
+        },
+        {
+          pattern: "leading-reason/**",
+          expires: "2026-12-31",
+          rawExpires: "2026-12-31",
+          reason: "temporary test mock",
+        },
+        {
+          pattern: "dash-separator/**",
+          expires: "2026-12-31",
+          rawExpires: "2026-12-31",
+          reason: "temporary test mock",
+        },
+        {
+          pattern: "explicit-reason/**",
+          expires: "2026-12-31",
+          rawExpires: "2026-12-31",
+          reason: "explicit reason value",
+        },
+        {
+          pattern: "expires-only/**",
+          expires: "2026-12-31",
+          rawExpires: "2026-12-31",
+        },
+      ]);
+
+      expect(config.rules?.find((r) => r.pattern === "expires-only/**")?.reason).toBeUndefined();
+      expect(config.warnings).toEqual(['Ignore rule "expires-only/**" has no reason specified.']);
+    });
   });
 
   describe("compileIgnorePatterns and shouldIgnorePath", () => {
