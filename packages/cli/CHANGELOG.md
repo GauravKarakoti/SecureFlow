@@ -1,5 +1,19 @@
 # secureflow-cli
 
+## 4.6.0
+
+### Minor Changes
+
+- d8d5be4: feat(api): add HMAC-signed keyset-cursor tamper verifier and pagination boundary clamp
+- 8b775d6: feat(db): add connection-pool saturation circuit-guard and backup checksum-manifest verifier
+- b0a9b32: feat(digest): add timezone-aware quiet-window dispatcher and severity-weighted digest bundler
+- 3d889af: feat(emergency-intake): add multi-signal advisory confidence calibrator and PII-redacted intake sanitizer
+- 8a43d4d: feat(findings): add rotation-urgency SLA decay scorer and secret-history rewrite verifier
+- 4da22ce: feat(integrations): add provider circuit-breaker half-open prober and chat-payload length-guard
+- bdf9c69: feat(observability): add Prometheus label-cardinality capper and SLI error-budget burn-rate guard
+- c757ca6: feat(repositories): add CODEOWNERS pattern-specificity router and security-grade regression alerter
+- 336e994: feat(telemetry): add W3C traceparent context propagator and sampling-budget span guard
+
 ## 4.5.0
 
 ### Minor Changes

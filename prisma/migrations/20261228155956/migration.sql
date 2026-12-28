@@ -1,3 +1,8 @@
+-- AlterTable
+ALTER TABLE "scan_cache" ADD COLUMN     "promptVersion" TEXT,
+ADD COLUMN     "rulesetVersion" TEXT,
+ADD COLUMN     "tenantId" TEXT NOT NULL DEFAULT 'global';
+
 -- CreateTable
 CREATE TABLE "organization_policy_sets" (
     "id" TEXT NOT NULL,
@@ -75,16 +80,13 @@ CREATE TABLE "repository_policy_rule_overrides" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "organization_policy_sets_userId_organizationSlug_key" ON "organization_policy_sets"("userId", "organizationSlug");
-
--- CreateIndex
 CREATE INDEX "organization_policy_sets_userId_idx" ON "organization_policy_sets"("userId");
 
 -- CreateIndex
 CREATE INDEX "organization_policy_sets_organizationSlug_idx" ON "organization_policy_sets"("organizationSlug");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "organization_policy_rules_policySetId_policyTemplateId_key" ON "organization_policy_rules"("policySetId", "policyTemplateId");
+CREATE UNIQUE INDEX "organization_policy_sets_userId_organizationSlug_key" ON "organization_policy_sets"("userId", "organizationSlug");
 
 -- CreateIndex
 CREATE INDEX "organization_policy_rules_policySetId_idx" ON "organization_policy_rules"("policySetId");
@@ -93,16 +95,25 @@ CREATE INDEX "organization_policy_rules_policySetId_idx" ON "organization_policy
 CREATE INDEX "organization_policy_rules_policyTemplateId_idx" ON "organization_policy_rules"("policyTemplateId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "repository_policy_overrides_repositoryId_key" ON "repository_policy_overrides"("repositoryId");
+CREATE UNIQUE INDEX "organization_policy_rules_policySetId_policyTemplateId_key" ON "organization_policy_rules"("policySetId", "policyTemplateId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "repository_policy_rule_overrides_repositoryId_policyTemplat_key" ON "repository_policy_rule_overrides"("repositoryId", "policyTemplateId");
+CREATE UNIQUE INDEX "repository_policy_overrides_repositoryId_key" ON "repository_policy_overrides"("repositoryId");
 
 -- CreateIndex
 CREATE INDEX "repository_policy_rule_overrides_repositoryId_idx" ON "repository_policy_rule_overrides"("repositoryId");
 
 -- CreateIndex
 CREATE INDEX "repository_policy_rule_overrides_policyTemplateId_idx" ON "repository_policy_rule_overrides"("policyTemplateId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "repository_policy_rule_overrides_repositoryId_policyTemplat_key" ON "repository_policy_rule_overrides"("repositoryId", "policyTemplateId");
+
+-- CreateIndex
+CREATE INDEX "scan_cache_tenantId_idx" ON "scan_cache"("tenantId");
+
+-- CreateIndex
+CREATE INDEX "scan_cache_tenantId_expiresAt_idx" ON "scan_cache"("tenantId", "expiresAt");
 
 -- AddForeignKey
 ALTER TABLE "organization_policy_sets" ADD CONSTRAINT "organization_policy_sets_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
