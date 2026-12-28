@@ -105,24 +105,32 @@ vi.mock("@/lib/scanner/gate-config", async () => {
 vi.mock("@/lib/github/pull-request-files", () => ({
   fetchPullRequestFiles: mockFetchPullRequestFiles,
   formatCoverageNotice: vi.fn().mockReturnValue(undefined),
+  isPullRequestFilesPaginationError: vi.fn().mockReturnValue(false),
 }));
 
 vi.mock("@/lib/scanner/scanEngine", () => ({
   processScanJob: mockProcessScanJob,
 }));
 
-vi.mock("@/lib/github/sticky-comment", () => ({
-  upsertSecureFlowComment: vi.fn().mockResolvedValue({ data: { id: 55 } }),
-  formatScanMetadata: vi.fn().mockReturnValue(""),
-}));
+vi.mock("@/lib/github/sticky-comment", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/github/sticky-comment")>();
+  return {
+    ...actual,
+    upsertSecureFlowComment: vi.fn().mockResolvedValue({ data: { id: 55 } }),
+    formatScanMetadata: vi.fn().mockReturnValue(""),
+  };
+});
 
-vi.mock("@/lib/github/scan-report", () => ({
-  renderScanReportSummary: vi.fn().mockReturnValue("summary"),
-  renderScanReportWithBaseOwners: vi.fn().mockResolvedValue({ body: "summary" }),
-  renderCleanScanComment: vi.fn().mockReturnValue("clean"),
-  renderUnscannedFilesSection: vi.fn().mockReturnValue(""),
-  SECUREFLOW_COMMENT_MARKER: "<!-- secureflow -->",
-}));
+vi.mock("@/lib/github/scan-report", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/github/scan-report")>();
+  return {
+    ...actual,
+    renderScanReportSummary: vi.fn().mockReturnValue("summary"),
+    renderScanReportWithBaseOwners: vi.fn().mockResolvedValue("summary"),
+    renderCleanScanComment: vi.fn().mockReturnValue("clean"),
+    renderUnscannedFilesSection: vi.fn().mockReturnValue(""),
+  };
+});
 
 vi.mock("@/lib/limits/token-budget", () => ({
   getInstallationTokenBudgetStatus: vi.fn().mockResolvedValue({ exhausted: false }),

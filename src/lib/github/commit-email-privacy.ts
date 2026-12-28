@@ -271,7 +271,7 @@ export function extractCommitIdentities(
         committerName: record.commit.committer?.name ?? record.committer?.name ?? null,
         committerEmail: record.commit.committer?.email ?? record.committer?.email ?? null,
         committerLogin: record.committer?.login ?? null,
-        message: record.commit.message ?? null,
+        message: record.commit.message ?? (record as { message?: string | null }).message ?? null,
       });
     } else {
       const flat = record as PullRequestCommitIdentityInput;

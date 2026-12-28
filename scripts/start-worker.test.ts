@@ -54,6 +54,11 @@ vi.mock("../src/lib/webhooks/delivery-recovery", () => ({
   startWebhookDeliveryRecoveryScheduler: () => mockStartWebhookRecovery(),
 }));
 
+vi.mock("../src/lib/tracing", () => ({
+  initTracing: vi.fn().mockResolvedValue(undefined),
+  shutdownTracing: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("../src/lib/queue/shutdown", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/lib/queue/shutdown")>();
   return {
@@ -67,6 +72,7 @@ import { outboundWorker } from "../src/lib/queue/outboundWorker";
 import { sbomWorker } from "../src/lib/queue/sbomWorker";
 import { scanWorkerPool } from "../src/lib/queue/workerPool";
 import { setupWorkerSignalHandlers } from "../src/lib/queue/shutdown";
+import { shutdownTracing } from "../src/lib/tracing";
 import { createDlqAutoRetryWorker } from "../src/lib/queue/dlq-auto-retry";
 import { createRemediationDlqWorker } from "../src/lib/queue/remediationDlq";
 import { createWorkerApp, startWorkerServer } from "./start-worker";
@@ -170,14 +176,15 @@ describe("scripts/start-worker.ts (#1354)", () => {
       );
 
       // Verify drain contains callbacks for scanWorkerPool, dlqAutoRetryWorker,
-      // remediationDlqWorker, recoveryTimer, and webhook delivery recovery scheduler
-      expect(result.drain.length).toBe(5);
+      // remediationDlqWorker, recoveryTimer, shutdownTracing, and webhook delivery recovery scheduler
+      expect(result.drain.length).toBe(6);
       for (const drainFn of result.drain) {
         drainFn();
       }
       expect(scanWorkerPool.stop).toHaveBeenCalled();
       expect(result.dlqAutoRetryWorker.stop).toHaveBeenCalled();
       expect(result.remediationDlqWorker.stop).toHaveBeenCalled();
+      expect(shutdownTracing).toHaveBeenCalled();
       expect(mockStartWebhookRecovery).toHaveBeenCalled();
       expect(mockStopWebhookRecovery).toHaveBeenCalled();
     });

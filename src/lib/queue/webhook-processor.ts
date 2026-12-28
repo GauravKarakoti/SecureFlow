@@ -59,7 +59,7 @@ import {
   scanPullRequestMetadataAndCommits,
 } from "@/lib/armor/pr-metadata-scanner";
 import { buildInlineSuppressionAuditMetadata } from "@/lib/armor/inline-suppression";
-import { processScanJob } from "@/lib/scanner/scanEngine";
+import { processScanJob, type ScanJobResult } from "@/lib/scanner/scanEngine";
 import { formatLongLineSkipNotice, type LongLineSummary } from "@/lib/scanner/long-line-guard";
 import { applyYamlBlockingSeverity, formatYamlConfigErrorSection } from "@/lib/scanner/yaml-config";
 import {
@@ -89,6 +89,7 @@ import {
   resolveStatusLabelsConfig,
   resolvePullRequestReviewConfig,
   resolveCommitEmailConfig,
+  resolveActivePresetIds,
 } from "@/lib/scanner/gate-config";
 import {
   COMMIT_EMAIL_PRIVACY_RULE_ID,
@@ -96,6 +97,7 @@ import {
   inspectCommitEmails,
   isPrivateRepository,
   type CommitEmailFinding,
+  type PullRequestCommitIdentityInput,
 } from "@/lib/github/commit-email-privacy";
 import {
   syncPullRequestReview,
@@ -1111,7 +1113,10 @@ export async function runPullRequestScan({
         userId: (dbRepo as { userId?: string | null } | null)?.userId ?? null,
         repositoryId: dbRepo?.id ?? null,
         ownerSlug: repository.owner?.login ?? "default",
-        repoConfig: gateConfig,
+        repoConfig: {
+          ...gateConfig,
+          presets: resolveActivePresetIds(gateConfig),
+        },
         repoColumns: {
           skipDrafts: (dbRepo as { skipDrafts?: boolean | null } | null)?.skipDrafts ?? null,
           requestChangesOnCritical:
@@ -1448,9 +1453,10 @@ export async function runPullRequestScan({
 
     // #3001: Commit email privacy check (opt-in per repo/config, private repos skipped by default)
     let commitEmailFindings: CommitEmailFinding[] = [];
+    let prCommits: PullRequestCommitIdentityInput[] | null = null;
     if (commitEmailConfig.enabled && (!repoIsPrivate || commitEmailConfig.includePrivateRepos)) {
       try {
-        const prCommits = await fetchPullRequestCommitIdentities(octokit as any, {
+        prCommits = await fetchPullRequestCommitIdentities(octokit as any, {
           owner: repository.owner.login,
           repo: repository.name,
           pullNumber: pullRequest.number,
@@ -1475,13 +1481,17 @@ export async function runPullRequestScan({
     // #3002: Scan PR title, PR description body, and commit messages for leaked secrets
     const payloadCommits = extractCommitMessagesFromPayload(payload);
     const apiCommits =
-      repository?.owner?.login && repository?.name && typeof pullRequest?.number === "number"
-        ? await fetchPullRequestCommitMessages(octokit, {
-            owner: repository.owner.login,
-            repo: repository.name,
-            pullNumber: pullRequest.number,
-          })
-        : [];
+      prCommits !== null
+        ? prCommits
+            .filter((c) => typeof c.message === "string" && c.message.trim().length > 0)
+            .map((c) => ({ sha: c.sha ?? null, message: c.message! }))
+        : repository?.owner?.login && repository?.name && typeof pullRequest?.number === "number"
+          ? await fetchPullRequestCommitMessages(octokit, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              pullNumber: pullRequest.number,
+            })
+          : [];
     const prMetadataFindings = scanPullRequestMetadataAndCommits({
       title: typeof pullRequest?.title === "string" ? pullRequest.title : null,
       body: typeof pullRequest?.body === "string" ? pullRequest.body : null,
@@ -1558,7 +1568,7 @@ export async function runPullRequestScan({
             repo: repository.name,
             issueNumber: pullRequest.number,
             body: emptyBody,
-            ...(commentOnClean ? {} : { onlyIfExists: true }),
+            onlyIfExists: !commentOnClean,
           });
         },
         { parentContext },
@@ -1724,17 +1734,21 @@ export async function runPullRequestScan({
     const scanExecuteStartedAt = Date.now();
     await assertLatestHead();
 
-    const scanResult =
+    const scanResult: ScanJobResult =
       fileChanges.length === 0
-        ? ({
-            findings: [],
+        ? {
+            scanJobId: scanJobData.scanJobId,
             scannedFiles: 0,
-            analyzedFilesCount: 0,
+            vulnerabilitiesFound: 0,
+            riskScore: 0,
+            policyDecision: "PASS",
+            verdict: "CLEAN",
+            findings: [],
             excludedFiles: [],
             skippedFiles: [],
             yamlConfigErrors: [],
             reusedFromCache: false,
-          } as any)
+          }
         : await withSpan(
             "scan.execute",
             async (span) => {
@@ -1760,7 +1774,7 @@ export async function runPullRequestScan({
             { parentContext },
           );
     const scanExecuteMs = Math.max(0, Date.now() - scanExecuteStartedAt);
-    const findings = [...scanResult.findings, ...commitEmailFindings, ...prMetadataFindings];
+    const findings: any[] = [...scanResult.findings, ...commitEmailFindings, ...prMetadataFindings];
 
     // Attach a stable content fingerprint to every finding so triage decisions
     // can be keyed off it and survive the latest-wins re-scan. When the repo
@@ -2386,7 +2400,7 @@ export async function runPullRequestScan({
             issueNumber: pullRequest.number,
             commentId: pendingComment?.data.id,
             body: emptyBody,
-            ...(commentOnClean ? {} : { onlyIfExists: true }),
+            onlyIfExists: !commentOnClean,
           });
         },
         { parentContext },
@@ -2447,7 +2461,7 @@ export async function runPullRequestScan({
             issueNumber: pullRequest.number,
             commentId: pendingComment?.data.id,
             body: cleanBody,
-            ...(commentOnClean ? {} : { onlyIfExists: true }),
+            onlyIfExists: !commentOnClean,
           });
         },
         { parentContext },
@@ -2471,7 +2485,7 @@ export async function runPullRequestScan({
           config: prReviewConfig,
           decision,
           findings: enrichedFindings,
-          isOverridden: Boolean(breakglassOverride?.isOverridden),
+          isOverridden: Boolean((scanResult as { isOverridden?: boolean }).isOverridden),
         })
       : null;
 
@@ -2995,7 +3009,6 @@ export async function runPullRequestScan({
       });
     }
   } catch (err: any) {
-    assertExecution();
     if (
       err instanceof DelayedError ||
       err?.name === "ScanLeaseLostError" ||
@@ -4241,17 +4254,6 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
       }
       if (deliveryId && !(err instanceof DelayedError)) {
         await releaseWebhookDelivery(deliveryId, { db: prisma as any });
-      }
-      if (scanStartedEmitted && scanUserId) {
-        publishScanStatusEvent(scanUserId, {
-          type: "FAILED",
-          repositoryId: dbRepoId ?? "",
-          repositoryFullName: repository.full_name,
-          prNumber: pullRequest.number,
-          pullRequestId: dbPrId ?? null,
-          prTitle: pullRequest.title ?? null,
-          status: "FAILED",
-        }).catch(() => {});
       }
       throw err;
     } finally {
