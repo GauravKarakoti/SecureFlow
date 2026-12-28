@@ -112,10 +112,14 @@ vi.mock("@/lib/scanner/scanEngine", () => ({
   processScanJob: mockProcessScanJob,
 }));
 
-vi.mock("@/lib/github/sticky-comment", () => ({
-  upsertSecureFlowComment: mockUpsertSecureFlowComment,
-  formatScanMetadata: vi.fn().mockReturnValue(""),
-}));
+vi.mock("@/lib/github/sticky-comment", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/github/sticky-comment")>();
+  return {
+    ...actual,
+    upsertSecureFlowComment: mockUpsertSecureFlowComment,
+    formatScanMetadata: vi.fn().mockReturnValue(""),
+  };
+});
 
 vi.mock("@/lib/limits/token-budget", () => ({
   getInstallationTokenBudgetStatus: vi.fn().mockResolvedValue({ exhausted: false }),

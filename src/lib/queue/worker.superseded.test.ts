@@ -19,7 +19,10 @@ const mocks = vi.hoisted(() => ({
   reopenReintroducedSecrets: vi.fn().mockResolvedValue({ reopenedCount: 0 }),
 }));
 
-vi.mock("@/lib/github/throttling", () => ({ ThrottledOctokit: class {} }));
+vi.mock("@/lib/github/throttling", () => ({
+  ThrottledOctokit: class {},
+  isGitHubApiRateLimitError: vi.fn().mockReturnValue(false),
+}));
 
 vi.mock("bullmq", () => ({
   Worker: vi.fn().mockImplementation(function (this: any) {
@@ -53,12 +56,16 @@ vi.mock("./in-flight-scans", () => ({
   ScanInterruptedError: class ScanInterruptedError extends Error {},
 }));
 
-vi.mock("../scanner/check-run", () => ({
-  postScanCheckRun: mocks.postScanCheckRun,
-  postScanErrorCheckRun: mocks.postScanErrorCheckRun,
-  postScanCancelledCheckRun: mocks.postScanCancelledCheckRun,
-  postScanSkippedCheckRun: mocks.postScanSkippedCheckRun,
-}));
+vi.mock("../scanner/check-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../scanner/check-run")>();
+  return {
+    ...actual,
+    postScanCheckRun: mocks.postScanCheckRun,
+    postScanErrorCheckRun: mocks.postScanErrorCheckRun,
+    postScanCancelledCheckRun: mocks.postScanCancelledCheckRun,
+    postScanSkippedCheckRun: mocks.postScanSkippedCheckRun,
+  };
+});
 
 vi.mock("@/lib/scanner/scanEngine", () => ({
   processScanJob: mocks.processScanJob,
@@ -93,6 +100,7 @@ vi.mock("@/lib/scanner/gate-config", async () => {
 vi.mock("@/lib/github/pull-request-files", () => ({
   fetchPullRequestFiles: mocks.fetchPullRequestFiles,
   formatCoverageNotice: vi.fn().mockReturnValue(undefined),
+  isPullRequestFilesPaginationError: vi.fn().mockReturnValue(false),
 }));
 
 vi.mock("@/lib/github/sticky-comment", async () => {
@@ -163,6 +171,7 @@ vi.mock("@/lib/policies/policy-cache", () => ({
 
 vi.mock("@/lib/findings/auto-resolve", () => ({
   autoResolveFixedFindings: vi.fn().mockResolvedValue({ resolvedCount: 0 }),
+  syncFindingLifecycle: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("@/lib/findings/secret-rotation", () => ({
@@ -196,7 +205,7 @@ vi.mock("@/lib/webhooks/outbound-dispatcher", () => ({
   buildFindingCreatedPayload: vi.fn(),
 }));
 
-vi.mock("@/lib/token-budget", () => ({
+vi.mock("@/lib/limits/token-budget", () => ({
   getInstallationTokenBudgetStatus: vi
     .fn()
     .mockResolvedValue({ exhausted: false, budget: null, usedTokens: 0 }),
@@ -311,8 +320,9 @@ describe("worker out-of-order synchronize scan fencing (#2507)", () => {
     mocks.processScanJob.mockImplementationOnce(() => staleScanPromise);
     const run1 = runPullRequestScan(makeParams("sha-1", "del-1"));
 
-    await new Promise((r) => setTimeout(r, 20));
-    expect(mocks.processScanJob).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(mocks.processScanJob).toHaveBeenCalledTimes(1);
+    });
 
     // Push sha-2 arrives and runs cleanly to completion while sha-1 was stalled
     liveHead = "sha-2";

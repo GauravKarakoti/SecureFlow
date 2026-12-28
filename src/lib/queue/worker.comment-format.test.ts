@@ -18,7 +18,10 @@ const {
   mockScanResultCreate: vi.fn().mockResolvedValue({ id: "scan-res-1" }),
 }));
 
-vi.mock("@/lib/github/throttling", () => ({ ThrottledOctokit: class {} }));
+vi.mock("@/lib/github/throttling", () => ({
+  ThrottledOctokit: class {},
+  isGitHubApiRateLimitError: vi.fn().mockReturnValue(false),
+}));
 vi.mock("bullmq", () => ({
   Worker: vi.fn().mockImplementation(function (this: any) {
     this.on = vi.fn();
@@ -62,6 +65,7 @@ vi.mock("@/lib/scanner/scanEngine", () => ({
 vi.mock("@/lib/github/pull-request-files", () => ({
   fetchPullRequestFiles: mockFetchPullRequestFiles,
   formatCoverageNotice: vi.fn().mockReturnValue(undefined),
+  isPullRequestFilesPaginationError: vi.fn().mockReturnValue(false),
 }));
 vi.mock("@/lib/scanner/gate-config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/scanner/gate-config")>();
@@ -88,13 +92,17 @@ vi.mock("@/lib/github/suggested-changes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/github/suggested-changes")>();
   return { ...actual, postSuggestedChangesReview: mockPostSuggestedChangesReview };
 });
-vi.mock("../scanner/check-run", () => ({
-  SCAN_CHECK_NAME: "SecureFlow Scan",
-  postScanCheckRun: vi.fn().mockResolvedValue({ data: { id: 501 } }),
-  postScanErrorCheckRun: vi.fn().mockResolvedValue({}),
-  postScanCancelledCheckRun: vi.fn().mockResolvedValue({}),
-  postScanSkippedCheckRun: vi.fn().mockResolvedValue({}),
-}));
+vi.mock("../scanner/check-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../scanner/check-run")>();
+  return {
+    ...actual,
+    SCAN_CHECK_NAME: "SecureFlow Scan",
+    postScanCheckRun: vi.fn().mockResolvedValue({ data: { id: 501 } }),
+    postScanErrorCheckRun: vi.fn().mockResolvedValue({}),
+    postScanCancelledCheckRun: vi.fn().mockResolvedValue({}),
+    postScanSkippedCheckRun: vi.fn().mockResolvedValue({}),
+  };
+});
 vi.mock("@/lib/github/app-auth", () => ({
   getGitHubAppCredentials: vi.fn().mockReturnValue({ appId: "123", privateKey: "key" }),
   WebhookConfigurationError: class extends Error {},
@@ -131,11 +139,12 @@ vi.mock("@/lib/policies/policy-cache", () => ({
 }));
 vi.mock("@/lib/findings/auto-resolve", () => ({
   autoResolveFixedFindings: vi.fn().mockResolvedValue({ resolvedCount: 0 }),
+  syncFindingLifecycle: vi.fn().mockResolvedValue({}),
 }));
 vi.mock("@/lib/repositories/health-service", () => ({
   recalculateRepositoryGradeAfterScan: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/token-budget", () => ({
+vi.mock("@/lib/limits/token-budget", () => ({
   getInstallationTokenBudgetStatus: vi
     .fn()
     .mockResolvedValue({ exhausted: false, budget: null, usedTokens: 0 }),

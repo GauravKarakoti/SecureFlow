@@ -14,6 +14,8 @@ const {
   mockUpdateComment,
   mockUpdateCheck,
   mockCreateCheck,
+  mockFetchCommitIdentities,
+  mockInspectCommitEmails,
 } = vi.hoisted(() => ({
   mockProcessScanJob: vi.fn(),
   mockFetchPullRequestFiles: vi.fn(),
@@ -27,9 +29,30 @@ const {
   mockUpdateComment: vi.fn(),
   mockUpdateCheck: vi.fn(),
   mockCreateCheck: vi.fn(),
+  mockFetchCommitIdentities: vi.fn(),
+  mockInspectCommitEmails: vi.fn(),
 }));
 
-vi.mock("@/lib/github/throttling", () => ({ ThrottledOctokit: class {} }));
+vi.mock("@/lib/github/throttling", () => ({
+  ThrottledOctokit: class {},
+  isGitHubApiRateLimitError: vi.fn().mockReturnValue(false),
+}));
+vi.mock("@/lib/github/commit-email-privacy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/github/commit-email-privacy")>();
+  return {
+    ...actual,
+    fetchPullRequestCommitIdentities: (
+      ...args: Parameters<typeof actual.fetchPullRequestCommitIdentities>
+    ) => {
+      mockFetchCommitIdentities(...args);
+      return actual.fetchPullRequestCommitIdentities(...args);
+    },
+    inspectCommitEmails: (...args: Parameters<typeof actual.inspectCommitEmails>) => {
+      mockInspectCommitEmails(...args);
+      return actual.inspectCommitEmails(...args);
+    },
+  };
+});
 vi.mock("bullmq", () => ({
   Worker: vi.fn().mockImplementation(function (this: any) {
     this.on = vi.fn();
@@ -298,7 +321,8 @@ describe("Worker commit email privacy check (#3001)", () => {
 
     await runWorkerScan(false);
 
-    expect(mockListCommits).not.toHaveBeenCalled();
+    expect(mockFetchCommitIdentities).not.toHaveBeenCalled();
+    expect(mockInspectCommitEmails).not.toHaveBeenCalled();
     expect(mockRenderScanReportWithBaseOwners).not.toHaveBeenCalled();
   });
 
@@ -318,7 +342,8 @@ describe("Worker commit email privacy check (#3001)", () => {
 
     await runWorkerScan(true);
 
-    expect(mockListCommits).not.toHaveBeenCalled();
+    expect(mockFetchCommitIdentities).not.toHaveBeenCalled();
+    expect(mockInspectCommitEmails).not.toHaveBeenCalled();
     expect(mockRenderScanReportWithBaseOwners).not.toHaveBeenCalled();
   });
 
