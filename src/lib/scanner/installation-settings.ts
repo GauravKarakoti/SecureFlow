@@ -51,6 +51,10 @@ export interface InstallationSettingsDto {
   lockedSettings?: string[];
   monthlyTokenBudget?: number | null;
   budgetExhaustedAction?: "DETERMINISTIC_ONLY" | "PAUSE_SCANS" | null;
+  secretLivenessVerificationEnabled?: boolean;
+  secretLivenessAcknowledgedBy?: string | null;
+  secretLivenessAcknowledgedAt?: string | null;
+  secretLivenessAcknowledgedText?: string | null;
 }
 
 export interface EffectiveResolvedSettings {

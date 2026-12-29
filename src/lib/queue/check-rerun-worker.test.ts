@@ -205,6 +205,8 @@ describe("Webhook Worker Check Rerun Handling with Fixtures (#2726)", () => {
   it("validates check_run and check_suite fixtures against worker payloadSchema", () => {
     for (const file of [
       "check_run.rerequested.json",
+      "check_run.requested_action.dismiss.json",
+      "check_run.requested_action.create_issue.json",
       "check_run.foreign-app.json",
       "check_suite.rerequested.json",
       "check_suite.foreign-app.json",
@@ -212,6 +214,26 @@ describe("Webhook Worker Check Rerun Handling with Fixtures (#2726)", () => {
       const result = payloadSchema.safeParse(loadFixture(file));
       expect(result.success).toBe(true);
     }
+  });
+
+  it.each([
+    "check_run.requested_action.dismiss.json",
+    "check_run.requested_action.create_issue.json",
+  ])("handles check_run requested_action fixture %s without triggering PR rescan", async (file) => {
+    const payload = loadFixture(file);
+    await processWebhookJobData(
+      {
+        event: "check_run",
+        payload,
+        deliveryId: `del-req-action-${file}`,
+        correlationId: `corr-req-action-${file}`,
+      },
+      `job-req-action-${file}`,
+    );
+
+    expect(mockAcquireSlot).toHaveBeenCalledWith("920001");
+    expect(mockReleaseSlot).toHaveBeenCalled();
+    expect(mockPostScanCheckRun).not.toHaveBeenCalled();
   });
 
   it.each([

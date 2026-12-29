@@ -1766,6 +1766,34 @@ describe("GitHub webhook route", () => {
       expect(res.status).toBe(200);
       expect(addWebhookJob).not.toHaveBeenCalled();
     });
+    it("enqueues a job for PR issue_comment created with /secureflow explain F-123 (#3271)", async () => {
+      const payload = JSON.stringify({
+        action: "created",
+        issue: {
+          number: 88,
+          pull_request: { url: "https://api.github.com/repos/acme/repo/pulls/88" },
+        },
+        comment: {
+          id: 905,
+          body: "/secureflow explain F-123",
+          user: { login: "alice", type: "User" },
+        },
+        repository: { id: 1, name: "repo", full_name: "acme/repo", owner: { login: "acme" } },
+        installation: { id: 111 },
+      });
+
+      const res = await POST(makeRequest(payload, {}, "issue_comment"));
+      expect(res.status).toBe(202);
+      expect(addWebhookJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "issue_comment",
+          payload: expect.objectContaining({
+            comment: expect.objectContaining({ body: "/secureflow explain F-123" }),
+          }),
+        }),
+        expect.any(Object),
+      );
+    });
   });
 
   describe("pull_request edited description secret rescan (#3002)", () => {

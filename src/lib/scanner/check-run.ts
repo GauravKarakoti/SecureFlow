@@ -12,6 +12,12 @@ import { maskAnnotationText } from "@/lib/github/check-annotation-batcher";
 import { extractGitHubRetryAfterMs, isGitHubApiRateLimitError } from "@/lib/github/throttling";
 import { isShadowFinding } from "@/lib/policies/enforcement-mode";
 import { getActiveTraceContext } from "@/lib/tracing";
+import {
+  compareFindingsByRisk,
+  formatRiskSignalsSummary,
+  type RiskAssessableFinding,
+  type RiskSignalContribution,
+} from "./finding-risk-score";
 
 /** Branch protection matches on this exact name. Do not rename. */
 import { chunkCheckRunAnnotations, clampAnnotationLineRange } from "./check-run-batcher";
@@ -185,6 +191,12 @@ export function appendCheckRunDetailsFooter(
   return body + footer;
 }
 
+export interface CheckRunActionDescriptor {
+  label: string;
+  description: string;
+  identifier: string;
+}
+
 export interface ScanCheckParams extends CheckRunDetailsTarget {
   owner: string;
   repo: string;
@@ -203,6 +215,8 @@ export interface ScanCheckParams extends CheckRunDetailsTarget {
   isOverridden?: boolean;
   overrideReason?: string;
   overrideActor?: string;
+  /** Interactive GitHub Check Run action buttons gated by repository permissions (#3273). */
+  actions?: readonly CheckRunActionDescriptor[];
   /** Whether to include decorative severity emoji alongside text severity labels (default: true). */
   includeEmoji?: boolean;
 }
@@ -340,10 +354,21 @@ export function findingToAnnotation(
           : "";
   const maskedDesc = rawDesc ? maskFindingText(rawDesc) : "";
 
+  const rawScore = f.riskScore;
+  const riskLine =
+    typeof rawScore === "number" && Number.isFinite(rawScore)
+      ? `Risk Score: ${Math.round(rawScore)}/100${
+          Array.isArray(f.riskSignals) && f.riskSignals.length > 0
+            ? ` (${formatRiskSignalsSummary(f.riskSignals as readonly RiskSignalContribution[], true)})`
+            : ""
+        }`
+      : "";
+
   const messageParts = [
     ...(shadow
       ? [`[SHADOW${shadowPolicy ? ` (${shadowPolicy})` : ""}] Non-blocking policy observation.`]
       : []),
+    ...(riskLine ? [riskLine] : []),
     maskedDesc,
     maskedSnippet,
   ].filter(Boolean);
@@ -410,8 +435,28 @@ function partitionCheckAnnotations(
     }
   }
 
-  annotatedEntries.sort((a, b) => a.rank - b.rank || a.index - b.index);
-  unannotatedEntries.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const hasRiskScores = findings.some(
+    (item) =>
+      typeof (item as { riskScore?: unknown } | null)?.riskScore === "number" &&
+      Number.isFinite((item as { riskScore?: number }).riskScore),
+  );
+
+  const compareEntries = (
+    a: { finding: unknown; rank: number; index: number },
+    b: { finding: unknown; rank: number; index: number },
+  ): number => {
+    if (hasRiskScores) {
+      const riskDiff = compareFindingsByRisk(
+        (a.finding ?? {}) as RiskAssessableFinding,
+        (b.finding ?? {}) as RiskAssessableFinding,
+      );
+      if (riskDiff !== 0) return riskDiff;
+    }
+    return a.rank - b.rank || a.index - b.index;
+  };
+
+  annotatedEntries.sort(compareEntries);
+  unannotatedEntries.sort(compareEntries);
 
   return {
     annotations: annotatedEntries.map((e) => e.annotation),
@@ -427,6 +472,7 @@ function extractSummaryFindingParts(finding: unknown): {
   label: string;
   location: string;
   clippedDesc: string;
+  riskTag: string;
 } {
   if (!finding || typeof finding !== "object") {
     return {
@@ -434,6 +480,7 @@ function extractSummaryFindingParts(finding: unknown): {
       label: "Security finding",
       location: "",
       clippedDesc: "missing file/line information",
+      riskTag: "",
     };
   }
 
@@ -464,22 +511,30 @@ function extractSummaryFindingParts(finding: unknown): {
       ? `${maskedDesc.slice(0, MAX_SUMMARY_FINDING_DESC_CHARS - 1)}…`
       : maskedDesc;
 
-  return { severity, label, location, clippedDesc };
+  let riskTag = "";
+  if (typeof f.riskScore === "number" && Number.isFinite(f.riskScore)) {
+    const summary = Array.isArray(f.riskSignals)
+      ? formatRiskSignalsSummary(f.riskSignals as readonly RiskSignalContribution[], false)
+      : "";
+    riskTag = ` | Risk ${Math.round(f.riskScore)}/100${summary ? ` (${summary})` : ""}`;
+  }
+
+  return { severity, label, location, clippedDesc, riskTag };
 }
 
 function formatAnnotatedFindingSummaryLine(finding: unknown, includeEmoji: boolean): string {
-  const { severity, label, location, clippedDesc } = extractSummaryFindingParts(finding);
+  const { severity, label, location, clippedDesc, riskTag } = extractSummaryFindingParts(finding);
   const shadowTag = isShadowFinding(finding) ? " `[SHADOW]`" : "";
-  return `- ${severityBadge(severity, { includeEmoji })}${shadowTag} | **${label}**${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
+  return `- ${severityBadge(severity, { includeEmoji })}${shadowTag}${riskTag} | **${label}**${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
 }
 
 function formatUnannotatedFindingLine(finding: unknown): string {
   if (!finding || typeof finding !== "object") {
     return "- **[MEDIUM]** Security finding (missing file/line information)\n";
   }
-  const { severity, label, location, clippedDesc } = extractSummaryFindingParts(finding);
+  const { severity, label, location, clippedDesc, riskTag } = extractSummaryFindingParts(finding);
   const shadowTag = isShadowFinding(finding) ? " `[SHADOW]`" : "";
-  return `- **[${severity}]**${shadowTag} ${label}${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
+  return `- **[${severity}]**${shadowTag}${riskTag} ${label}${location}${clippedDesc ? `: ${clippedDesc}` : ""}\n`;
 }
 
 /**
@@ -906,6 +961,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       status: "completed",
       conclusion: built.conclusion,
       ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
+      ...(p.actions !== undefined ? { actions: p.actions } : {}),
       output,
     });
   } else {
@@ -917,6 +973,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       status: "completed",
       conclusion: built.conclusion,
       ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
+      ...(p.actions !== undefined && p.actions.length > 0 ? { actions: p.actions } : {}),
       output,
     });
 

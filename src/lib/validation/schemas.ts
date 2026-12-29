@@ -3,6 +3,10 @@ import { SUPPORTED_LOCALES } from "@/lib/i18n/config";
 import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "@/lib/pagination/cursor";
 import { MAX_BULK_TRIAGE } from "@/lib/triage/statuses";
 import { validateOutboundUrlSafety } from "./ssrf-config-guard";
+import {
+  inspectCanonicalPayloadSafety,
+  type CanonicalJsonGuardOptions,
+} from "@/lib/serialization/safe-canonical-json";
 
 /**
  * Shared Zod schemas & strict validation primitives for SecureFlow public APIs (#2546).
@@ -332,4 +336,21 @@ export function ssrfSafeUrlSchema(options: { allowHttpsOnly?: boolean } = {}) {
         });
       }
     });
+}
+
+/**
+ * Validates incoming JSON request payloads against nesting depth, key count,
+ * circular-reference, prototype-pollution key, and non-finite number limits.
+ */
+export function canonicalJsonPayloadSchema(options: CanonicalJsonGuardOptions = {}) {
+  return z.unknown().superRefine((val, ctx) => {
+    const report = inspectCanonicalPayloadSafety(val, options);
+    if (!report.safe) {
+      const first = report.issues[0];
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Unsafe JSON payload (${first.code} at ${first.path}): ${first.detail}`,
+      });
+    }
+  });
 }
