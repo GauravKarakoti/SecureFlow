@@ -164,6 +164,10 @@ import {
   handleIssueCommentRescan,
   parseIssueCommentRescanPayload,
 } from "@/lib/github/rescan-command";
+import {
+  handleIssueCommentExplain,
+  parseIssueCommentExplainPayload,
+} from "@/lib/github/explain-command";
 import { handleCheckRunRequestedAction } from "@/lib/github/check-run-actions";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { resolveFindingCategories } from "@/lib/owasp";
@@ -4218,48 +4222,62 @@ export async function executeWebhookJob(job: Job<WebhookJobData>): Promise<void>
           installationId: installation.id,
         });
       } else if (event === "issue_comment") {
-        const parsedComment = parseIssueCommentRescanPayload(payload);
-        if (!parsedComment) {
-          log.info("[Worker] issue_comment ignored (not a PR /secureflow rescan command)");
+        const parsedRescan = parseIssueCommentRescanPayload(payload);
+        const parsedExplain = parsedRescan ? null : parseIssueCommentExplainPayload(payload);
+        if (!parsedRescan && !parsedExplain) {
+          log.info(
+            "[Worker] issue_comment ignored (not a PR /secureflow rescan or explain command)",
+          );
           return;
         }
 
+        const commandInstallationId = parsedRescan?.installationId ?? parsedExplain!.installationId;
         const { appId, privateKey, Octokit: customOctokit } = getGitHubAppCredentials();
         const appClient = new App({
           appId,
           privateKey,
           ...(customOctokit ? { Octokit: customOctokit } : {}),
         });
-        const octokit = await appClient.getInstallationOctokit(
-          Number(parsedComment.installationId),
-        );
+        const octokit = await appClient.getInstallationOctokit(Number(commandInstallationId));
 
-        const rescanResult = await handleIssueCommentRescan({
-          payload,
-          deliveryId: deliveryId ?? undefined,
-          correlationId,
-          log,
-          octokit,
-          prismaClient: prisma,
-          triggerScan: (fullPr) =>
-            runPullRequestScan({
-              job,
-              payload: { ...payload, pull_request: fullPr },
-              pullRequest: fullPr,
-              repository,
-              installation,
-              event,
-              action,
-              deliveryId: deliveryId ?? undefined,
-              correlationId,
-              log,
-              isRerun: true,
-              parentContext,
-            }),
-        });
+        if (parsedRescan) {
+          const rescanResult = await handleIssueCommentRescan({
+            payload,
+            deliveryId: deliveryId ?? undefined,
+            correlationId,
+            log,
+            octokit,
+            prismaClient: prisma,
+            triggerScan: (fullPr) =>
+              runPullRequestScan({
+                job,
+                payload: { ...payload, pull_request: fullPr },
+                pullRequest: fullPr,
+                repository,
+                installation,
+                event,
+                action,
+                deliveryId: deliveryId ?? undefined,
+                correlationId,
+                log,
+                isRerun: true,
+                parentContext,
+              }),
+          });
 
-        if (rescanResult.dbRepoId) dbRepoId = rescanResult.dbRepoId;
-        if (rescanResult.dbPrId) dbPrId = rescanResult.dbPrId;
+          if (rescanResult.dbRepoId) dbRepoId = rescanResult.dbRepoId;
+          if (rescanResult.dbPrId) dbPrId = rescanResult.dbPrId;
+        } else if (parsedExplain) {
+          const explainResult = await handleIssueCommentExplain({
+            payload,
+            deliveryId: deliveryId ?? undefined,
+            correlationId,
+            log,
+            octokit,
+            prismaClient: prisma,
+          });
+          if (explainResult.dbRepoId) dbRepoId = explainResult.dbRepoId;
+        }
       }
 
       resolvedDbRepoId = dbRepoId;
