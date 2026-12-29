@@ -12,6 +12,7 @@
 import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "octokit";
 import { createLogger } from "@/lib/logger";
+import { evaluateSecondaryRateLimitGovernor } from "./cidr-throttle-guard";
 
 const log = createLogger({ context: { component: "github-throttling" } });
 
@@ -134,15 +135,21 @@ export function createThrottleConfig(configOptions: ThrottlePluginConfigOptions 
       gitHubThrottleMetrics.lastThrottledAt = new Date().toISOString();
       gitHubThrottleMetrics.lastRetryAfterSeconds = retryAfter;
 
+      const gov = evaluateSecondaryRateLimitGovernor({
+        retryAfterHeader: retryAfter,
+        consecutiveSecondaryHits: retryCount,
+        maxInRequestWaitMs: maxRetryAfter * 1000,
+      });
+
       const safeOpts = sanitizeRequestOptionsForLogging(options);
       log.warn(
-        `[GitHub Secondary Rate Limit] Secondary limit hit for ${safeOpts.method} ${safeOpts.url}. Retry ${retryCount}/${maxRetries} after ${retryAfter}s.`,
+        `[GitHub Secondary Rate Limit] Secondary limit hit for ${safeOpts.method} ${safeOpts.url}. Retry ${retryCount}/${maxRetries} after ${retryAfter}s (${gov.reason}).`,
         safeOpts,
       );
 
       configOptions.onSecondaryRateLimitCallback?.(retryAfter, options);
 
-      if (retryCount < maxRetries && retryAfter <= maxRetryAfter) {
+      if (retryCount < maxRetries && !gov.deferToQueue && retryAfter <= maxRetryAfter) {
         return true;
       }
       return false;
@@ -251,27 +258,21 @@ export function isGitHubApiRateLimitError(err: unknown): boolean {
  */
 export function extractGitHubRetryAfterMs(err: unknown, defaultMs = 60_000): number {
   if (err instanceof GitHubRateLimitError) {
-    return Math.max(1_000, err.retryAfterSeconds * 1_000);
+    return evaluateSecondaryRateLimitGovernor({
+      retryAfterHeader: err.retryAfterSeconds,
+      defaultDelayMs: defaultMs,
+    }).delayMs;
   }
 
   const errorObj = err as any;
   const headers = errorObj?.response?.headers;
 
-  if (headers?.["retry-after"]) {
-    const parsed = parseInt(String(headers["retry-after"]), 10);
-    if (!isNaN(parsed) && parsed > 0) {
-      return Math.min(parsed * 1000, 300_000); // capped at 5 minutes
-    }
-  }
-
-  if (headers?.["x-ratelimit-reset"]) {
-    const resetTimeSec = parseInt(String(headers["x-ratelimit-reset"]), 10);
-    if (!isNaN(resetTimeSec) && resetTimeSec > 0) {
-      const waitMs = resetTimeSec * 1000 - Date.now();
-      if (waitMs > 0) {
-        return Math.min(waitMs + 1000, 300_000);
-      }
-    }
+  if (headers?.["retry-after"] || headers?.["x-ratelimit-reset"]) {
+    return evaluateSecondaryRateLimitGovernor({
+      retryAfterHeader: headers?.["retry-after"] ?? null,
+      rateLimitResetHeader: headers?.["x-ratelimit-reset"] ?? null,
+      defaultDelayMs: defaultMs,
+    }).delayMs;
   }
 
   return defaultMs;
