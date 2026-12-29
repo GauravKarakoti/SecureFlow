@@ -54,6 +54,10 @@ const TAINT_SINK_RULES: readonly TaintSinkRule[] = [
 ];
 
 import {
+  detectSanitizerBypassVectors,
+  propagateInterProceduralTaint,
+} from "./taint-sanitizer-guard";
+import {
   rankTaintFindings,
   scoreTaintFinding,
   type ScoredTaintFinding,
@@ -79,7 +83,9 @@ export function analyzeDiffTaintFlows(
   for (const file of files) {
     if (!file.patch) continue;
     const added = extractAddedLinesOnly(file.patch);
-    const seenTaintedVars = new Set<string>();
+    const seenTaintedVars = propagateInterProceduralTaint(
+      added.map((entry) => entry.content),
+    ).taintedVars;
 
     for (const line of added) {
       const assignMatch = line.content.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(.+)/);
@@ -87,15 +93,26 @@ export function analyzeDiffTaintFlows(
         seenTaintedVars.add(assignMatch[1]!);
       }
 
+      const bypass = detectSanitizerBypassVectors(line.content);
+
       for (const rule of TAINT_SINK_RULES) {
-        if (!rule.sinkRegex.test(line.content)) continue;
-        if (rule.sanitizerRegex && rule.sanitizerRegex.test(line.content)) continue;
+        const isShellWrapperBypass =
+          rule.id === "taint-command-injection" &&
+          bypass.codes.includes("SHELL_WRAPPER_BYPASS");
+        if (!isShellWrapperBypass && !rule.sinkRegex.test(line.content)) continue;
+        if (
+          !bypass.bypassDetected &&
+          rule.sanitizerRegex &&
+          rule.sanitizerRegex.test(line.content)
+        ) {
+          continue;
+        }
 
         const directSource = UNTRUSTED_SOURCE_RE.test(line.content);
         const varSource = Array.from(seenTaintedVars).some((v) =>
           new RegExp(`\\b${v}\\b`).test(line.content),
         );
-        const confidence = directSource || varSource ? "HIGH" : "MEDIUM";
+        const confidence = directSource || varSource || bypass.bypassDetected ? "HIGH" : "MEDIUM";
         const fp = computeDynamicFingerprint(
           repositoryId,
           file.filename,
@@ -108,8 +125,9 @@ export function analyzeDiffTaintFlows(
           severity: rule.severity,
           cwe: rule.cwe,
           confidence,
-          confidenceReason:
-            confidence === "HIGH"
+          confidenceReason: bypass.bypassDetected
+            ? `Sanitizer bypass vector (${bypass.codes.join(", ")}) reaches ${rule.id} sink`
+            : confidence === "HIGH"
               ? `Untrusted source reaches ${rule.id} sink`
               : `Dangerous ${rule.id} sink pattern detected`,
           description: `${rule.title}: ${line.content.trim()}`,
@@ -119,7 +137,7 @@ export function analyzeDiffTaintFlows(
           lineEnd: line.number,
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
-          matchedSignatures: [rule.id],
+          matchedSignatures: bypass.bypassDetected ? [rule.id, ...bypass.codes] : [rule.id],
           remediation: rule.remediation,
         });
       }
