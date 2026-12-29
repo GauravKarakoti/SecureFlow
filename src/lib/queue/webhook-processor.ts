@@ -22,6 +22,7 @@ import {
   type CheckRunStageTracker,
 } from "../scanner/check-run";
 import { getZeroScanReason, formatZeroScanComment } from "@/lib/scanner/zero-scan";
+import { riskContextComplianceTags, scoreAndOrderFindings } from "@/lib/scanner/finding-risk-score";
 import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import {
   registerInFlightScan,
@@ -1936,6 +1937,10 @@ export async function runPullRequestScan({
     // are stored as-is (no AI enrichment) — enrichment is reserved for the
     // active findings above.
     const llmMs = scanExecuteMs + Math.max(0, Date.now() - llmEnrichStartedAt);
+    const scoredEnriched = scoreAndOrderFindings(enrichedFindings, { changedFiles: fileChanges });
+    enrichedFindings.splice(0, enrichedFindings.length, ...scoredEnriched);
+    const scoredActive = scoreAndOrderFindings(activeFindings, { changedFiles: fileChanges });
+
     const suppressedFindings = findings.filter((f: any) =>
       suppressedFingerprints.has(f.fingerprint),
     );
@@ -1951,7 +1956,7 @@ export async function runPullRequestScan({
       gateConfig,
       (scanResult as { yamlConfig?: Parameters<typeof applyYamlBlockingSeverity>[1] }).yamlConfig,
     );
-    const decision = iq.evaluateFindings(activeFindings, gateConfig);
+    const decision = iq.evaluateFindings(scoredActive, gateConfig);
 
     if (userId) {
       assertExecution();
@@ -2692,6 +2697,12 @@ export async function runPullRequestScan({
                       typeof f.confidenceReason === "string" && f.confidenceReason.trim()
                         ? f.confidenceReason.trim()
                         : null,
+                    complianceTags: Array.from(
+                      new Set([
+                        ...(Array.isArray(f.complianceTags) ? f.complianceTags : []),
+                        ...riskContextComplianceTags(f.riskSignals),
+                      ]),
+                    ),
                     encryptionKeyId: encrypted.encryptionKeyId || null,
                     promptVersion:
                       typeof f.promptVersion === "string" && f.promptVersion.trim()

@@ -18,6 +18,7 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { severityBadge } from "@/lib/severity";
+import { formatRiskSignalsSummary, scoreAndOrderFindings } from "./finding-risk-score";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import {
   renderExcludedFilesSection,
@@ -2676,6 +2677,13 @@ export async function processScanJob(
   options.assertExecution?.();
   if (report || persist) await assertCurrentHead();
 
+  // Compute deterministic contextual risk scores and apply stable risk ordering
+  // before evaluating gates or building Check Run / PR outputs (#3265).
+  const scoredOrderedFindings = scoreAndOrderFindings(enrichedFindings, {
+    changedFiles: fileChanges,
+  });
+  enrichedFindings.splice(0, enrichedFindings.length, ...scoredOrderedFindings);
+
   let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
 
   // #2094: Evaluate break-glass emergency override label
@@ -2998,6 +3006,10 @@ export async function processScanJob(
 
         findingsForSummary.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
+          if (typeof f.riskScore === "number" && Number.isFinite(f.riskScore)) {
+            const riskSummary = formatRiskSignalsSummary(f.riskSignals, true);
+            body += `**Risk Score:** ${Math.round(f.riskScore)}/100${riskSummary ? ` — ${riskSummary}` : ""}\n\n`;
+          }
           const presetName =
             (f as any).presetName ||
             extractPresetFromComplianceTags((f as any).complianceTags)?.presetName;
