@@ -117,6 +117,10 @@ a scan; the default gate (or the rest of the config) is used.
   (for example `Gate: block on CRITICAL+, review on MEDIUM+, 2 path rules active (from base branch)`),
   and a config with `paths` is never treated as the default gate.
 
+## Monorepo Per-Package Configuration & Check Runs
+
+Repositories organized as monorepos can place nested `.secureflow.json` files inside package subdirectories to apply per-package thresholds and emit separate GitHub Check Runs (`SecureFlow Scan (<package>)`) per changed package. See [Monorepo Per-Package Configuration & Check Runs](./monorepo-package-gates.md).
+
 ## Monorepo Policy Scoping (`policyScopes`)
 
 In monorepos, different directories and components typically require different policies:

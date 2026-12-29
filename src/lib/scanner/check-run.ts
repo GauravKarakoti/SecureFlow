@@ -189,6 +189,8 @@ export interface ScanCheckParams extends CheckRunDetailsTarget {
   owner: string;
   repo: string;
   headSha: string;
+  /** Optional custom Check Run name (used for monorepo per-package checks). Defaults to `SCAN_CHECK_NAME`. */
+  checkName?: string;
   decision: unknown;
   findingsCount: number;
   fileCount: number;
@@ -879,6 +881,10 @@ function parseRemainingRateLimit(result: unknown): {
 export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams) {
   const built = buildScanCheckRunOutput(p);
   const firstBatch = built.annotationBatches[0];
+  const checkName =
+    typeof p.checkName === "string" && p.checkName.trim()
+      ? p.checkName.trim().slice(0, MAX_CHECK_RUN_TITLE_CHARS)
+      : SCAN_CHECK_NAME;
 
   const output: {
     title: string;
@@ -901,7 +907,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       owner: p.owner,
       repo: p.repo,
       check_run_id: checkRunId,
-      name: SCAN_CHECK_NAME,
+      name: checkName,
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
@@ -912,7 +918,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
     result = await octokit.rest.checks.create({
       owner: p.owner,
       repo: p.repo,
-      name: SCAN_CHECK_NAME,
+      name: checkName,
       head_sha: p.headSha,
       status: "completed",
       conclusion: built.conclusion,
