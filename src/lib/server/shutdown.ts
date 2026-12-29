@@ -12,6 +12,11 @@ import {
   evaluateDrainReadiness,
   type DrainReadinessStatus,
 } from "@/lib/metrics/cardinality-drain-guard";
+import {
+  OrderedShutdownCoordinator,
+  type OrderedShutdownReport,
+  type ShutdownHook,
+} from "./ordered-shutdown-barrier";
 
 export const DEFAULT_SERVER_SHUTDOWN_TIMEOUT_MS = 25_000;
 export const DEFAULT_WEBHOOK_RETRY_AFTER_SECONDS = "30";
@@ -279,4 +284,15 @@ export function getDrainReadinessStatus(nowMs = Date.now()): DrainReadinessStatu
     timeoutMs: resolveServerShutdownTimeoutMs(),
     nowMs,
   });
+}
+
+export async function executeOrderedShutdownSequence(
+  hooks: readonly ShutdownHook[],
+  hardTimeoutMs = DEFAULT_SERVER_SHUTDOWN_TIMEOUT_MS,
+): Promise<OrderedShutdownReport> {
+  const coordinator = new OrderedShutdownCoordinator();
+  for (const h of hooks) {
+    coordinator.registerHook(h);
+  }
+  return coordinator.initiateShutdown(hardTimeoutMs);
 }

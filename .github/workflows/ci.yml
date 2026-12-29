@@ -152,6 +152,11 @@ jobs:
         run: npm run check:bundle-budget
       # Note: Real Lighthouse collection & strict budget checks run in `.github/workflows/lighthouse.yml` (#2644, #2934).
 
+      - name: Run Scan Performance & Memory Benchmark Gate (#3268)
+        run: npm run benchmark:scan:ci
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+
   cli:
     name: CLI Build & Test
     runs-on: ubuntu-latest

@@ -17,6 +17,13 @@ import {
   type RotatingWebhookSecret,
   type RotationVerificationResult,
 } from "./rotation-replay-guard";
+import {
+  evaluateThreatFeedFreshness,
+  scoreAggregatedIocConfidence,
+  type IocConsensusResult,
+  type IocObservation,
+  type ThreatFeedFreshnessResult,
+} from "./threat-feed-guard";
 
 import {
   createHmac,
@@ -922,4 +929,29 @@ export function verifyWithSecretRotationWindow(input: {
   nowMs?: number;
 }): RotationVerificationResult {
   return verifyWithRotationWindow(input);
+}
+
+export function verifyWithThreatFeedCircuitBreaker(
+  feedLastUpdatedIso: string,
+  indicator: string,
+  observations: readonly IocObservation[],
+  sourceWeights: Readonly<Record<string, number>> = {},
+  nowMs = Date.now(),
+): {
+  admitted: boolean;
+  feedStatus: ThreatFeedFreshnessResult;
+  consensus: IocConsensusResult | null;
+} {
+  const feedStatus = evaluateThreatFeedFreshness({
+    lastUpdatedIso: feedLastUpdatedIso,
+    nowMs,
+  });
+  if (!feedStatus.admitIndicators) {
+    return { admitted: false, feedStatus, consensus: null };
+  }
+  return {
+    admitted: true,
+    feedStatus,
+    consensus: scoreAggregatedIocConfidence(indicator, observations, sourceWeights),
+  };
 }

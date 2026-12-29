@@ -33,6 +33,7 @@ import { resolveIncidentAlerts } from "@/lib/integrations/incident-alerts";
 import { DEFAULT_CONFIDENCE, normalizeConfidence } from "@/lib/confidence";
 import { rotationFieldsForStatus } from "@/lib/findings/secret-rotation";
 import { resolveFindingCategories } from "@/lib/owasp";
+import { resolveFindingRiskAssessment } from "@/lib/scanner/finding-risk-score";
 import {
   cancelPendingDismissalRequests,
   createOrUpdatePendingDismissalRequest,
@@ -154,11 +155,24 @@ const getHandler = withErrorHandler(async function GET(
     complianceTags: decrypted.complianceTags,
   });
 
+  const risk = resolveFindingRiskAssessment({
+    type: decrypted.type,
+    severity: decrypted.severity,
+    fileLocation: decrypted.fileLocation,
+    lineStart: decrypted.lineStart,
+    codeSnippet: decrypted.codeSnippet,
+    explanation: decrypted.explanation,
+    complianceTags: decrypted.complianceTags,
+    isShadow: (decrypted as { isShadow?: boolean }).isShadow,
+  });
+
   return NextResponse.json(
     {
       ...decrypted,
       cwe: resolvedCwe,
       owaspCategory: resolvedOwasp,
+      riskScore: risk.score,
+      riskSignals: risk.signals,
       confidence: normalizeConfidence(
         (decrypted as { confidence?: unknown }).confidence,
         DEFAULT_CONFIDENCE,

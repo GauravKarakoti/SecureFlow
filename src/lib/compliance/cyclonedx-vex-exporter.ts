@@ -3,6 +3,11 @@
  */
 import { createHash } from "node:crypto";
 import type { OpenVexDocument, OpenVexStatus } from "./vex-exporter";
+import {
+  auditCycloneDxVexEntries,
+  normalizeVexJustification,
+  type CycloneDxVexAuditIssue,
+} from "./sarif-vex-normalizer";
 
 export type CycloneDxVexState =
   | "not_affected"
@@ -52,20 +57,28 @@ export function mapOpenVexStatusToCycloneDx(
 export function convertOpenVexToCycloneDxVex(
   doc: OpenVexDocument,
 ): CycloneDxVexDocument {
-  const vulnerabilities: CycloneDxVexVulnerability[] = doc.statements.map((stmt) => ({
-    id: stmt.vulnerability.name,
-    ...(stmt.vulnerability.description
-      ? { description: stmt.vulnerability.description }
-      : {}),
-    analysis: {
-      state: mapOpenVexStatusToCycloneDx(stmt.status),
-      ...(stmt.justification ? { justification: stmt.justification } : {}),
-      ...(stmt.impact_statement ? { detail: stmt.impact_statement } : {}),
-    },
-    affects: stmt.products.map((p) => ({
-      ref: p.identifiers?.purl ?? p["@id"],
-    })),
-  }));
+  const vulnerabilities: CycloneDxVexVulnerability[] = doc.statements.map((stmt) => {
+    const state = mapOpenVexStatusToCycloneDx(stmt.status);
+    const justificationResult = normalizeVexJustification(stmt.justification, state);
+    const justification =
+      justificationResult.canonicalJustification ??
+      (state === "not_affected" ? stmt.justification : undefined);
+
+    return {
+      id: stmt.vulnerability.name,
+      ...(stmt.vulnerability.description
+        ? { description: stmt.vulnerability.description }
+        : {}),
+      analysis: {
+        state,
+        ...(justification ? { justification } : {}),
+        ...(stmt.impact_statement ? { detail: stmt.impact_statement } : {}),
+      },
+      affects: stmt.products.map((p) => ({
+        ref: p.identifiers?.purl ?? p["@id"],
+      })),
+    };
+  });
 
   const digest = createHash("sha256")
     .update(JSON.stringify({ timestamp: doc.timestamp, vulnerabilities }))
@@ -91,4 +104,14 @@ export function convertOpenVexToCycloneDxVex(
     },
     vulnerabilities,
   };
+}
+
+/**
+ * Validates a serialized CycloneDX 1.5 VEX document against justification and
+ * affected-product constraints.
+ */
+export function validateCycloneDxVexDocument(
+  doc: CycloneDxVexDocument,
+): { valid: boolean; issues: CycloneDxVexAuditIssue[] } {
+  return auditCycloneDxVexEntries(doc.vulnerabilities);
 }

@@ -1,4 +1,8 @@
 import { randomBytes } from "node:crypto";
+import {
+  validateCspNonceEntropy,
+  type StrictCspNonceResult,
+} from "./csp-csrf-guard";
 
 export type SecurityHeaderProfile = "ui" | "api";
 
@@ -162,4 +166,29 @@ export function applySecurityHeaders<T extends HeaderMutableResponse>(
     }
   }
   return { response, nonce: built.nonce };
+}
+
+export function validateAndBuildStrictCspHeader(
+  options: Omit<CspBuilderOptions, "profile"> & { profile?: SecurityHeaderProfile } = {},
+): StrictCspNonceResult {
+  const nonce = options.nonce ?? generateCspNonce();
+  if (options.nonce !== undefined && !validateCspNonceEntropy(nonce)) {
+    return { valid: false, reason: "NONCE_TOO_SHORT" };
+  }
+  const allSources = [
+    ...(options.connectSrc ?? []),
+    ...(options.imgSrc ?? []),
+    ...(options.fontSrc ?? []),
+  ];
+  if (allSources.some((s) => /unsafe-inline|unsafe-eval/i.test(s))) {
+    return { valid: false, reason: "UNSAFE_SOURCE_BLOCKED" };
+  }
+  return {
+    valid: true,
+    csp: buildContentSecurityPolicy({
+      ...options,
+      profile: options.profile ?? "ui",
+      nonce,
+    }),
+  };
 }
