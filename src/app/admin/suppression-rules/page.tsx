@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { getSuppressionRulesWithStats } from "@/lib/suppression-rules/service";
+import { listDismissalPatternSuggestions } from "@/lib/triage/pattern-suggestion-service";
 import { can } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 import SuppressionRulesClient from "./suppression-rules-client";
@@ -16,13 +17,16 @@ export default async function AdminSuppressionRulesPage() {
   const effectiveUser = await resolveUserWithOrgRole(session?.user);
   const canManage = can(effectiveUser, null, "suppression_rules:manage");
 
-  const [rules, repositories] = await Promise.all([
+  const [rules, repositories, suggestions] = await Promise.all([
     getSuppressionRulesWithStats(),
     prisma.repository.findMany({
       select: { id: true, fullName: true },
       orderBy: { fullName: "asc" },
       take: 200,
     }),
+    canManage
+      ? listDismissalPatternSuggestions({ userId: session?.user?.id }).catch(() => [])
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -44,6 +48,7 @@ export default async function AdminSuppressionRulesPage() {
       <SuppressionRulesClient
         initialRules={rules}
         repositories={repositories}
+        initialSuggestions={suggestions}
         canManage={canManage}
       />
     </div>
