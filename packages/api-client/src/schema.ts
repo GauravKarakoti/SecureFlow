@@ -860,6 +860,35 @@ export interface paths {
       };
     };
   };
+  "/api/integrations/slack/actions": {
+    "post": {
+      parameters: {
+        header?: {
+          "X-Slack-Signature": string;
+          "X-Slack-Request-Timestamp": string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": Record<string, unknown>;
+        };
+      };
+      responses: {
+        "200": {
+        };
+        "400": {
+        };
+        "401": {
+        };
+        "403": {
+        };
+        "404": {
+        };
+        "500": {
+        };
+      };
+    };
+  };
   "/api/webhooks/github": {
     "post": {
       parameters: {
@@ -2584,6 +2613,7 @@ export interface operations {
   "recoverWebhookDeliveries": paths["/api/admin/webhooks/recover"]["post"];
   "ingestGitLabWebhook": paths["/api/webhooks/gitlab"]["post"];
   "ingestBitbucketWebhook": paths["/api/webhooks/bitbucket"]["post"];
+  "handleSlackInteractiveAction": paths["/api/integrations/slack/actions"]["post"];
   "handleGitHubWebhook": paths["/api/webhooks/github"]["post"];
   "getFindingAudioDebrief": paths["/api/findings/{id}/audio-debrief"]["get"];
   "postFindingAudioDebrief": paths["/api/findings/{id}/audio-debrief"]["post"];

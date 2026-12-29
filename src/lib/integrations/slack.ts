@@ -28,6 +28,7 @@ import {
 } from "@/lib/severity";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { getGitHubWebUrl } from "@/lib/github/app-auth";
+import { buildSlackInteractiveButtons } from "@/lib/integrations/slack-actions";
 
 /** The severity floor that triggers a Slack alert. */
 export const SLACK_ALERT_THRESHOLD: Severity = "HIGH";
@@ -68,6 +69,10 @@ export interface BuildSlackAlertArgs {
   findings: readonly AlertFinding[];
   /** Optional minimum severity threshold for triggering an alert (default: SLACK_ALERT_THRESHOLD). */
   minSeverity?: Severity;
+  /** Optional persisted repository ID attached to interactive triage buttons. */
+  repositoryId?: string;
+  /** Optional persisted scan result ID attached to interactive triage buttons. */
+  scanResultId?: string;
 }
 
 /** A Slack Incoming Webhook message payload (Block Kit). */
@@ -244,6 +249,12 @@ export function buildSlackAlert(args: BuildSlackAlertArgs): SlackMessage | null 
           text: { type: "plain_text", text: "View Pull Request", emoji: true },
           url,
         },
+        ...buildSlackInteractiveButtons({
+          repositoryFullName: args.repositoryFullName,
+          prNumber: args.prNumber,
+          repositoryId: args.repositoryId,
+          scanResultId: args.scanResultId,
+        }),
       ],
     },
   ];
