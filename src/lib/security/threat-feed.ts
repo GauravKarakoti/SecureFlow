@@ -1,6 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { logger } from "@/lib/logger";
+import {
+  evaluateThreatFeedFreshness,
+  scoreAggregatedIocConfidence,
+  type IocConsensusResult,
+  type IocObservation,
+  type ThreatFeedFreshnessResult,
+} from "./threat-feed-guard";
 
 export type InjectionCategory =
   | "instruction-override"
@@ -471,4 +478,21 @@ export async function syncThreatFeeds(options?: {
     errors,
     categoryCounts,
   };
+}
+
+export function evaluateFeedFreshness(input: {
+  lastUpdatedIso: string;
+  nowMs?: number;
+  softStaleMs?: number;
+  hardExpiredMs?: number;
+}): ThreatFeedFreshnessResult {
+  return evaluateThreatFeedFreshness(input);
+}
+
+export function scoreThreatIndicatorConsensus(
+  indicator: string,
+  observations: readonly IocObservation[],
+  sourceWeights: Readonly<Record<string, number>> = {},
+): IocConsensusResult {
+  return scoreAggregatedIocConfidence(indicator, observations, sourceWeights);
 }

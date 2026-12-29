@@ -15,6 +15,14 @@
 
 import crypto from "node:crypto";
 import { resolveSecretValue } from "@/lib/secret-config";
+import {
+  decryptFindingEnvelope,
+  encryptFindingEnvelope,
+  rotateFindingEnvelope,
+  type EncryptedFindingEnvelope,
+  type EnvelopeDecryptResult,
+  type EnvelopeKeyRing,
+} from "./envelope-rotation-guard";
 
 export const DEFAULT_KEY_ID = "v1";
 export const ENCRYPTION_PREFIX = "enc:";
@@ -576,4 +584,29 @@ export async function rotateFindingsBatch(
     failedCount,
     targetKeyId,
   };
+}
+
+export function encryptAadFindingEnvelope(
+  plaintext: string,
+  keyRing: EnvelopeKeyRing,
+  options: { activeKeyId: string; aad: string },
+): EncryptedFindingEnvelope {
+  return encryptFindingEnvelope(plaintext, keyRing, options);
+}
+
+export function decryptAadFindingEnvelope(
+  envelope: EncryptedFindingEnvelope,
+  keyRing: EnvelopeKeyRing,
+  options: { aad: string },
+): EnvelopeDecryptResult {
+  return decryptFindingEnvelope(envelope, keyRing, options);
+}
+
+export function rotateAadFindingEnvelope(
+  envelope: EncryptedFindingEnvelope,
+  keyRing: EnvelopeKeyRing,
+  targetKeyId: string,
+  aad: string,
+): { ok: true; envelope: EncryptedFindingEnvelope } | { ok: false; code: string } {
+  return rotateFindingEnvelope(envelope, keyRing, targetKeyId, aad);
 }

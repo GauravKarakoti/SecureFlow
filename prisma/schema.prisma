@@ -192,6 +192,7 @@ model VerificationToken {
 model Repository {
   id                     String    @id @default(cuid())
   githubId               BigInt    @unique
+  installationId         String?
   fullName               String
   owner                  String
   isActive               Boolean   @default(true)
@@ -229,6 +230,7 @@ model Repository {
 
   @@index([userId])
   @@index([userId, isActive])
+  @@index([installationId])
   @@index([fullName])
   @@index([owner])
   @@index([createdAt(sort: Desc)])
@@ -1329,4 +1331,24 @@ model RepositoryPolicyRuleOverride {
   @@index([repositoryId])
   @@index([policyTemplateId])
   @@map("repository_policy_rule_overrides")
+}
+
+/**
+ * Tracks backup artifacts / snapshot manifests referencing tenant installations (#3269).
+ * Erased on installation offboarding while offline binary dumps expire under retention.
+ */
+model BackupIndexRecord {
+  id             String   @id @default(cuid())
+  installationId String
+  repositoryId   String?
+  backupFileName String
+  manifestId     String?
+  checksumSha256 String?
+  recordCategory String   @default("snapshot")
+  createdAt      DateTime @default(now())
+
+  @@index([installationId])
+  @@index([repositoryId])
+  @@index([backupFileName])
+  @@map("backup_index_records")
 }

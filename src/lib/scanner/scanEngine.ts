@@ -39,6 +39,7 @@ import {
   SECUREFLOW_COMMENT_MARKER,
   formatScanMetadata,
 } from "@/lib/github/sticky-comment";
+import { buildCheckRunRequestedActions } from "@/lib/github/check-run-actions";
 import { App } from "octokit";
 import {
   resolveMaxLineLength,
@@ -91,6 +92,11 @@ import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import { runSingleRuleWithGuard, type GuardedRuleSkipReport } from "@/lib/rules/rule-guard";
+import {
+  runRulePacksInSandbox,
+  type DisabledRulePackReport,
+} from "@/lib/rule-packs/sandbox-worker";
+import type { HostRulePackPolicy } from "@/lib/rule-packs/manifest";
 import { inspectNotebooks } from "@/lib/rules/notebook-rules";
 import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
 import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
@@ -2525,6 +2531,24 @@ export async function processScanJob(
       });
     }
   }
+  
+  const configuredRulePacks = (
+    repositoryGateConfig as { rulePacks?: unknown[]; rulePackPolicy?: HostRulePackPolicy }
+  )?.rulePacks;
+  const disabledRulePacks: DisabledRulePackReport[] = [];
+  if (Array.isArray(configuredRulePacks) && configuredRulePacks.length > 0) {
+    options.assertExecution?.();
+    const packResult = await runRulePacksInSandbox(configuredRulePacks, fileChanges, {
+      repositoryId,
+      policy: (repositoryGateConfig as { rulePackPolicy?: HostRulePackPolicy })?.rulePackPolicy,
+    });
+    if (packResult.findings.length > 0) {
+      allFindings.push(...packResult.findings);
+    }
+    if (packResult.disabledPacks.length > 0) {
+      disabledRulePacks.push(...packResult.disabledPacks);
+    }
+  }
 
   if (repositoryYamlConfig?.minSeverity) {
     const overriddenBeforeFilter = tagShadowFindings(
@@ -2817,6 +2841,14 @@ export async function processScanJob(
           `⚠️ ${skippedRules.length} deterministic rule check(s) exceeded their time budget or failed and were skipped (${names}).`,
         );
       }
+      if (disabledRulePacks.length > 0) {
+        const packSummaries = disabledRulePacks
+          .map((p) => `${p.packId}${p.version ? `@${p.version}` : ""} (${p.reason})`)
+          .join(", ");
+        checkNoticeParts.push(
+          `⚠️ ${disabledRulePacks.length} custom rule pack(s) were disabled for this scan: ${packSummaries}.`,
+        );
+      }
       const checkNotice = checkNoticeParts.length > 0 ? checkNoticeParts.join("\n\n") : undefined;
 
       const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
@@ -2833,6 +2865,34 @@ export async function processScanJob(
 
       options.assertExecution?.();
       assertTrackedHead();
+
+      let actorForCheckActions: {
+        id?: string;
+        role?: string;
+        roles?: string[];
+        organizationRole?: string | null;
+      } | null = userId ? { id: userId, role: "USER" } : null;
+      if (userId && typeof (prisma as any)?.user?.findUnique === "function") {
+        try {
+          const ownerRecord = await (prisma as any).user.findUnique({
+            where: { id: userId },
+            select: { id: true, role: true, roles: true, organizationRole: true },
+          });
+          if (ownerRecord) actorForCheckActions = ownerRecord;
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+
+      const requestedActions =
+        enrichedFindings.length > 0 && typeof buildCheckRunRequestedActions === "function"
+          ? buildCheckRunRequestedActions({
+              findingsCount: enrichedFindings.length,
+              repositoryId: repositoryId ?? null,
+              actor: actorForCheckActions,
+            })
+          : [];
+
       scanCheckRunParams = {
         owner,
         repo,
@@ -2850,6 +2910,7 @@ export async function processScanJob(
         isOverridden: overrideResult.isOverridden,
         overrideReason: overrideResult.reason,
         overrideActor: overrideResult.actor,
+        ...(requestedActions.length > 0 ? { actions: requestedActions } : {}),
         ...(repositoryId ? { repositoryId } : {}),
       };
       const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);

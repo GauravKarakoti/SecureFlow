@@ -1,4 +1,10 @@
 import type { DeadLetterEntry } from "./dlq";
+import {
+  classifyWebhookHttpStatusForDlq,
+  computeDeterministicJitteredBackoffDelay,
+  verifyBackoffScheduleInvariants,
+  type BackoffScheduleVerificationResult,
+} from "./dlq-jitter-guard";
 
 /**
  * Deterministic DLQ Replay Classifier & Poison-Pill Quarantine Evaluator (#2378)
@@ -15,10 +21,6 @@ export interface DlqClassificationDecision {
   reason: string;
 }
 
-const PERMANENT_4XX = new Set([400, 401, 403, 404, 410, 422]);
-const POISON_ERROR_REGEX =
-  /malformed|invalid[_ ]payload|schema[_ ]error|bad[_ ]signature|unsupported/i;
-
 /**
  * Classify a DeadLetterEntry for safe replay or poison-pill quarantine.
  */
@@ -27,7 +29,7 @@ export function classifyDlqEntry(
     DeadLetterEntry,
     "id" | "statusCode" | "attempts" | "failureReason" | "circuitBroken"
   >,
-  options: { maxReplayAttempts?: number } = {},
+  options: { maxReplayAttempts?: number; jitterRatio?: number; seedKey?: string } = {},
 ): DlqClassificationDecision {
   const maxReplayAttempts = Math.max(1, options.maxReplayAttempts ?? 5);
 
@@ -41,45 +43,39 @@ export function classifyDlqEntry(
     };
   }
 
-  if (entry.statusCode !== null && PERMANENT_4XX.has(entry.statusCode)) {
+  const verdict = classifyWebhookHttpStatusForDlq({
+    statusCode: entry.statusCode,
+    failureReason: entry.failureReason,
+    circuitBroken: entry.circuitBroken,
+  });
+
+  if (verdict.quarantine) {
     return {
       dlqId: entry.id,
       classification: "POISON_PILL_QUARANTINE",
       eligibleForReplay: false,
       recommendedDelayMs: 0,
-      reason: `Permanent HTTP ${entry.statusCode} response; quarantining to prevent infinite replay.`,
+      reason: verdict.reason,
     };
   }
 
-  if (POISON_ERROR_REGEX.test(entry.failureReason)) {
-    return {
-      dlqId: entry.id,
-      classification: "POISON_PILL_QUARANTINE",
-      eligibleForReplay: false,
-      recommendedDelayMs: 0,
-      reason: `Non-transient failure signature: "${entry.failureReason}".`,
-    };
-  }
+  const isRateLimitedOrCircuit =
+    verdict.bucket === "RATE_LIMITED_429" || verdict.bucket === "CIRCUIT_BROKEN";
 
-  if (entry.statusCode === 429 || entry.circuitBroken) {
-    const delayMs = Math.min(300_000, 15_000 * Math.pow(2, Math.max(0, entry.attempts - 1)));
-    return {
-      dlqId: entry.id,
-      classification: "RATE_LIMITED_BACKOFF",
-      eligibleForReplay: true,
-      recommendedDelayMs: delayMs,
-      reason: entry.circuitBroken
-        ? "Circuit breaker was open; schedule replay with backoff."
-        : "Receiver rate-limited (HTTP 429); schedule replay with backoff.",
-    };
-  }
+  const delayMs = computeDeterministicJitteredBackoffDelay({
+    attemptCount: Math.max(1, entry.attempts),
+    baseDelayMs: isRateLimitedOrCircuit ? 15_000 : 2_000,
+    maxDelayMs: isRateLimitedOrCircuit ? 300_000 : 60_000,
+    jitterRatio: options.jitterRatio ?? 0,
+    seedKey: options.seedKey ?? entry.id,
+  });
 
   return {
     dlqId: entry.id,
-    classification: "TRANSIENT_REPLAYABLE",
+    classification: isRateLimitedOrCircuit ? "RATE_LIMITED_BACKOFF" : "TRANSIENT_REPLAYABLE",
     eligibleForReplay: true,
-    recommendedDelayMs: Math.min(60_000, 2_000 * Math.pow(2, Math.max(0, entry.attempts - 1))),
-    reason: `Transient delivery failure (status ${entry.statusCode ?? "network_error"}); eligible for replay.`,
+    recommendedDelayMs: delayMs,
+    reason: verdict.reason,
   };
 }
 
@@ -106,4 +102,38 @@ export function partitionDlqBatch(
   }
 
   return { replayable, quarantined };
+}
+
+/**
+ * Generates and verifies a bounded replay delay schedule for remaining attempts
+ * of a DLQ entry.
+ */
+export function planDlqReplaySchedule(
+  entry: Pick<
+    DeadLetterEntry,
+    "id" | "statusCode" | "attempts" | "failureReason" | "circuitBroken"
+  >,
+  options: { maxReplayAttempts?: number; jitterRatio?: number } = {},
+): {
+  scheduleMs: number[];
+  verification: BackoffScheduleVerificationResult;
+} {
+  const maxReplayAttempts = Math.max(1, options.maxReplayAttempts ?? 5);
+  const scheduleMs: number[] = [];
+
+  for (let attempt = Math.max(1, entry.attempts); attempt < maxReplayAttempts; attempt++) {
+    const decision = classifyDlqEntry(
+      { ...entry, attempts: attempt },
+      { maxReplayAttempts, jitterRatio: options.jitterRatio ?? 0.15, seedKey: entry.id },
+    );
+    if (!decision.eligibleForReplay) break;
+    scheduleMs.push(decision.recommendedDelayMs);
+  }
+
+  const verification = verifyBackoffScheduleInvariants(scheduleMs, {
+    minDelayMs: 500,
+    maxDelayMs: 300_000,
+  });
+
+  return { scheduleMs, verification };
 }
