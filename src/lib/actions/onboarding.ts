@@ -5,6 +5,8 @@ import prisma from "@/lib/prisma";
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { verifySignature } from "@/lib/github/webhook-verification";
+import { validateOperatorCodename } from "@/lib/codename/normalize";
+import type { CodenameGuardResult } from "@/lib/codename/reserved-codename-guard";
 
 export interface OnboardingStatus {
   appInstalled: boolean;
@@ -256,4 +258,11 @@ export async function sendTestWebhookEvent(): Promise<TestWebhookResult> {
     message: "Webhook delivery received and HMAC signature verified successfully!",
     deliveryId,
   };
+}
+
+export async function validateOnboardingCodename(
+  rawCodename: string,
+  existingCodenames: readonly string[] = [],
+): Promise<CodenameGuardResult> {
+  return validateOperatorCodename(rawCodename, existingCodenames);
 }

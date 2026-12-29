@@ -17,6 +17,14 @@ import {
   type LicenseCompatibilityResult,
   type LicenseRiskClass,
 } from "./license-compatibility";
+import {
+  evaluateCopyleftAndIntegrityGate,
+  type SbomSupplyChainGateDecision,
+} from "./integrity-spdx-gate";
+import {
+  auditPackageLockSha512Coverage,
+  verifyPackageLockIntegrity,
+} from "./lockfile-integrity";
 
 export type LicenseCategory =
   "permissive" | "public-domain" | "weak-copyleft" | "strong-copyleft" | "proprietary" | "unknown";
@@ -586,6 +594,50 @@ export function evaluateSbomDistributionCompatibility(
     ...matrix,
     compatibilityEvaluations,
   };
+}
+
+/**
+ * Runs a unified supply-chain gate over SBOM dependency licenses, distribution
+ * compatibility, and optional lockfile SHA-512 integrity coverage.
+ */
+export function gateSbomReleasePolicy(input: {
+  dependencies: readonly Dependency[];
+  lockfileContent?: string | null;
+  policy?: LicensePolicyConfig;
+  distributionModel?: DistributionModel;
+  requireSha512?: boolean;
+}): {
+  licenseSummary: SbomLicenseComplianceSummary;
+  gate: SbomSupplyChainGateDecision;
+} {
+  const policy = input.policy ?? STANDARD_OSS_POLICY;
+  const licenseSummary = evaluateDependenciesLicenses(input.dependencies, policy);
+  const distCompatibility = input.distributionModel
+    ? evaluateSbomDistributionCompatibility(input.dependencies, input.distributionModel)
+    : null;
+  const distBlockers = distCompatibility
+    ? distCompatibility.compatibilityEvaluations.filter((e) => e.verdict === "INCOMPATIBLE").length
+    : 0;
+
+  const lockReport = input.lockfileContent
+    ? verifyPackageLockIntegrity(input.lockfileContent)
+    : null;
+  const sha512Audit = input.lockfileContent
+    ? auditPackageLockSha512Coverage(input.lockfileContent)
+    : null;
+
+  const gate = evaluateCopyleftAndIntegrityGate({
+    dependencies: input.dependencies,
+    licenseViolationsCount: Math.max(licenseSummary.violationCount, distBlockers),
+    unknownLicensesCount: licenseSummary.unknownCount,
+    integrityValid: lockReport ? lockReport.valid : true,
+    integrityIssuesCount: lockReport ? lockReport.issues.length : 0,
+    sha512CoveragePct: sha512Audit?.sha512CoveragePct,
+    requireSha512: input.requireSha512,
+    blockOnUnknownLicenses: policy.allowUnknown === false,
+  });
+
+  return { licenseSummary, gate };
 }
 
 export {

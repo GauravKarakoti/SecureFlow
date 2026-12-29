@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "1.0",
+  "metadata": {
+    "id": "org-http-hardening",
+    "name": "Organization HTTP Hardening Pack",
+    "version": "1.0.0",
+    "author": "SecureFlow Platform Security",
+    "description": "Custom organizational checks for unencrypted outbound HTTP endpoints and auth cookies missing HttpOnly flags."
+  },
+  "permissions": {
+    "readFiles": true,
+    "readPatch": true,
+    "readContent": false,
+    "emitAnnotations": true,
+    "network": false,
+    "filesystem": false,
+    "env": false,
+    "timeoutMs": 500,
+    "maxMemoryMb": 32
+  },
+  "rules": [
+    {
+      "id": "ORG_HTTP_INSECURE_ENDPOINT",
+      "name": "Organization Policy: Unencrypted External HTTP URL",
+      "severity": "HIGH",
+      "cwe": "CWE-319",
+      "languages": ["typescript", "javascript", "python"],
+      "remediation": "Use https:// for all non-localhost service endpoints.",
+      "evaluate": "function evaluate(context) {\n  const findings = [];\n  const re = /http:\\/\\/(?!localhost\\b|127\\.0\\.0\\.1\\b)[a-zA-Z0-9.-]+/;\n  for (const file of context.files) {\n    if (!file.patch) continue;\n    const lines = file.patch.split(/\\r?\\n/);\n    let lineNum = 0;\n    for (const line of lines) {\n      const hunk = line.match(/^@@ -\\d+(?:,\\d+)? \\+(\\d+)/);\n      if (hunk) { lineNum = Number(hunk[1]) - 1; continue; }\n      if (line.startsWith('+++') || line.startsWith('---')) continue;\n      if (line.startsWith('+')) {\n        lineNum += 1;\n        const code = line.slice(1);\n        if (re.test(code) && !/^\\s*(?:\\/\\/|#|\\*)/.test(code)) {\n          findings.push({\n            ruleId: 'ORG_HTTP_INSECURE_ENDPOINT',\n            fileLocation: file.filename,\n            lineStart: lineNum,\n            codeSnippet: code.trim(),\n            message: 'External endpoint uses plain http:// instead of https://.'\n          });\n        }\n      } else if (!line.startsWith('-')) {\n        lineNum += 1;\n      }\n    }\n  }\n  return findings;\n}"
+    },
+    {
+      "id": "ORG_COOKIE_NO_HTTPONLY",
+      "name": "Organization Policy: Session Cookie Without HttpOnly",
+      "severity": "MEDIUM",
+      "cwe": "CWE-1004",
+      "languages": ["typescript", "javascript"],
+      "remediation": "Set httpOnly: true on session and auth cookies.",
+      "evaluate": "function evaluate(context) {\n  const findings = [];\n  for (const file of context.files) {\n    if (!file.patch || !/\\.[cm]?[jt]sx?$/i.test(file.filename)) continue;\n    const lines = file.patch.split(/\\r?\\n/);\n    let lineNum = 0;\n    for (const line of lines) {\n      const hunk = line.match(/^@@ -\\d+(?:,\\d+)? \\+(\\d+)/);\n      if (hunk) { lineNum = Number(hunk[1]) - 1; continue; }\n      if (line.startsWith('+++') || line.startsWith('---')) continue;\n      if (line.startsWith('+')) {\n        lineNum += 1;\n        const code = line.slice(1);\n        if (/\\.cookie\\s*\\(\\s*['\"](?:session|auth|token)['\"]/i.test(code) && !/httpOnly\\s*:\\s*true/i.test(code)) {\n          findings.push({\n            ruleId: 'ORG_COOKIE_NO_HTTPONLY',\n            fileLocation: file.filename,\n            lineStart: lineNum,\n            codeSnippet: code.trim(),\n            message: 'Auth/session cookie set without httpOnly: true.'\n          });\n        }\n      } else if (!line.startsWith('-')) {\n        lineNum += 1;\n      }\n    }\n  }\n  return findings;\n}"
+    }
+  ],
+  "tests": [
+    {
+      "name": "flags non-localhost http:// API calls",
+      "files": [
+        {
+          "filename": "src/clients/billing.ts",
+          "patch": "@@ -1,2 +1,3 @@\n export const BASE = 'https://safe.example.com';\n+export const LEGACY = 'http://api.partner.example.com/v1';"
+        }
+      ],
+      "expectedCount": 1,
+      "expectedRuleIds": ["ORG_HTTP_INSECURE_ENDPOINT"]
+    },
+    {
+      "name": "allows localhost http:// URLs",
+      "files": [
+        {
+          "filename": "src/clients/local.ts",
+          "patch": "@@ -1,1 +1,2 @@\n+export const DEV = 'http://localhost:3000/health';"
+        }
+      ],
+      "expectedCount": 0
+    },
+    {
+      "name": "flags auth cookie missing httpOnly: true",
+      "files": [
+        {
+          "filename": "src/routes/login.ts",
+          "patch": "@@ -10,1 +10,2 @@\n+res.cookie('session', token, { secure: true, sameSite: 'lax' });"
+        }
+      ],
+      "expectedCount": 1,
+      "expectedRuleIds": ["ORG_COOKIE_NO_HTTPONLY"]
+    }
+  ]
+}

@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
 import { computeOutboundWebhookSignature } from "./outbound-signature";
+import {
+  classifyWebhookHttpStatusForDlq,
+  computeDeterministicJitteredBackoffDelay,
+  verifyBackoffScheduleInvariants,
+  type BackoffScheduleVerificationResult,
+} from "./dlq-jitter-guard";
 
 export type OutboundDeliveryDisposition =
   | "DELIVERED"
@@ -15,6 +21,7 @@ export interface OutboundDeliveryClassificationInput {
   baseDelayMs?: number;
   maxDelayMs?: number;
   jitterRatio?: number;
+  seedKey?: string;
 }
 
 export interface OutboundDeliveryClassificationResult {
@@ -38,7 +45,12 @@ export function classifyOutboundDeliveryOutcome(
   const maxDelayMs = Math.max(baseDelayMs, input.maxDelayMs ?? 60_000);
   const jitterRatio = Math.min(0.5, Math.max(0, input.jitterRatio ?? 0.2));
 
-  if (status !== null && status >= 200 && status < 300) {
+  const verdict = classifyWebhookHttpStatusForDlq({
+    statusCode: status,
+    networkError: input.networkError,
+  });
+
+  if (verdict.bucket === "SUCCESS") {
     return {
       disposition: "DELIVERED",
       retryable: false,
@@ -47,11 +59,7 @@ export function classifyOutboundDeliveryOutcome(
     };
   }
 
-  const isRetryableHttp =
-    status === 408 || status === 429 || (status !== null && status >= 500 && status < 600);
-  const isRetryable = Boolean(input.networkError) || isRetryableHttp;
-
-  if (!isRetryable) {
+  if (!verdict.retryable) {
     return {
       disposition: "PERMANENT_DLQ",
       retryable: false,
@@ -69,16 +77,14 @@ export function classifyOutboundDeliveryOutcome(
     };
   }
 
-  const expDelay = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt - 1));
-  const jitter = Math.round(expDelay * jitterRatio);
-  let delayMs = Math.min(maxDelayMs, expDelay + jitter);
-
-  if (input.retryAfterHeader) {
-    const parsedSec = Number(input.retryAfterHeader.trim());
-    if (Number.isFinite(parsedSec) && parsedSec > 0) {
-      delayMs = Math.min(maxDelayMs, Math.max(delayMs, Math.round(parsedSec * 1000)));
-    }
-  }
+  const delayMs = computeDeterministicJitteredBackoffDelay({
+    attemptCount: attempt,
+    baseDelayMs,
+    maxDelayMs,
+    jitterRatio,
+    seedKey: input.seedKey,
+    retryAfterHeader: input.retryAfterHeader,
+  });
 
   return {
     disposition: "RETRY_SCHEDULED",
@@ -106,4 +112,31 @@ export function verifyOutboundWebhookSignature(input: {
   const bufB = Buffer.from(expected, "utf8");
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Generates and validates an outbound webhook retry schedule across `1..(maxAttempts - 1)`
+ * against min/max delay bounds.
+ */
+export function verifyOutboundBackoffSchedule(
+  input: Omit<OutboundDeliveryClassificationInput, "attemptCount">,
+): BackoffScheduleVerificationResult {
+  const maxAttempts = Math.max(1, input.maxAttempts ?? 5);
+  const baseDelayMs = Math.max(50, input.baseDelayMs ?? 1_000);
+  const maxDelayMs = Math.max(baseDelayMs, input.maxDelayMs ?? 60_000);
+  const scheduleMs: number[] = [];
+
+  for (let attempt = 1; attempt < maxAttempts; attempt++) {
+    const res = classifyOutboundDeliveryOutcome({
+      ...input,
+      attemptCount: attempt,
+    });
+    if (!res.retryable) break;
+    scheduleMs.push(res.delayMs);
+  }
+
+  return verifyBackoffScheduleInvariants(scheduleMs, {
+    minDelayMs: baseDelayMs,
+    maxDelayMs,
+  });
 }

@@ -29,6 +29,7 @@ import type {
   InstallationTokenBudgetStatus,
 } from "@/lib/limits/token-budget";
 import { Progress } from "@/components/ui/progress";
+import { InstallationGovernanceCard } from "@/components/admin/InstallationGovernanceCard";
 
 interface InstallationSettingsClientProps {
   initialSettings: InstallationSettingsDto;
@@ -800,6 +801,12 @@ export default function InstallationSettingsClient({
             </div>
           </CardContent>
         </Card>
+
+        <InstallationGovernanceCard
+          defaultInstallationId={
+            selectedBudgetInstId || initialSettings.installationId || "default"
+          }
+        />
       </div>
 
       <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">

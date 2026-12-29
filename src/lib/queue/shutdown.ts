@@ -3,6 +3,10 @@ import { redis, closeQueueRedis } from "./redis";
 import { getInFlightScanCount, handleInterruptedScans } from "./in-flight-scans";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import {
+  OrderedShutdownCoordinator,
+  type OrderedShutdownReport,
+} from "@/lib/server/ordered-shutdown-barrier";
 
 /**
  * Default internal worker shutdown grace period in milliseconds (#1894).
@@ -221,4 +225,15 @@ export function setupWorkerSignalHandlers(options: GracefulShutdownOptions = {})
   process.once("SIGTERM", () => {
     void handleSignal("SIGTERM");
   });
+}
+
+export async function executeWorkerDrainBarrier(
+  workerHooks: ReadonlyArray<{ name: string; run: () => Promise<void> | void }>,
+  hardTimeoutMs = DEFAULT_WORKER_SHUTDOWN_TIMEOUT_MS,
+): Promise<OrderedShutdownReport> {
+  const coordinator = new OrderedShutdownCoordinator();
+  for (const hook of workerHooks) {
+    coordinator.registerHook({ name: hook.name, phase: "workers", run: hook.run });
+  }
+  return coordinator.initiateShutdown(hardTimeoutMs);
 }

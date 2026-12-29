@@ -8,6 +8,11 @@
  */
 
 export const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+import {
+  verifyOriginBoundDoubleSubmitCsrf,
+  type CsrfOriginBoundInput,
+  type CsrfOriginBoundResult,
+} from "./csp-csrf-guard";
 export const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export interface CrossOriginCheckResult {
@@ -180,4 +185,10 @@ export async function assertSameOriginServerAction(
   if (!check.allowed) {
     throw new Error(`Forbidden: cross-origin server action rejected (${check.reason})`);
   }
+}
+
+export function verifyOriginBoundCsrf(
+  input: CsrfOriginBoundInput,
+): CsrfOriginBoundResult {
+  return verifyOriginBoundDoubleSubmitCsrf(input);
 }

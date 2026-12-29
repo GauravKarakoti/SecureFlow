@@ -4,6 +4,11 @@ import {
   type TenantCoalescedQueuePlan,
   type TenantQueuedScanJob,
 } from "./tenant-coalescer-quarantine";
+import {
+  buildPrCoalesceLockKey,
+  detectSupersededQueueBatch,
+  type SupersededBatchResult,
+} from "./coalesce-aging-guard";
 
 export interface CoalesceJobCandidate {
   id: string;
@@ -37,12 +42,9 @@ function samePr(
   a: { repositoryFullName?: string | null; prNumber?: number | null },
   b: { repositoryFullName?: string | null; prNumber?: number | null },
 ): boolean {
-  if (!a.repositoryFullName || !b.repositoryFullName) return false;
-  if (typeof a.prNumber !== "number" || typeof b.prNumber !== "number") return false;
-  return (
-    a.repositoryFullName.toLowerCase() === b.repositoryFullName.toLowerCase() &&
-    a.prNumber === b.prNumber
-  );
+  const keyA = buildPrCoalesceLockKey(a.repositoryFullName, a.prNumber);
+  const keyB = buildPrCoalesceLockKey(b.repositoryFullName, b.prNumber);
+  return keyA !== null && keyA === keyB;
 }
 
 export function evaluateScanJobCoalescing(
@@ -119,4 +121,14 @@ export function coalesceAndFairOrderTenantJobs<T extends TenantQueuedScanJob>(
   jobs: readonly T[],
 ): TenantCoalescedQueuePlan<T> {
   return coalesceTenantScanQueue(jobs);
+}
+
+/**
+ * Coalesces a batch of queued/active PR scan jobs into retained newest commits,
+ * superseded older SHAs, and redundant same-SHA duplicates.
+ */
+export function coalesceSupersededPrBatch<T extends CoalesceJobCandidate>(
+  jobs: readonly T[],
+): SupersededBatchResult<T> {
+  return detectSupersededQueueBatch(jobs);
 }
