@@ -16,6 +16,10 @@ import {
 import { parseGateLevel } from "@/lib/scanner/gate-config";
 import { parseConfidence } from "@/lib/confidence";
 import { parseBudgetExhaustedAction, parseMonthlyTokenBudget } from "@/lib/limits/token-budget";
+import {
+  SecretLivenessAcknowledgementError,
+  validateLivenessAcknowledgement,
+} from "@/lib/security/secret-liveness";
 
 /**
  * Fetch installation settings baseline for a given installation ID (default: "default").
@@ -66,6 +70,16 @@ export async function getInstallationSettings(
       : {}),
     ...(settings.budgetExhaustedAction !== undefined
       ? { budgetExhaustedAction: parseBudgetExhaustedAction(settings.budgetExhaustedAction) }
+      : {}),
+    ...(settings.secretLivenessVerificationEnabled !== undefined
+      ? {
+          secretLivenessVerificationEnabled: Boolean(settings.secretLivenessVerificationEnabled),
+          secretLivenessAcknowledgedBy: settings.secretLivenessAcknowledgedBy ?? null,
+          secretLivenessAcknowledgedAt: settings.secretLivenessAcknowledgedAt
+            ? settings.secretLivenessAcknowledgedAt.toISOString()
+            : null,
+          secretLivenessAcknowledgedText: settings.secretLivenessAcknowledgedText ?? null,
+        }
       : {}),
   };
 }
@@ -275,6 +289,122 @@ export async function updateInstallationSettings(
       lockedSettings: updated.lockedSettings,
       monthlyTokenBudget: updated.monthlyTokenBudget ?? null,
       budgetExhaustedAction: parseBudgetExhaustedAction(updated.budgetExhaustedAction),
+      secretLivenessVerificationEnabled: Boolean(updated.secretLivenessVerificationEnabled),
+      secretLivenessAcknowledgedBy: updated.secretLivenessAcknowledgedBy ?? null,
+      secretLivenessAcknowledgedAt: updated.secretLivenessAcknowledgedAt
+        ? updated.secretLivenessAcknowledgedAt.toISOString()
+        : null,
+      secretLivenessAcknowledgedText: updated.secretLivenessAcknowledgedText ?? null,
+    },
+  };
+}
+
+/**
+ * Enables or disables opt-in read-only secret key liveness verification per installation (#3267).
+ * Enabling requires explicit operator acknowledgement and writes an AuditLog entry.
+ */
+export async function updateSecretLivenessVerification(params: {
+  installationId?: string;
+  enabled: boolean;
+  acknowledgementText?: string | null;
+}): Promise<{ ok: boolean; settings?: InstallationSettingsDto; error?: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  const effectiveUser = await resolveUserWithOrgRole(session?.user);
+  const orgRole = effectiveUser?.organizationRole?.toUpperCase();
+  const hasOwnerOrAdminRole =
+    orgRole === "OWNER" ||
+    orgRole === "ADMIN" ||
+    Boolean(
+      effectiveUser?.roles?.some((r) => {
+        const upper = r.toUpperCase();
+        return upper === "OWNER" || upper === "ADMIN";
+      }),
+    );
+
+  if (!userId || !hasOwnerOrAdminRole) {
+    throw new Error("Unauthorized: Admin role required to update secret liveness verification");
+  }
+
+  assertCan(effectiveUser, null, "settings:edit");
+
+  const installationId = (params.installationId ?? "default").trim() || "default";
+  let ackText: string | null = null;
+  if (params.enabled) {
+    try {
+      ackText = validateLivenessAcknowledgement(params.acknowledgementText);
+    } catch (err) {
+      if (err instanceof SecretLivenessAcknowledgementError) {
+        return { ok: false, error: err.message };
+      }
+      throw err;
+    }
+  }
+
+  const now = new Date();
+  const updated = await prisma.installationSettings.upsert({
+    where: { installationId },
+    update: {
+      secretLivenessVerificationEnabled: params.enabled,
+      ...(params.enabled
+        ? {
+            secretLivenessAcknowledgedBy: userId,
+            secretLivenessAcknowledgedAt: now,
+            secretLivenessAcknowledgedText: ackText,
+          }
+        : {}),
+      updatedBy: userId,
+    },
+    create: {
+      installationId,
+      secretLivenessVerificationEnabled: params.enabled,
+      secretLivenessAcknowledgedBy: params.enabled ? userId : null,
+      secretLivenessAcknowledgedAt: params.enabled ? now : null,
+      secretLivenessAcknowledgedText: params.enabled ? ackText : null,
+      updatedBy: userId,
+    },
+  });
+
+  try {
+    await prisma.auditLog.create({
+      data: sanitizeAuditLogInput({
+        userId,
+        action: "INSTALLATION_LIVENESS_VERIFICATION_UPDATED",
+        resource: `installation:${installationId}`,
+        decision: params.enabled ? "ENABLED" : "DISABLED",
+        metadata: {
+          installationId,
+          enabled: params.enabled,
+          acknowledged: Boolean(updated.secretLivenessAcknowledgedAt),
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn("[InstallationSettings] Non-blocking audit log failure:", err);
+  }
+
+  revalidatePath("/admin/settings");
+  revalidatePath("/dashboard/settings");
+
+  return {
+    ok: true,
+    settings: {
+      installationId: updated.installationId,
+      gateBlockOn: (updated.gateBlockOn as any) ?? null,
+      gateReviewOn: (updated.gateReviewOn as any) ?? null,
+      minCommentConfidence: (updated.minCommentConfidence as any) ?? null,
+      includeDefaults: updated.includeDefaults,
+      skipDrafts: updated.skipDrafts,
+      skipAuthors: updated.skipAuthors,
+      lockedSettings: updated.lockedSettings,
+      monthlyTokenBudget: updated.monthlyTokenBudget ?? null,
+      budgetExhaustedAction: parseBudgetExhaustedAction(updated.budgetExhaustedAction),
+      secretLivenessVerificationEnabled: Boolean(updated.secretLivenessVerificationEnabled),
+      secretLivenessAcknowledgedBy: updated.secretLivenessAcknowledgedBy ?? null,
+      secretLivenessAcknowledgedAt: updated.secretLivenessAcknowledgedAt
+        ? updated.secretLivenessAcknowledgedAt.toISOString()
+        : null,
+      secretLivenessAcknowledgedText: updated.secretLivenessAcknowledgedText ?? null,
     },
   };
 }

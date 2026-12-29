@@ -161,6 +161,9 @@ export type ScanFinding = {
   isShadow?: boolean;
   shadowPolicyId?: string;
   shadowPolicyName?: string;
+  /** Opt-in read-only provider verification status (#3267). */
+  livenessStatus?: "active" | "inactive" | "unknown";
+  livenessCheckedAt?: string;
 };
 
 export interface FileChange {
@@ -904,7 +907,7 @@ export class ArmorIQScanner {
         repositoryId,
         customPlaceholders: combinedPlaceholders,
       });
-            for (const sl of logInspection.skippedLogs) {
+      for (const sl of logInspection.skippedLogs) {
         addSkippedFile(sl.filename, sl.notice);
         logger.warn(`[Scanner] ${sl.notice}`);
       }

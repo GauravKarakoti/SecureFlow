@@ -437,6 +437,8 @@ model Finding {
   isShadow                 Boolean                 @default(false)
   shadowPolicyId           String?
   shadowPolicyName         String?
+  livenessStatus           String?
+  livenessCheckedAt        DateTime?
   createdAt                DateTime                @default(now())
   remediationPatch         RemediationPatch?
   armorIQLogs              ArmorIQEnforcementLog[]
@@ -1064,9 +1066,13 @@ model InstallationSettings {
   lockedSettings        String[] @default([])
   monthlyTokenBudget    Int?
   budgetExhaustedAction String   @default("DETERMINISTIC_ONLY")
-  budgetAlert80Month    String?
-  budgetAlert100Month   String?
-  updatedBy             String?
+  budgetAlert80Month                 String?
+  budgetAlert100Month                String?
+  secretLivenessVerificationEnabled  Boolean   @default(false)
+  secretLivenessAcknowledgedBy       String?
+  secretLivenessAcknowledgedAt       DateTime?
+  secretLivenessAcknowledgedText     String?
+  updatedBy                          String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

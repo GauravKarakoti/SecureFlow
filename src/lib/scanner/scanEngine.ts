@@ -17,6 +17,11 @@ import { developerReceivesAISecurityExplanations } from "@/ai/flows/developer-re
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import {
+  enrichFindingsWithSecretLiveness,
+  isSecretLivenessEnabledForInstallation,
+  type SecretLivenessInstallationConfig,
+} from "@/lib/security/secret-liveness";
 import { severityBadge } from "@/lib/severity";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import {
@@ -528,6 +533,7 @@ export async function processScanJob(
   }
 
   // Hierarchical settings resolution: Built-in -> Installation -> Repository (.secureflow.json) (#2010)
+  let secretLivenessConfig: SecretLivenessInstallationConfig | null = null;
   try {
     const instId = String(installationId || "default");
     const instRecord =
@@ -541,6 +547,13 @@ export async function processScanJob(
         : null);
 
     if (instRecord) {
+      secretLivenessConfig = {
+        installationId: instRecord.installationId,
+        secretLivenessVerificationEnabled: Boolean(instRecord.secretLivenessVerificationEnabled),
+        secretLivenessAcknowledgedBy: instRecord.secretLivenessAcknowledgedBy ?? null,
+        secretLivenessAcknowledgedAt: instRecord.secretLivenessAcknowledgedAt ?? null,
+        secretLivenessAcknowledgedText: instRecord.secretLivenessAcknowledgedText ?? null,
+      };
       repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, {
         installationId: instRecord.installationId,
         gateBlockOn: instRecord.gateBlockOn,
@@ -2504,6 +2517,21 @@ export async function processScanJob(
     progress: 90,
   });
 
+  if (isSecretLivenessEnabledForInstallation(secretLivenessConfig)) {
+    try {
+      const livenessOutcome = await enrichFindingsWithSecretLiveness(allFindings, fileChanges, {
+        installationId: secretLivenessConfig?.installationId ?? String(installationId || "default"),
+        settings: secretLivenessConfig,
+        repositoryId,
+      });
+      allFindings.splice(0, allFindings.length, ...livenessOutcome.findings);
+    } catch (livenessErr) {
+      log.warn("[ScanEngine] Non-blocking secret liveness verification failure:", {
+        error: livenessErr instanceof Error ? livenessErr.message : String(livenessErr),
+      });
+    }
+  }
+  
   const configuredRulePacks = (
     repositoryGateConfig as { rulePacks?: unknown[]; rulePackPolicy?: HostRulePackPolicy }
   )?.rulePacks;
