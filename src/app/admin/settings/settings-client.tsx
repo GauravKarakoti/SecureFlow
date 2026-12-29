@@ -29,6 +29,7 @@ import type {
   InstallationTokenBudgetStatus,
 } from "@/lib/limits/token-budget";
 import { Progress } from "@/components/ui/progress";
+import { SecretLivenessSettingsCard } from "@/components/admin/SecretLivenessSettingsCard";
 
 interface InstallationSettingsClientProps {
   initialSettings: InstallationSettingsDto;
@@ -800,6 +801,13 @@ export default function InstallationSettingsClient({
             </div>
           </CardContent>
         </Card>
+
+        <SecretLivenessSettingsCard
+          installationId={selectedBudgetInstId || initialSettings.installationId || "default"}
+          initialEnabled={Boolean(initialSettings.secretLivenessVerificationEnabled)}
+          initialAcknowledgedAt={initialSettings.secretLivenessAcknowledgedAt ?? null}
+          initialAcknowledgedText={initialSettings.secretLivenessAcknowledgedText ?? null}
+        />
       </div>
 
       <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
