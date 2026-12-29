@@ -41,6 +41,7 @@ import { withIdempotencyResponse } from "@/lib/idempotency/idempotency-store";
 import { conditionalJsonResponse } from "@/lib/http/etag";
 import { buildCategoryWhereClause, parseCategoryFilter } from "@/lib/findings/query";
 import { resolveFindingCategories } from "@/lib/owasp";
+import { resolveFindingRiskAssessment } from "@/lib/scanner/finding-risk-score";
 
 /** Never cached: a POST result, and a per-user job handle. */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -217,10 +218,22 @@ const getHandler = withErrorHandler(
         fileLocation: f.fileLocation,
         complianceTags: f.complianceTags,
       });
+      const risk = resolveFindingRiskAssessment({
+        type: f.type,
+        severity: f.severity,
+        fileLocation: f.fileLocation,
+        lineStart: f.lineStart,
+        codeSnippet: f.codeSnippet,
+        explanation: f.explanation,
+        complianceTags: f.complianceTags,
+        isShadow: f.isShadow,
+      });
       return {
         id: f.id,
         type: f.type,
         severity: f.severity,
+        riskScore: risk.score,
+        riskSignals: risk.signals,
         cwe: resolvedCwe,
         owaspCategory: resolvedOwasp,
         confidence: normalizeConfidence(f.confidence, DEFAULT_CONFIDENCE),

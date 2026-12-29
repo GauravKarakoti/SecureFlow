@@ -72,6 +72,10 @@ import { fromSearchParams, parseSort } from "@/lib/findings/query";
 import type { SavedViewDto } from "@/lib/actions/saved-views";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import {
+  formatRiskSignalsSummary,
+  resolveFindingRiskAssessment,
+} from "@/lib/scanner/finding-risk-score";
+import {
   FindingsColumnsMenu,
   FindingsTablePreferencesProvider,
   useFindingsTablePreferences,
@@ -1234,12 +1238,29 @@ function FindingsClientInner({
                                   )}
                                   <div
                                     data-testid="finding-severity"
-                                    className="shrink-0 md:order-5"
+                                    className="shrink-0 md:order-5 flex items-center gap-1.5"
                                   >
                                     <SeverityBadge
                                       severity={finding.severity}
                                       title={`Raw severity: ${finding.severity}`}
                                     />
+                                    {(() => {
+                                      const risk = resolveFindingRiskAssessment(finding);
+                                      const signalText = formatRiskSignalsSummary(
+                                        risk.signals,
+                                        true,
+                                      );
+                                      return (
+                                        <Badge
+                                          variant="outline"
+                                          data-testid="finding-risk-score"
+                                          className="font-mono text-[10px] border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 shrink-0"
+                                          title={signalText || `Risk score: ${risk.score}/100`}
+                                        >
+                                          Risk {risk.score}/100
+                                        </Badge>
+                                      );
+                                    })()}
                                   </div>
                                 </div>
 
