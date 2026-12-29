@@ -43,6 +43,7 @@ import {
   extractCheckRerunTarget,
   parseIssueCommentRescanPayload,
 } from "@/lib/github/rescan-command";
+import { parseCheckRunRequestedActionPayload } from "@/lib/github/check-run-actions";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -447,9 +448,11 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
       );
     }
 
-    // Pre-filter check_run and check_suite re-requests: ignore foreign checks or untracked actions (#1863, #2726)
+    // Pre-filter check_run and check_suite events: support rerequested (both) and requested_action (check_run) (#1863, #2726, #3273)
     if (event === "check_run" || event === "check_suite") {
-      if (parsed.payload.action !== "rerequested") {
+      const isRequestedAction =
+        event === "check_run" && parsed.payload.action === "requested_action";
+      if (parsed.payload.action !== "rerequested" && !isRequestedAction) {
         log.info(`${event} action not tracked: ${parsed.payload.action}`);
         await recordWebhookDelivery({
           deliveryId,
@@ -492,52 +495,75 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
         );
       }
 
-      const rerunTarget = extractCheckRerunTarget(event, parsed.payload);
-      if (rerunTarget.prNumber) {
-        span.setAttribute("secureflow.pr_number", rerunTarget.prNumber);
-      }
-      if (rerunTarget.repositoryFullName && rerunTarget.prNumber) {
-        const rateDecision = await checkPrRescanRateLimit(
-          rerunTarget.repositoryFullName,
-          rerunTarget.prNumber,
-        );
-        if (!rateDecision.allowed) {
-          const retryAfterSeconds = Math.max(
-            1,
-            Math.ceil((rateDecision.resetAt - Date.now()) / 1000),
-          );
-          const rateMsg = `Per-PR rescan rate limit exceeded for ${rerunTarget.repositoryFullName}#${rerunTarget.prNumber}`;
-          log.warn(`[Webhook] ${rateMsg}`, {
-            event,
-            deliveryId,
-            limit: rateDecision.limit,
-            retryAfterSeconds,
-          });
+      if (isRequestedAction) {
+        const parsedCheckAction = parseCheckRunRequestedActionPayload(parsed.payload);
+        if (!parsedCheckAction) {
+          log.info("check_run requested_action ignored (unsupported action identifier or context)");
           await recordWebhookDelivery({
             deliveryId,
             eventType: event,
-            action: "rerequested",
-            repository: rerunTarget.repositoryFullName,
-            installationId: (parsed.payload as any)?.installation?.id ?? null,
-            outcome: "rejected",
-            reasonCode: WEBHOOK_REASON_CODES.RATE_LIMITED,
-            error: rateMsg,
+            action: "requested_action",
+            repository: (parsed.payload as any)?.repository?.full_name ?? null,
+            outcome: "ignored",
+            reasonCode: WEBHOOK_REASON_CODES.UNTRACKED_ACTION,
           });
           return NextResponse.json(
-            {
-              error: rateMsg,
-              reasonCode: WEBHOOK_REASON_CODES.RATE_LIMITED,
-              retryAfterSeconds,
-              deliveryId,
-              correlationId,
-            },
-            {
-              status: 429,
-              headers: {
-                "Retry-After": String(retryAfterSeconds),
-              },
-            },
+            { message: "Check run requested action not tracked", deliveryId, correlationId },
+            { status: 200 },
           );
+        }
+        if (parsedCheckAction.prNumber) {
+          span.setAttribute("secureflow.pr_number", parsedCheckAction.prNumber);
+        }
+        span.setAttribute("secureflow.requested_action", parsedCheckAction.actionIdentifier);
+      } else {
+        const rerunTarget = extractCheckRerunTarget(event, parsed.payload);
+        if (rerunTarget.prNumber) {
+          span.setAttribute("secureflow.pr_number", rerunTarget.prNumber);
+        }
+        if (rerunTarget.repositoryFullName && rerunTarget.prNumber) {
+          const rateDecision = await checkPrRescanRateLimit(
+            rerunTarget.repositoryFullName,
+            rerunTarget.prNumber,
+          );
+          if (!rateDecision.allowed) {
+            const retryAfterSeconds = Math.max(
+              1,
+              Math.ceil((rateDecision.resetAt - Date.now()) / 1000),
+            );
+            const rateMsg = `Per-PR rescan rate limit exceeded for ${rerunTarget.repositoryFullName}#${rerunTarget.prNumber}`;
+            log.warn(`[Webhook] ${rateMsg}`, {
+              event,
+              deliveryId,
+              limit: rateDecision.limit,
+              retryAfterSeconds,
+            });
+            await recordWebhookDelivery({
+              deliveryId,
+              eventType: event,
+              action: "rerequested",
+              repository: rerunTarget.repositoryFullName,
+              installationId: (parsed.payload as any)?.installation?.id ?? null,
+              outcome: "rejected",
+              reasonCode: WEBHOOK_REASON_CODES.RATE_LIMITED,
+              error: rateMsg,
+            });
+            return NextResponse.json(
+              {
+                error: rateMsg,
+                reasonCode: WEBHOOK_REASON_CODES.RATE_LIMITED,
+                retryAfterSeconds,
+                deliveryId,
+                correlationId,
+              },
+              {
+                status: 429,
+                headers: {
+                  "Retry-After": String(retryAfterSeconds),
+                },
+              },
+            );
+          }
         }
       }
     }
