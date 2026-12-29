@@ -40,6 +40,8 @@
     "test:prompts:live": "tsx scripts/test-prompts-live.ts",
     "eval:prompts": "tsx scripts/eval-prompts.ts --recorded",
     "eval:prompts:live": "tsx scripts/eval-prompts.ts --live",
+    "eval:rules": "tsx scripts/eval-rules.ts --markdown",
+    "eval:rules:collect": "tsx scripts/eval-rules.ts --collect --opt-in",
     "test:stability": "tsx scripts/test-scanner-stability.ts",
     "fingerprints:update": "tsx scripts/update-fingerprint-snapshot.ts",
     "test:helm": "helm unittest helm/secureflow",

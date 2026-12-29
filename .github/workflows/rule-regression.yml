@@ -1,0 +1,76 @@
+name: Rule Regression Corpus Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "src/lib/rules/**"
+      - "src/lib/armor/precheck.ts"
+      - "src/lib/policies/presets/**"
+      - "src/data/rule-regression-corpus.json"
+      - "scripts/eval-rules.ts"
+      - ".github/workflows/rule-regression.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rule-regression-diff:
+    name: Historical Rule Regression Evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci --legacy-peer-deps
+
+      - name: Run Rule Regression Comparison & Post PR Report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GROQ_API_KEY: test-key
+        run: |
+          npx tsx scripts/eval-rules.ts \
+            --base="${PR_BASE_SHA:-HEAD~1}" \
+            --head="${PR_HEAD_SHA:-HEAD}" \
+            --post-comment \
+            --approval-label="rule-regression-approved" \
+            --out="rule-regression-report.md"
+
+      - name: Upload Rule Regression Report Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rule-regression-report
+          path: rule-regression-report.md
+          if-no-files-found: ignore
+          retention-days: 14
