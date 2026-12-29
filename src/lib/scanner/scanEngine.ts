@@ -34,6 +34,7 @@ import {
   SECUREFLOW_COMMENT_MARKER,
   formatScanMetadata,
 } from "@/lib/github/sticky-comment";
+import { buildCheckRunRequestedActions } from "@/lib/github/check-run-actions";
 import { App } from "octokit";
 import {
   resolveMaxLineLength,
@@ -2805,6 +2806,34 @@ export async function processScanJob(
 
       options.assertExecution?.();
       assertTrackedHead();
+
+      let actorForCheckActions: {
+        id?: string;
+        role?: string;
+        roles?: string[];
+        organizationRole?: string | null;
+      } | null = userId ? { id: userId, role: "USER" } : null;
+      if (userId && typeof (prisma as any)?.user?.findUnique === "function") {
+        try {
+          const ownerRecord = await (prisma as any).user.findUnique({
+            where: { id: userId },
+            select: { id: true, role: true, roles: true, organizationRole: true },
+          });
+          if (ownerRecord) actorForCheckActions = ownerRecord;
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+
+      const requestedActions =
+        enrichedFindings.length > 0 && typeof buildCheckRunRequestedActions === "function"
+          ? buildCheckRunRequestedActions({
+              findingsCount: enrichedFindings.length,
+              repositoryId: repositoryId ?? null,
+              actor: actorForCheckActions,
+            })
+          : [];
+
       scanCheckRunParams = {
         owner,
         repo,
@@ -2822,6 +2851,7 @@ export async function processScanJob(
         isOverridden: overrideResult.isOverridden,
         overrideReason: overrideResult.reason,
         overrideActor: overrideResult.actor,
+        ...(requestedActions.length > 0 ? { actions: requestedActions } : {}),
         ...(repositoryId ? { repositoryId } : {}),
       };
       const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
