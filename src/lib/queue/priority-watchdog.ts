@@ -1,6 +1,12 @@
 /**
  * Weighted PR scan priority scheduler & stalled-job lock watchdog (#2785).
  */
+import {
+  computeAntiStarvationPriorityWithAging,
+  evaluateWatchdogSweepBatch,
+  type WatchdogSweepEntry,
+  type WatchdogSweepJobInput,
+} from "./coalesce-aging-guard";
 
 export interface ScanPriorityInput {
   fileCount: number;
@@ -48,11 +54,12 @@ export function calculateScanJobPriority(input: ScanPriorityInput): number {
     priority -= 2;
   }
 
-  // Anti-starvation: reduce priority number by 1 per 60s waited (up to 4)
-  const agingBoost = Math.min(4, Math.floor(waitMs / 60_000));
-  priority -= agingBoost;
-
-  return Math.max(1, Math.min(20, priority));
+  return computeAntiStarvationPriorityWithAging({
+    basePriority: priority,
+    queuedWaitMs: waitMs,
+    maxAgingBoost: 4,
+    attemptsMade: 0,
+  });
 }
 
 export function computeWatchdogBackoffMs(
@@ -94,4 +101,15 @@ export function evaluateStalledScanJob(
     delayMs: computeWatchdogBackoffMs(input.attemptsMade),
     reason: `Worker lease expired after ${elapsedMs}ms; scheduling bounded retry.`,
   };
+}
+
+/**
+ * Evaluates a batch of stalled scan jobs using anti-starvation priority aging
+ * and lease-expiry dead-letter rules.
+ */
+export function sweepStalledScanJobs(
+  jobs: readonly WatchdogSweepJobInput[],
+  nowMs: number = Date.now(),
+): WatchdogSweepEntry[] {
+  return evaluateWatchdogSweepBatch(jobs, nowMs);
 }
