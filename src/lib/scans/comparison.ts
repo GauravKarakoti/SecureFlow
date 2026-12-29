@@ -5,6 +5,7 @@ import {
   classifyScanComparisonDelta,
   type CrossScanDeltaReport,
 } from "./cache-invalidation-matrix";
+import { checkScanEpochsCompatible } from "./invalidation-comparison-guard";
 
 /**
  * Scan Comparison Logic (#1923)
@@ -459,4 +460,21 @@ export function compareScansWithDelta(
     ...comparison,
     delta: classifyScanComparisonDelta(comparison),
   };
+}
+
+export function compareScansWithEpochGuard(
+  baseScan: ComparableScanInput & { ruleEngineVersion: string; policyHash: string },
+  targetScan: ComparableScanInput & { ruleEngineVersion: string; policyHash: string },
+): ScanComparisonResult & { epochCompatible: boolean } {
+  const epochCheck = checkScanEpochsCompatible(baseScan, targetScan);
+  const baseResult = compareScans(baseScan, targetScan);
+  if (!epochCheck.compatible) {
+    return {
+      ...baseResult,
+      isComparable: false,
+      incomparableReason: `INCOMPATIBLE_EPOCHS: mismatched ${epochCheck.mismatches.join(", ")}`,
+      epochCompatible: false,
+    };
+  }
+  return { ...baseResult, epochCompatible: true };
 }
