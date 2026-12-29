@@ -43,6 +43,7 @@ import {
   extractCheckRerunTarget,
   parseIssueCommentRescanPayload,
 } from "@/lib/github/rescan-command";
+import { parseIssueCommentExplainPayload } from "@/lib/github/explain-command";
 
 /**
  * GitHub webhook ingest (#562, #1534).
@@ -544,8 +545,9 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
 
     if (event === "issue_comment") {
       const rescanCommand = parseIssueCommentRescanPayload(parsed.payload);
-      if (!rescanCommand) {
-        log.info("issue_comment ignored (not a PR /secureflow rescan command)");
+      const explainCommand = rescanCommand ? null : parseIssueCommentExplainPayload(parsed.payload);
+      if (!rescanCommand && !explainCommand) {
+        log.info("issue_comment ignored (not a PR /secureflow rescan or explain command)");
         await recordWebhookDelivery({
           deliveryId,
           eventType: "issue_comment",
@@ -559,7 +561,10 @@ const handler = withErrorHandler(async function POST(req: NextRequest) {
           { status: 200 },
         );
       }
-      span.setAttribute("secureflow.pr_number", rescanCommand.prNumber);
+      const commandPrNumber = rescanCommand?.prNumber ?? explainCommand?.prNumber;
+      if (commandPrNumber) {
+        span.setAttribute("secureflow.pr_number", commandPrNumber);
+      }
     }
 
     // 8. Delegate to the queue.
