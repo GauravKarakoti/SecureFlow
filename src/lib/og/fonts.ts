@@ -34,6 +34,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  validateFontBinaryPayload,
+  type FontValidationResult,
+} from "./svg-font-guard";
 
 /** A font this module knows how to load. */
 export interface FontAsset {
@@ -109,7 +113,11 @@ export function resetFontCache(): void {
   cache.clear();
 }
 
-async function load(asset: FontAsset, deps: FontLoaderDeps): Promise<ArrayBuffer> {
+async function load(
+  asset: FontAsset,
+  deps: FontLoaderDeps,
+  options: { requireKnownMagic?: boolean } = {},
+): Promise<ArrayBuffer> {
   const failures: string[] = [];
 
   for (const path of deps.resolvePaths(asset.fileName)) {
@@ -119,12 +127,18 @@ async function load(asset: FontAsset, deps: FontLoaderDeps): Promise<ArrayBuffer
         // `slice()` copies out of Node's shared pool allocator. Handing the
         // pooled ArrayBuffer straight to Satori would expose whatever else the
         // pool holds, and its byteLength is the pool's, not the file's.
-        return buffer.buffer.slice(
+        const slice = buffer.buffer.slice(
           buffer.byteOffset,
           buffer.byteOffset + buffer.byteLength,
         ) as ArrayBuffer;
+        const validation = validateFontBinaryPayload(slice, options);
+        if (validation.valid) {
+          return slice;
+        }
+        failures.push(`${path}: ${validation.reason ?? "invalid font payload"}`);
+      } else {
+        failures.push(`${path}: empty`);
       }
-      failures.push(`${path}: empty`);
     } catch (error) {
       failures.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -139,7 +153,15 @@ async function load(asset: FontAsset, deps: FontLoaderDeps): Promise<ArrayBuffer
     );
   }
 
-  return response.arrayBuffer();
+  const cdnBuffer = await response.arrayBuffer();
+  const cdnValidation = validateFontBinaryPayload(cdnBuffer, options);
+  if (!cdnValidation.valid) {
+    throw new Error(
+      `Invalid CDN font payload for ${asset.fileName}: ${cdnValidation.reason ?? "corrupt payload"}`,
+    );
+  }
+
+  return cdnBuffer;
 }
 
 /**
@@ -174,4 +196,40 @@ export async function loadOrbitron(
   ]);
 
   return { regular, bold };
+}
+
+export interface FontFallbackAuditResult {
+  buffer: ArrayBuffer;
+  source: "disk" | "cdn-fallback";
+  validation: FontValidationResult;
+}
+
+/**
+ * Loads a font while reporting whether it resolved from local disk or the CDN
+ * fallback along with binary/magic-header verification metadata.
+ */
+export async function loadFontWithFallbackAudit(
+  asset: FontAsset,
+  deps: FontLoaderDeps = defaultDeps,
+  options: { requireKnownMagic?: boolean } = {},
+): Promise<FontFallbackAuditResult> {
+  for (const path of deps.resolvePaths(asset.fileName)) {
+    try {
+      const buffer = await deps.readFile(path);
+      const slice = buffer.buffer.slice(
+        buffer.byteOffset,
+        buffer.byteOffset + buffer.byteLength,
+      ) as ArrayBuffer;
+      const validation = validateFontBinaryPayload(slice, options);
+      if (validation.valid) {
+        return { buffer: slice, source: "disk", validation };
+      }
+    } catch {
+      // Try next disk path or CDN fallback
+    }
+  }
+
+  const buffer = await load(asset, deps, options);
+  const validation = validateFontBinaryPayload(buffer, options);
+  return { buffer, source: "cdn-fallback", validation };
 }
