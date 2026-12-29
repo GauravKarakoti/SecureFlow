@@ -43,6 +43,7 @@
     "eval:rules": "tsx scripts/eval-rules.ts --markdown",
     "eval:rules:collect": "tsx scripts/eval-rules.ts --collect --opt-in",
     "test:stability": "tsx scripts/test-scanner-stability.ts",
+    "pack:test": "tsx scripts/test-rule-pack.ts",
     "fingerprints:update": "tsx scripts/update-fingerprint-snapshot.ts",
     "test:helm": "helm unittest helm/secureflow",
     "test:helm:all": "bash scripts/test-helm-chart.sh",
