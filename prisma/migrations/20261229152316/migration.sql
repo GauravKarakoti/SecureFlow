@@ -16,9 +16,6 @@ CREATE TABLE "backup_index_records" (
 );
 
 -- CreateIndex
-CREATE INDEX "Repository_installationId_idx" ON "Repository"("installationId");
-
--- CreateIndex
 CREATE INDEX "backup_index_records_installationId_idx" ON "backup_index_records"("installationId");
 
 -- CreateIndex
@@ -26,3 +23,6 @@ CREATE INDEX "backup_index_records_repositoryId_idx" ON "backup_index_records"("
 
 -- CreateIndex
 CREATE INDEX "backup_index_records_backupFileName_idx" ON "backup_index_records"("backupFileName");
+
+-- CreateIndex
+CREATE INDEX "Repository_installationId_idx" ON "Repository"("installationId");
