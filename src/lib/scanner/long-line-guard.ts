@@ -7,6 +7,12 @@
  * skipped line counts in scan summaries.
  */
 
+import {
+  detectMinifiedBundleCharacteristics,
+  sliceOversizedCodeLine,
+  type MinifiedBundleAnalysis,
+} from "./minified-hunk-packer";
+
 export const DEFAULT_MAX_LINE_LENGTH = 2_000;
 export const MIN_MAX_LINE_LENGTH = 64;
 
@@ -246,15 +252,52 @@ export function formatLongLineSkipNotice(summary?: LongLineSummary | null): stri
   }
 
   const lines = [
-    `> ⏭️ **${summary.totalSkippedLines} long line${summary.totalSkippedLines === 1 ? "" : "s"} skipped** (exceeding ${summary.maxLineLength.toLocaleString()} characters, likely minified or generated) across **${summary.files.length} file${summary.files.length === 1 ? "" : "s"}** before regex rules:`,
+    `> ⏭️ **${summary.totalSkippedLines} long line${summary.totalSkippedLines === 1 ? "" : "s"} skipped** (exceeding ${summary.maxLineLength.toLocaleString("en-US")} characters, likely minified or generated) across **${summary.files.length} file${summary.files.length === 1 ? "" : "s"}** before regex rules:`,
   ];
   for (const item of summary.files.slice(0, 20)) {
     lines.push(
-      `> - \`${item.filename}\`: ${item.skippedLines} line${item.skippedLines === 1 ? "" : "s"} (max ${item.maxObservedLength.toLocaleString()} chars)`,
+      `> - \`${item.filename}\`: ${item.skippedLines} line${item.skippedLines === 1 ? "" : "s"} (max ${item.maxObservedLength.toLocaleString("en-US")} chars)`,
     );
   }
   if (summary.files.length > 20) {
     lines.push(`> - *...and ${summary.files.length - 20} more file(s)*`);
   }
   return `${lines.join("\n")}\n\n`;
+}
+
+/**
+ * Filters oversized lines AND audits each file for minified/bundle signals, returning
+ * bounded preview slices for inspected oversized files.
+ */
+export function filterAndInspectMinifiedFiles<T extends MinimalFileChangeLike>(
+  files: readonly T[],
+  options: { maxLineLength?: number | null } = {},
+): {
+  files: T[];
+  summary: LongLineSummary;
+  minifiedFiles: string[];
+  analyses: Array<{ filename: string; analysis: MinifiedBundleAnalysis; previewSlices: string[] }>;
+} {
+  const { files: filtered, summary } = filterFileChangesForLongLines(files, options);
+  const minifiedFiles: string[] = [];
+  const analyses: Array<{
+    filename: string;
+    analysis: MinifiedBundleAnalysis;
+    previewSlices: string[];
+  }> = [];
+
+  for (const f of files) {
+    const sampleSource = f.content ?? f.patch ?? "";
+    const analysis = detectMinifiedBundleCharacteristics(sampleSource, f.filename);
+    if (analysis.likelyMinified) {
+      minifiedFiles.push(f.filename);
+    }
+    const longestLine = sampleSource
+      .split(/\r?\n/)
+      .reduce((best, cur) => (cur.length > best.length ? cur : best), "");
+    const previewSlices = sliceOversizedCodeLine(longestLine, 512, 4);
+    analyses.push({ filename: f.filename, analysis, previewSlices });
+  }
+
+  return { files: filtered, summary, minifiedFiles, analyses };
 }
