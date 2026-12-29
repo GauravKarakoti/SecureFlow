@@ -281,6 +281,13 @@ import {
   type OverrideEvaluationResult,
 } from "./breakglass-override";
 import { buildEffectiveGateConfig } from "./installation-settings";
+import {
+  aggregatePackageDecisions,
+  evaluateMonorepoPackageGates,
+  loadMonorepoPackagesFromBase,
+  type MonorepoPackageEvaluation,
+  type MonorepoResolutionResult,
+} from "./monorepo-config";
 import { resolveRuntimeEffectivePolicyForRepo } from "@/lib/policies/org-inheritance-service";
 import { verifyCriticalFindings } from "./critical-verification";
 import { commentableLineNumbers, parseUnifiedPatch } from "@/lib/armor/diff";
@@ -534,6 +541,7 @@ export async function processScanJob(
   }
 
   // Hierarchical settings resolution: Built-in -> Installation -> Repository (.secureflow.json) (#2010)
+  let instSettingsDto: Parameters<typeof buildEffectiveGateConfig>[1] = null;
   let secretLivenessConfig: SecretLivenessInstallationConfig | null = null;
   try {
     const instId = String(installationId || "default");
@@ -555,7 +563,7 @@ export async function processScanJob(
         secretLivenessAcknowledgedAt: instRecord.secretLivenessAcknowledgedAt ?? null,
         secretLivenessAcknowledgedText: instRecord.secretLivenessAcknowledgedText ?? null,
       };
-      repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, {
+      instSettingsDto = {
         installationId: instRecord.installationId,
         gateBlockOn: instRecord.gateBlockOn,
         gateReviewOn: instRecord.gateReviewOn,
@@ -566,7 +574,8 @@ export async function processScanJob(
         skipDrafts: instRecord.skipDrafts,
         skipAuthors: instRecord.skipAuthors,
         lockedSettings: instRecord.lockedSettings,
-      });
+      };
+      repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, instSettingsDto);
     } else {
       repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, null);
     }
@@ -574,6 +583,30 @@ export async function processScanJob(
     log.warn(`[ScanEngine] Could not load installation settings for ${repositoryFullName}:`, {
       error: err instanceof Error ? err.message : String(err),
     });
+  }
+
+  let monorepoResolution: MonorepoResolutionResult | null = null;
+  try {
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    const client = octokit as unknown as IgnoreConfigClient;
+    if (
+      baseRef &&
+      fileChanges.length > 0 &&
+      typeof client?.rest?.repos?.getContent === "function"
+    ) {
+      const candidate = await loadMonorepoPackagesFromBase(client, {
+        owner,
+        repo,
+        baseRef,
+        files: fileChanges,
+        repoDefaultConfig: repositoryGateConfig,
+      });
+      if (candidate.isMonorepo) {
+        monorepoResolution = candidate;
+      }
+    }
+  } catch {
+    // Non-fatal; fall back to repository-wide gate
   }
 
   repositoryGateConfig = applyYamlBlockingSeverity(repositoryGateConfig, repositoryYamlConfig);
@@ -2736,7 +2769,19 @@ export async function processScanJob(
   });
   enrichedFindings.splice(0, enrichedFindings.length, ...scoredOrderedFindings);
 
-  let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
+  const monorepoEvaluations: MonorepoPackageEvaluation<EnrichedScanFinding>[] = monorepoResolution
+    ? evaluateMonorepoPackageGates(monorepoResolution, enrichedFindings, (pkgGate) =>
+        applyYamlBlockingSeverity(
+          buildEffectiveGateConfig(pkgGate, instSettingsDto),
+          repositoryYamlConfig,
+        ),
+      )
+    : [];
+
+  let decision =
+    monorepoEvaluations.length > 0
+      ? aggregatePackageDecisions(monorepoEvaluations)
+      : iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
 
   // #2094: Evaluate break-glass emergency override label
   let overrideResult: OverrideEvaluationResult = { isOverridden: false, status: "NO_OVERRIDE" };
@@ -2821,6 +2866,10 @@ export async function processScanJob(
 
   let postedCheckRunId: number | undefined;
   let scanCheckRunParams: Parameters<typeof postScanCheckRun>[1] | null = null;
+  const postedMonorepoCheckRuns: Array<{
+    runId: number;
+    params: Parameters<typeof postScanCheckRun>[1];
+  }> = [];
 
   if (report) {
     try {
@@ -2892,41 +2941,95 @@ export async function processScanJob(
         }
       }
 
-      const requestedActions =
-        enrichedFindings.length > 0 && typeof buildCheckRunRequestedActions === "function"
+      const buildActionsForFindings = (findingsCount: number) =>
+        findingsCount > 0 && typeof buildCheckRunRequestedActions === "function"
           ? buildCheckRunRequestedActions({
-              findingsCount: enrichedFindings.length,
+              findingsCount,
               repositoryId: repositoryId ?? null,
               actor: actorForCheckActions,
             })
           : [];
 
-      scanCheckRunParams = {
-        owner,
-        repo,
-        headSha,
-        decision,
-        findingsCount: enrichedFindings.length,
-        fileCount: analyzedFilesCount,
-        emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
-        notice: checkNotice,
-        findings: enrichedFindings,
-        commentableLinesByFile,
-        isPartial: isPartialScan,
-        unscannedFiles: allSkippedFiles,
-        conclusion: overrideResult.isOverridden ? "success" : isPartialScan ? "neutral" : undefined,
-        isOverridden: overrideResult.isOverridden,
-        overrideReason: overrideResult.reason,
-        overrideActor: overrideResult.actor,
-        ...(requestedActions.length > 0 ? { actions: requestedActions } : {}),
-        ...(repositoryId ? { repositoryId } : {}),
-      };
-      const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
-      const rawRunId =
-        (checkRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
-        (checkRunRes as { id?: unknown } | undefined)?.id;
-      if (typeof rawRunId === "number" && Number.isFinite(rawRunId)) {
-        postedCheckRunId = rawRunId;
+      if (monorepoEvaluations.length > 0) {
+        for (const pkgEval of monorepoEvaluations) {
+          const pkgNoticeParts: string[] = [
+            `Monorepo package: \`${pkgEval.packageLabel}\` (config: \`${pkgEval.configPath}\`)`,
+          ];
+          if (pkgEval.gateSummary) pkgNoticeParts.push(pkgEval.gateSummary);
+          if (ruleWarningNotice) pkgNoticeParts.push(ruleWarningNotice);
+          if (reusedFromCache) {
+            pkgNoticeParts.push(
+              "♻️ Cached scan result reused (identical diff and active policy set).",
+            );
+          }
+
+          const pkgActions = buildActionsForFindings(pkgEval.findings.length);
+          const pkgParams: Parameters<typeof postScanCheckRun>[1] = {
+            owner,
+            repo,
+            headSha,
+            checkName: pkgEval.checkRunName,
+            decision: overrideResult.isOverridden ? "PASS" : pkgEval.decision,
+            findingsCount: pkgEval.findings.length,
+            fileCount: pkgEval.files.length,
+            notice: pkgNoticeParts.join("\n\n"),
+            findings: pkgEval.findings,
+            commentableLinesByFile,
+            isPartial: isPartialScan,
+            unscannedFiles: allSkippedFiles,
+            conclusion: overrideResult.isOverridden
+              ? "success"
+              : isPartialScan
+                ? "neutral"
+                : pkgEval.conclusion,
+            isOverridden: overrideResult.isOverridden,
+            overrideReason: overrideResult.reason,
+            overrideActor: overrideResult.actor,
+            ...(pkgActions.length > 0 ? { actions: pkgActions } : {}),
+            ...(repositoryId ? { repositoryId } : {}),
+          };
+          const pkgRunRes = await postScanCheckRun(octokit as any, pkgParams);
+          const pkgRunId =
+            (pkgRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+            (pkgRunRes as { id?: unknown } | undefined)?.id;
+          if (typeof pkgRunId === "number" && Number.isFinite(pkgRunId)) {
+            postedMonorepoCheckRuns.push({ runId: pkgRunId, params: pkgParams });
+            if (postedCheckRunId === undefined) postedCheckRunId = pkgRunId;
+          }
+        }
+      } else {
+        const requestedActions = buildActionsForFindings(enrichedFindings.length);
+        scanCheckRunParams = {
+          owner,
+          repo,
+          headSha,
+          decision,
+          findingsCount: enrichedFindings.length,
+          fileCount: analyzedFilesCount,
+          emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
+          notice: checkNotice,
+          findings: enrichedFindings,
+          commentableLinesByFile,
+          isPartial: isPartialScan,
+          unscannedFiles: allSkippedFiles,
+          conclusion: overrideResult.isOverridden
+            ? "success"
+            : isPartialScan
+              ? "neutral"
+              : undefined,
+          isOverridden: overrideResult.isOverridden,
+          overrideReason: overrideResult.reason,
+          overrideActor: overrideResult.actor,
+          ...(requestedActions.length > 0 ? { actions: requestedActions } : {}),
+          ...(repositoryId ? { repositoryId } : {}),
+        };
+        const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
+        const rawRunId =
+          (checkRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+          (checkRunRes as { id?: unknown } | undefined)?.id;
+        if (typeof rawRunId === "number" && Number.isFinite(rawRunId)) {
+          postedCheckRunId = rawRunId;
+        }
       }
 
       const expiredRules = repositoryIgnoreConfig.expiredRules ?? [];
@@ -3267,9 +3370,7 @@ export async function processScanJob(
 
       if (
         report &&
-        postedCheckRunId &&
         createdScanResult?.id &&
-        scanCheckRunParams &&
         typeof octokit?.rest?.checks?.update === "function" &&
         typeof buildCheckRunDetailsUrl === "function" &&
         typeof buildScanCheckRunOutput === "function"
@@ -3281,27 +3382,35 @@ export async function processScanJob(
           repositoryId,
         });
         if (scanDetailsUrl) {
-          try {
-            const builtWithScanUrl = buildScanCheckRunOutput({
-              ...scanCheckRunParams,
-              detailsUrl: scanDetailsUrl,
-            });
-            await octokit.rest.checks.update({
-              owner,
-              repo,
-              check_run_id: postedCheckRunId,
-              name: SCAN_CHECK_NAME,
-              head_sha: headSha,
-              status: "completed",
-              conclusion: builtWithScanUrl.conclusion,
-              details_url: scanDetailsUrl,
-              output: {
-                title: builtWithScanUrl.title,
-                summary: builtWithScanUrl.summary,
-              },
-            });
-          } catch {
-            // Non-fatal; Check Run verdict already posted
+          const runsToUpdate =
+            postedMonorepoCheckRuns.length > 0
+              ? postedMonorepoCheckRuns
+              : postedCheckRunId && scanCheckRunParams
+                ? [{ runId: postedCheckRunId, params: scanCheckRunParams }]
+                : [];
+          for (const entry of runsToUpdate) {
+            try {
+              const builtWithScanUrl = buildScanCheckRunOutput({
+                ...entry.params,
+                detailsUrl: scanDetailsUrl,
+              });
+              await octokit.rest.checks.update({
+                owner,
+                repo,
+                check_run_id: entry.runId,
+                name: entry.params.checkName ?? SCAN_CHECK_NAME,
+                head_sha: headSha,
+                status: "completed",
+                conclusion: builtWithScanUrl.conclusion,
+                details_url: scanDetailsUrl,
+                output: {
+                  title: builtWithScanUrl.title,
+                  summary: builtWithScanUrl.summary,
+                },
+              });
+            } catch {
+              // Non-fatal; Check Run verdict already posted
+            }
           }
         }
       }

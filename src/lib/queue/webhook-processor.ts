@@ -105,6 +105,12 @@ import {
   shouldRequestChangesForScan,
 } from "@/lib/github/pull-request-review";
 import { buildEffectiveGateConfig } from "@/lib/scanner/installation-settings";
+import {
+  aggregatePackageDecisions,
+  evaluateMonorepoPackageGates,
+  loadMonorepoPackagesFromBase,
+  type MonorepoPackageEvaluation,
+} from "@/lib/scanner/monorepo-config";
 import { resolveRuntimeEffectivePolicyForRepo } from "@/lib/policies/org-inheritance-service";
 import { autoResolveFixedFindings, syncFindingLifecycle } from "@/lib/findings/auto-resolve";
 import { reopenReintroducedSecrets } from "@/lib/findings/secret-rotation";
@@ -1963,13 +1969,43 @@ export async function runPullRequestScan({
       ...ruleSuppressedFindings,
     ];
 
-    // Base-branch gate configuration was loaded early during PR filtering;
+        // Base-branch gate configuration was loaded early during PR filtering;
     // apply any valid repository .secureflow.yml minimum blocking severity override.
     gateConfig = applyYamlBlockingSeverity(
       gateConfig,
       (scanResult as { yamlConfig?: Parameters<typeof applyYamlBlockingSeverity>[1] }).yamlConfig,
     );
-    const decision = iq.evaluateFindings(scoredActive, gateConfig);
+
+    let monorepoEvaluations: MonorepoPackageEvaluation[] = [];
+    try {
+      const baseRefName = pullRequest.base?.ref;
+      if (
+        baseRefName &&
+        fileChanges.length > 0 &&
+        typeof (octokit as any)?.rest?.repos?.getContent === "function"
+      ) {
+        const monoRes = await loadMonorepoPackagesFromBase(
+          octokit as unknown as IgnoreConfigClient,
+          {
+            owner: repository.owner.login,
+            repo: repository.name,
+            baseRef: baseRefName,
+            files: fileChanges,
+            repoDefaultConfig: gateConfig,
+          },
+        );
+        if (monoRes.isMonorepo) {
+          monorepoEvaluations = evaluateMonorepoPackageGates(monoRes, scoredActive);
+        }
+      }
+    } catch {
+      // Non-fatal fallback to repository-wide decision
+    }
+
+    const decision =
+      monorepoEvaluations.length > 0
+        ? aggregatePackageDecisions(monorepoEvaluations)
+        : iq.evaluateFindings(scoredActive, gateConfig);
 
     if (userId) {
       assertExecution();
@@ -2069,6 +2105,44 @@ export async function runPullRequestScan({
         span.setAttribute("secureflow.findings_count", activeFindings.length);
 
         await assertLatestHead();
+
+        if (monorepoEvaluations.length > 0) {
+          for (let idx = 0; idx < monorepoEvaluations.length; idx++) {
+            const pkgEval = monorepoEvaluations[idx]!;
+            const pkgNotice = [
+              `Monorepo package: \`${pkgEval.packageLabel}\` (config: \`${pkgEval.configPath}\`)`,
+              pkgEval.gateSummary,
+              combinedNotice,
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+            const checkRunResult = await postScanCheckRun(octokit as any, {
+              owner: repository.owner.login,
+              repo: repository.name,
+              headSha: pullRequest.head?.sha,
+              checkName: pkgEval.checkRunName,
+              decision: pkgEval.decision,
+              findingsCount: pkgEval.findings.length,
+              fileCount: pkgEval.files.length,
+              notice: pkgNotice,
+              findings: pkgEval.findings,
+              commentableLinesByFile: commentableLines,
+              ...(idx === 0 && activeCheckRunId ? { checkRunId: activeCheckRunId } : {}),
+              isPartial: isPartialScan,
+              unscannedFiles: unscannedFilesList,
+              conclusion: isPartialScan ? "neutral" : pkgEval.conclusion,
+              repositoryId: dbRepoId,
+              pullRequestId: dbPrId,
+              ...(traceId ? { traceId } : {}),
+            });
+            const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;
+            if (idx === 0 && returnedRunId && typeof returnedRunId === "number") {
+              activeCheckRunId = returnedRunId;
+              inFlightScan.checkRunId = returnedRunId;
+            }
+          }
+          return null;
+        }
 
         const checkRunResult = await postScanCheckRun(octokit as any, {
           owner: repository.owner.login,
