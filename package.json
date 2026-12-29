@@ -52,6 +52,7 @@
     "test:helm:all": "bash scripts/test-helm-chart.sh",
     "threat-feed:sync": "tsx scripts/sync-threat-feed.ts",
     "threat-feed:sync:render": "tsx --env-file=.env scripts/sync-threat-feed.ts",
+    "advisories:sync": "tsx scripts/sync-osv-mirror.ts",
     "test:e2e": "playwright test",
     "test:e2e:webhook-flow": "playwright test --config=playwright.postgres.config.ts",
     "test:a11y": "playwright test e2e/dashboard-accessibility.spec.ts",
