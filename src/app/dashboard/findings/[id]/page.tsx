@@ -48,6 +48,8 @@ import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import AutofixCard, { type LatestAutofixEvent } from "@/components/findings/autofix-card";
+import { selectAutofixCodemod } from "@/lib/remediation/autofix-codemods";
 
 export const dynamic = "force-dynamic";
 
@@ -223,6 +225,8 @@ export default async function FindingDetailPage({
     (finding.scanResult as { id?: string | null }).id ??
     null;
 
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const canRemediate = can(effectiveUser, repo.id, "findings:remediate");
   const isAdmin = session.user.roles?.includes("ADMIN") ?? false;
 
   const theme = getSeverityTheme(finding.severity);
@@ -246,6 +250,31 @@ export default async function FindingDetailPage({
 
   const complianceTags = (finding as { complianceTags?: string[] }).complianceTags;
   const preset = extractPresetFromComplianceTags(complianceTags);
+  const autofixCodemodId = selectAutofixCodemod({
+    type: finding.type,
+    cwe: finding.cwe,
+    fileLocation: finding.fileLocation,
+    lineStart: finding.lineStart,
+    lineEnd: finding.lineEnd,
+    codeSnippet: safeCodeSnippet,
+    explanation: safeExplanation,
+    complianceTags,
+  });
+  const latestAutofixAudit = (auditLogs ?? []).find(
+    (entry: any) => entry.action === "AUTOFIX_PR_CREATED" || entry.action === "AUTOFIX_PR_FAILED",
+  ) as
+    | { action: string; timestamp: Date | string; metadata?: LatestAutofixEvent["metadata"] }
+    | undefined;
+  const initialAutofixEvent: LatestAutofixEvent | null = latestAutofixAudit
+    ? {
+        action: latestAutofixAudit.action,
+        timestamp:
+          latestAutofixAudit.timestamp instanceof Date
+            ? latestAutofixAudit.timestamp.toISOString()
+            : String(latestAutofixAudit.timestamp),
+        metadata: latestAutofixAudit.metadata ?? null,
+      }
+    : null;
 
   return (
     <div className="container mx-auto py-8 px-4 max-w-5xl space-y-6">
@@ -560,6 +589,13 @@ export default async function FindingDetailPage({
 
               {/* Right Column: Suggested Fix / Remediation Guidance with Copy Button */}
               <div className="space-y-6">
+                <AutofixCard
+                  findingId={finding.id}
+                  codemodId={autofixCodemodId}
+                  canRemediate={canRemediate}
+                  initialEvent={initialAutofixEvent}
+                />
+
                 <RemediationGuidanceCard remediation={safeRemediation} />
 
                 <SecretHistoryRewriteCard

@@ -579,6 +579,14 @@ export interface GateConfig {
         includePrivateRepos?: boolean;
       };
   presets?: string[] | Record<string, boolean>;
+  /** Opt-in deterministic codemod autofix settings per repository and per rule (#3263). */
+  autofix?: AutofixConfig;
+}
+
+export interface AutofixConfig {
+  enabled: boolean;
+  enabledRules: string[];
+  labels?: string[];
 }
 
 export interface RulesConfig {
@@ -894,7 +902,7 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-    dockerAuth?:
+  dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -1279,7 +1287,7 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-    dockerAuth?:
+  dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -2914,6 +2922,38 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawAutofix = root.autofix ?? gateObj.autofix;
+  let autofix: AutofixConfig | undefined;
+  if (rawAutofix && typeof rawAutofix === "object" && !Array.isArray(rawAutofix)) {
+    const afObj = rawAutofix as Record<string, unknown>;
+    const enabled = afObj.enabled === true;
+    const ruleSet = new Set<string>();
+    const rawEnabledRules = afObj.enabledRules ?? afObj.rules;
+    if (Array.isArray(rawEnabledRules)) {
+      for (const r of rawEnabledRules) {
+        if (typeof r === "string" && r.trim()) {
+          ruleSet.add(r.trim().toUpperCase());
+        }
+      }
+    } else if (rawEnabledRules && typeof rawEnabledRules === "object") {
+      for (const [k, v] of Object.entries(rawEnabledRules as Record<string, unknown>)) {
+        if (v === true && k.trim()) {
+          ruleSet.add(k.trim().toUpperCase());
+        }
+      }
+    }
+    const labels = Array.isArray(afObj.labels)
+      ? afObj.labels
+          .filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+          .map((l) => l.trim())
+      : undefined;
+    autofix = {
+      enabled,
+      enabledRules: Array.from(ruleSet),
+      ...(labels && labels.length > 0 ? { labels } : {}),
+    };
+  }
+
   return {
     blockOn,
     reviewOn,
@@ -3040,7 +3080,72 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
     ...(postMerge !== undefined ? { postMerge } : {}),
+    ...(autofix !== undefined ? { autofix } : {}),
   };
+}
+
+export const DEFAULT_AUTOFIX_LABELS: readonly string[] = ["security", "secureflow-autofix"];
+
+export const DEFAULT_AUTOFIX_CONFIG: Readonly<AutofixConfig> = {
+  enabled: false,
+  enabledRules: [],
+  labels: [...DEFAULT_AUTOFIX_LABELS],
+};
+
+const AUTOFIX_RULE_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  AUTOFIX_COOKIE_FLAGS: [
+    "AUTOFIX_COOKIE_FLAGS",
+    "COOKIE_FLAGS",
+    "SEC_COOKIE_MISSING_HTTPONLY",
+    "SEC_COOKIE_MISSING_SECURE",
+    "SEC_COOKIE_MISSING_SAMESITE",
+  ],
+  AUTOFIX_TLS_VERIFICATION: [
+    "AUTOFIX_TLS_VERIFICATION",
+    "TLS_VERIFICATION",
+    "SEC_JS_TLS_REJECT_UNAUTHORIZED",
+    "JS_TLS_REJECT_UNAUTHORIZED",
+  ],
+  AUTOFIX_EVAL_JSON_PARSE: [
+    "AUTOFIX_EVAL_JSON_PARSE",
+    "EVAL_JSON_PARSE",
+    "SEC_JS_EVAL_USAGE",
+    "JS_EVAL_USAGE",
+  ],
+};
+
+/**
+ * Resolves autofix opt-in configuration, defaulting strictly to disabled (`enabled: false`)
+ * until both repository-level and rule-level opt-in are configured.
+ */
+export function resolveAutofixConfig(config?: GateConfig | null): AutofixConfig {
+  const af = config?.autofix;
+  if (!af || af.enabled !== true) {
+    return {
+      enabled: false,
+      enabledRules: [],
+      labels: [...DEFAULT_AUTOFIX_LABELS],
+    };
+  }
+  return {
+    enabled: true,
+    enabledRules: af.enabledRules.map((r) => r.trim().toUpperCase()),
+    labels: af.labels && af.labels.length > 0 ? af.labels : [...DEFAULT_AUTOFIX_LABELS],
+  };
+}
+
+/**
+ * Returns true only when autofix is explicitly enabled for the repository AND the
+ * specific codemod rule (or matching detector rule ID) is opted in.
+ */
+export function isAutofixAllowed(
+  config: GateConfig | null | undefined,
+  codemodId: string,
+): boolean {
+  const resolved = resolveAutofixConfig(config);
+  if (!resolved.enabled) return false;
+  const accepted = new Set(AUTOFIX_RULE_ALIASES[codemodId] ?? [codemodId.toUpperCase()]);
+  return resolved.enabledRules.some((rule) => accepted.has(rule.toUpperCase()));
 }
 
 /**
