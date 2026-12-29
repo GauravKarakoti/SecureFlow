@@ -296,3 +296,17 @@ To remove one user's data manually on operator request:
 
 Record the request and what was done — the purge job's own audit rows do not
 cover a manual erasure.
+
+### Installation Offboarding (Admin Export & Signed Erasure Receipt)
+
+When an entire organization or GitHub App installation leaves SecureFlow, use the two-step workflow in **Admin → Installation Settings** (backed by `exportInstallationArchive()` and `eraseInstallationData()` in `src/lib/privacy/installation-erasure.ts`):
+
+1. **Export (`POST /api/admin/installations/<id>/export`)**: Requires confirmation `EXPORT <installationId>`, records `INSTALLATION_DATA_EXPORTED` in `AuditLog`, and downloads a secret-masked archive with a SHA-256 manifest.
+2. **Erase (`POST /api/admin/installations/<id>/erase`)**: Requires separate confirmation `ERASE <installationId>`, transactionally deletes all installation- and repository-scoped Postgres tables, purges Redis and in-memory scan/webhook/audio caches, removes queued/DLQ BullMQ jobs, clears `backup_index_records` (and optional `BACKUP_INDEX_PATH` manifest entries), records `INSTALLATION_DATA_ERASED`, and issues an **HMAC-SHA256 signed deletion receipt** containing counts per data category and `deletedAt` with zero sensitive payloads.
+
+#### What cannot be erased during installation offboarding (and why)
+
+- **Immutable & hash-chained audit records (`AuditLog`, `AuditEventLedger`)**: `AuditLog` entries form a contiguous SHA-256 hash chain (`previousHash -> entryHash`) verified by `npm run audit:verify`, and `AuditEventLedger` is an append-only Merkle ledger. Deleting rows inside either chain would corrupt global tamper-evidence across the deployment. Neither table stores source snippets or credentials.
+- **Compliance proof logs (`ArmorIQEnforcementLog`)**: Immutable cryptographic proof entries (`proofHash`, `signature`) remain intact while `scanJobId` and `findingId` are set to `NULL`.
+- **Anonymized security telemetry (`SecurityEvent`)**: Stores one-way hashed probing metadata (`sourceHash`) with no customer source code or secrets.
+- **Historical offline backup dumps (`backups/*.dump`)**: Point-in-time binary `pg_dump` files on backup storage are immutable until rotated/expired; the backup index catalog (`backup_index_records` / `BACKUP_INDEX_PATH`) is erased immediately, and operators must re-verify or re-apply signed erasure receipts if restoring an older snapshot.

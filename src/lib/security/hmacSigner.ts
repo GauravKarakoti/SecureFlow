@@ -43,6 +43,7 @@ import {
   type WebhookReplayStore,
 } from "./webhook-replay-store";
 import { verifyApiKeyWithScope } from "./api-key-scope";
+import type { EncryptedFindingEnvelope } from "./envelope-rotation-guard";
 
 /** Header name used for HMAC-SHA256 signatures. */
 export const SIGNATURE_HEADER = "X-SecureFlow-Signature";
@@ -505,4 +506,24 @@ export function authorizeApiKeyAccess(
     requiredScope,
     expiresAt,
   });
+}
+
+export function signFindingEnvelopeHmac(
+  envelope: EncryptedFindingEnvelope,
+  secret: string,
+): string {
+  const canonical = `${envelope.v}:${envelope.keyId}:${envelope.iv}:${envelope.tag}:${envelope.ciphertext}`;
+  return createHmac("sha256", secret).update(canonical, "utf8").digest("hex");
+}
+
+export function verifyFindingEnvelopeHmac(
+  envelope: EncryptedFindingEnvelope,
+  signatureHex: string,
+  secret: string,
+): boolean {
+  if (!signatureHex || !secret) return false;
+  const expected = signFindingEnvelopeHmac(envelope, secret);
+  const bufA = Buffer.from(signatureHex, "utf8");
+  const bufB = Buffer.from(expected, "utf8");
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }

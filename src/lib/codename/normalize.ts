@@ -27,6 +27,10 @@
  */
 
 export const MIN_CODENAME_LENGTH = 2;
+import {
+  evaluateCodenameWithHomoglyphGuard,
+  type CodenameGuardResult,
+} from "./reserved-codename-guard";
 export const MAX_CODENAME_LENGTH = 30;
 
 /** Letters, digits, spaces, hyphens and underscores. Unchanged from before. */
@@ -196,4 +200,11 @@ export function isCodenameConflict(error: unknown): boolean {
 
   const fields = Array.isArray(target) ? target : [target];
   return fields.some((field) => String(field).toLowerCase().includes("codename"));
+}
+
+export function validateOperatorCodename(
+  raw: string,
+  existingKeys: ReadonlySet<string> | readonly string[] = [],
+): CodenameGuardResult {
+  return evaluateCodenameWithHomoglyphGuard(raw, existingKeys);
 }

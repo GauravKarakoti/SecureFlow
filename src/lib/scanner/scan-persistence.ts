@@ -222,6 +222,8 @@ export interface FindingCreateInput {
   complianceTags?: string[];
   encryptionKeyId?: string | null;
   promptVersion?: string;
+  livenessStatus?: string | null;
+  livenessCheckedAt?: Date | null;
 }
 
 /**
@@ -312,6 +314,10 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     ...(finding.isShadow ? { isShadow: true } : {}),
     ...(finding.shadowPolicyId ? { shadowPolicyId: finding.shadowPolicyId } : {}),
     ...(finding.shadowPolicyName ? { shadowPolicyName: finding.shadowPolicyName } : {}),
+    ...(finding.livenessStatus ? { livenessStatus: finding.livenessStatus } : {}),
+    ...(finding.livenessCheckedAt
+      ? { livenessCheckedAt: new Date(finding.livenessCheckedAt) }
+      : {}),
   };
 }
 

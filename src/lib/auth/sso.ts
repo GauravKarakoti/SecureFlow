@@ -15,6 +15,12 @@ import type { InstallationRole } from "@/lib/auth/permissions";
 import { validateOutboundUrlSafety } from "@/lib/security/ssrf-guard";
 import { validateOutboundWebhookUrl } from "@/lib/webhooks/outbound-security";
 import { getLatestChangelogVersion } from "@/lib/changelog";
+import {
+  DEFAULT_OIDC_CLOCK_SKEW_SECONDS,
+  DEFAULT_SAML_CLOCK_SKEW_MS,
+  verifyOidcTokenTemporalClaims,
+  verifySamlAssertionWindow,
+} from "./sso-session-ceiling";
 
 export type SsoProviderType = "oidc" | "saml";
 
@@ -563,33 +569,25 @@ export function verifySamlAssertion(params: {
     };
   }
 
-  // Validate Conditions NotBefore / NotOnOrAfter (with 5-minute clock skew tolerance)
+  // Validate Conditions NotBefore / NotOnOrAfter (with bounded clock skew tolerance)
   const conditionsMatch = /<(?:[A-Za-z0-9_-]+:)?Conditions\b([^>]*)>/i.exec(assertionEl.full);
   const nowMs = (params.now ?? new Date()).getTime();
-  const skewMs = 5 * 60 * 1000;
   if (conditionsMatch) {
     const attrs = conditionsMatch[1]!;
     const nbMatch = /\bNotBefore=["']([^"']+)["']/i.exec(attrs);
     const noaMatch = /\bNotOnOrAfter=["']([^"']+)["']/i.exec(attrs);
-    if (nbMatch) {
-      const nbMs = Date.parse(nbMatch[1]!);
-      if (Number.isFinite(nbMs) && nowMs + skewMs < nbMs) {
-        return {
-          ok: false,
-          errorCode: "EXPIRED_ASSERTION",
-          errorMessage: "SAML assertion is not yet valid (NotBefore).",
-        };
-      }
-    }
-    if (noaMatch) {
-      const noaMs = Date.parse(noaMatch[1]!);
-      if (Number.isFinite(noaMs) && nowMs - skewMs >= noaMs) {
-        return {
-          ok: false,
-          errorCode: "EXPIRED_ASSERTION",
-          errorMessage: "SAML assertion has expired (NotOnOrAfter).",
-        };
-      }
+    const windowCheck = verifySamlAssertionWindow({
+      notBeforeRaw: nbMatch?.[1] ?? null,
+      notOnOrAfterRaw: noaMatch?.[1] ?? null,
+      nowMs,
+      maxSkewMs: DEFAULT_SAML_CLOCK_SKEW_MS,
+    });
+    if (!windowCheck.valid) {
+      return {
+        ok: false,
+        errorCode: "EXPIRED_ASSERTION",
+        errorMessage: windowCheck.message ?? "SAML assertion timing check failed.",
+      };
     }
   }
 
@@ -783,11 +781,18 @@ export function verifyOidcIdToken(params: {
   }
 
   const nowSec = params.nowSeconds ?? Math.floor(Date.now() / 1000);
-  if (typeof payload.exp !== "number" || nowSec - 60 >= payload.exp) {
+  const temporalCheck = verifyOidcTokenTemporalClaims({
+    exp: payload.exp,
+    nbf: payload.nbf,
+    iat: payload.iat,
+    nowSeconds: nowSec,
+    maxSkewSeconds: DEFAULT_OIDC_CLOCK_SKEW_SECONDS,
+  });
+  if (!temporalCheck.valid) {
     return {
       ok: false,
       errorCode: "EXPIRED_ASSERTION",
-      errorMessage: "OIDC ID token has expired.",
+      errorMessage: temporalCheck.message ?? "OIDC ID token timing check failed.",
     };
   }
 

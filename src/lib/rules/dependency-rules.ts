@@ -16,11 +16,13 @@ import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { runOfflineDependencyAdvisoryScan } from "@/lib/sbom/offline-advisory-matcher";
 
 export const DEPENDENCY_RULE_IDS = {
   TYPOSQUAT: "DEPENDENCY_TYPOSQUAT",
   GIT_OR_TARBALL: "DEPENDENCY_GIT_OR_TARBALL",
   LIFECYCLE_SCRIPT: "DEPENDENCY_LIFECYCLE_SCRIPT",
+  KNOWN_VULNERABILITY: "DEPENDENCY_KNOWN_VULNERABILITY",
 } as const;
 
 export interface DependencyRuleDefinition {
@@ -62,6 +64,15 @@ export const DEPENDENCY_RULES: Record<string, DependencyRuleDefinition> = {
       "Manifest defines an install lifecycle script (preinstall/postinstall/install) that automatically executes shell code upon installation.",
     oneLineFix:
       "Avoid install-time shell scripts; move setup logic to explicit build or test scripts.",
+  },
+  [DEPENDENCY_RULE_IDS.KNOWN_VULNERABILITY]: {
+    id: DEPENDENCY_RULE_IDS.KNOWN_VULNERABILITY,
+    name: "Known vulnerable dependency (offline OSV mirror)",
+    severity: "HIGH",
+    type: "Vulnerability",
+    description:
+      "Dependency version falls within an affected advisory range in the offline OSV mirror.",
+    oneLineFix: "Upgrade the vulnerable dependency to the advisory's fixed version.",
   },
 };
 
@@ -1262,6 +1273,13 @@ export function runDependencySecurityRules(
 
     const fileFindings = scanDependencyManifest(file.filename, file.patch, options);
     findings.push(...fileFindings);
+  }
+
+  if (!disableFilter.isRuleDisabled(DEPENDENCY_RULE_IDS.KNOWN_VULNERABILITY)) {
+    const offlineScan = runOfflineDependencyAdvisoryScan(files, {
+      repositoryId: options.repositoryId,
+    });
+    findings.push(...offlineScan.scanFindings);
   }
 
   return findings;

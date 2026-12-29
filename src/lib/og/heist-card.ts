@@ -21,6 +21,11 @@
  * next to the thing that decides it — see {@link cacheControlFor}.
  */
 
+import {
+  containsActiveSvgMarkupVector,
+  renderSafeHeistSvgMarkup,
+} from "./svg-font-guard";
+
 /** Frame the card is rendered into. Here so the caps below have a reason. */
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
@@ -209,4 +214,37 @@ export const TIMESTAMPED_CACHE_CONTROL =
  */
 export function cacheControlFor(params: Pick<HeistCardParams, "timestampPinned">): string {
   return params.timestampPinned ? IMMUTABLE_CACHE_CONTROL : TIMESTAMPED_CACHE_CONTROL;
+}
+
+/**
+ * Renders an SVG-injection-safe OpenGraph card string from validated `HeistCardParams`
+ * or raw `URLSearchParams`, ensuring untrusted input is XML-escaped and vector-free.
+ */
+export function renderSafeHeistCardSvg(
+  paramsOrSearch: HeistCardParams | URLSearchParams,
+  now: Date = new Date(),
+): string {
+  const params =
+    paramsOrSearch instanceof URLSearchParams
+      ? parseHeistCardParams(paramsOrSearch, now)
+      : paramsOrSearch;
+
+  const svg = renderSafeHeistSvgMarkup({
+    project: params.project,
+    alias: params.alias,
+    score: params.score,
+    rank: params.rank,
+    findingsCount: params.findingsCount,
+    stolen: params.stolen,
+    theme: params.theme,
+    timestamp: params.timestamp,
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+  });
+
+  if (containsActiveSvgMarkupVector(svg)) {
+    throw new Error("Rendered OG card SVG failed injection verification.");
+  }
+
+  return svg;
 }

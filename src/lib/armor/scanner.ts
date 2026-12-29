@@ -165,6 +165,9 @@ export type ScanFinding = {
   /** Contextual 0–100 risk score and contributing signals alongside original severity (#3265). */
   riskScore?: number;
   riskSignals?: RiskSignalContribution[];
+  /** Opt-in read-only provider verification status (#3267). */
+  livenessStatus?: "active" | "inactive" | "unknown";
+  livenessCheckedAt?: string;
 };
 
 export interface FileChange {

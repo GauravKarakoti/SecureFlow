@@ -1,8 +1,11 @@
-import crypto from "node:crypto";
 import { mapFindingToComplianceTags } from "@/lib/compliance/taxonomy";
 import { FINDING_CATEGORY_TITLE, normalizeFindingType } from "@/lib/finding-taxonomy";
 import { toStoredSeverity, type StoredSeverity } from "@/lib/severity";
 import { resolveCwe, getCweUrl } from "@/lib/cwe";
+import {
+  computeDeterministicSarifFingerprints,
+  normalizeArtifactUri,
+} from "./sarif-vex-normalizer";
 /**
  * Compliance-Enhanced SARIF 2.1.0 Exporter
  *
@@ -200,7 +203,7 @@ export function buildComplianceSarifDocument(
       }
     }
 
-    const uri = finding.fileLocation?.trim() || "unknown";
+    const uri = normalizeArtifactUri(finding.fileLocation);
     const lineStart = finding.lineStart && finding.lineStart > 0 ? finding.lineStart : 1;
     const lineEnd = finding.lineEnd && finding.lineEnd >= lineStart ? finding.lineEnd : undefined;
 
@@ -208,14 +211,15 @@ export function buildComplianceSarifDocument(
       finding.explanation?.trim() ||
       `Potential ${category} vulnerability identified at ${uri}:${lineStart}`;
 
-    // Cryptographic fingerprints computation (#1754)
-    const contentToHash = (
-      finding.codeSnippet ||
-      finding.explanation ||
-      `${category}:${uri}:${lineStart}`
-    ).trim();
-    const computedHash = crypto.createHash("sha256").update(contentToHash, "utf8").digest("hex");
-    const primaryFingerprint = finding.fingerprint || computedHash;
+    // Deterministic cross-platform cryptographic fingerprints computation (#1754, #3306)
+    const { partialFingerprints } = computeDeterministicSarifFingerprints({
+      ruleId,
+      uri,
+      lineStart,
+      codeSnippet: finding.codeSnippet,
+      explanation: finding.explanation,
+      explicitFingerprint: finding.fingerprint,
+    });
 
     // Remediation fix hunk (#1754)
     const fixes: SarifFix[] = [];
@@ -263,20 +267,25 @@ export function buildComplianceSarifDocument(
         complianceTags,
         remediation: finding.remediation || undefined,
       },
-      partialFingerprints: {
-        "secureflow/finding/v1": primaryFingerprint,
-        "checksum/v1": primaryFingerprint,
-        primaryLocationLineHash: computedHash,
-      },
+      partialFingerprints,
       ...(fixes.length > 0 ? { fixes } : {}),
     });
   }
 
-  // Sort results by severity descending
+  // Deterministic sort by severity descending, then ruleId, URI, startLine
   results.sort((a, b) => {
     const sevA = rules[a.ruleIndex]?.properties["security-severity"] || "0";
     const sevB = rules[b.ruleIndex]?.properties["security-severity"] || "0";
-    return parseFloat(sevB) - parseFloat(sevA);
+    const sevDiff = parseFloat(sevB) - parseFloat(sevA);
+    if (sevDiff !== 0) return sevDiff;
+    const uriA = a.locations[0]?.physicalLocation.artifactLocation.uri ?? "";
+    const uriB = b.locations[0]?.physicalLocation.artifactLocation.uri ?? "";
+    return (
+      a.ruleId.localeCompare(b.ruleId) ||
+      uriA.localeCompare(uriB) ||
+      (a.locations[0]?.physicalLocation.region?.startLine ?? 0) -
+        (b.locations[0]?.physicalLocation.region?.startLine ?? 0)
+    );
   });
 
   return {

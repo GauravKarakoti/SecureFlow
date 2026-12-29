@@ -1,7 +1,14 @@
+import {
+  auditLockfileSha512Coverage,
+  validateSriIntegrityHash,
+  type LockfileEntryIntegrityAudit,
+} from "./integrity-spdx-gate";
+
 export type LockfileIssueCode =
   | "INVALID_JSON"
   | "MISSING_INTEGRITY"
   | "WEAK_SHA1_INTEGRITY"
+  | "MALFORMED_INTEGRITY"
   | "INSECURE_TARBALL_URL"
   | "DEPENDENCY_CYCLE";
 
@@ -116,12 +123,21 @@ export function verifyPackageLockIntegrity(content: string): LockfileIntegrityRe
           packageName: pkgName,
           message: `Package "${pkgName}" is missing a cryptographic integrity hash`,
         });
-      } else if (integrity.startsWith("sha1-")) {
-        issues.push({
-          code: "WEAK_SHA1_INTEGRITY",
-          packageName: pkgName,
-          message: `Package "${pkgName}" uses weak sha1 integrity instead of sha512`,
-        });
+      } else {
+        const sriCheck = validateSriIntegrityHash(integrity);
+        if (sriCheck.algorithm === "sha1" || integrity.startsWith("sha1-")) {
+          issues.push({
+            code: "WEAK_SHA1_INTEGRITY",
+            packageName: pkgName,
+            message: `Package "${pkgName}" uses weak sha1 integrity instead of sha512`,
+          });
+        } else if (!sriCheck.validFormat || sriCheck.isWeak) {
+          issues.push({
+            code: "MALFORMED_INTEGRITY",
+            packageName: pkgName,
+            message: `Package "${pkgName}" has malformed or weak integrity (${sriCheck.reason ?? "invalid SRI"})`,
+          });
+        }
       }
 
       const deps =
@@ -147,4 +163,52 @@ export function verifyPackageLockIntegrity(content: string): LockfileIntegrityRe
     cycles,
     issues,
   };
+}
+
+/**
+ * Audits all resolved packages in a `package-lock.json` string for SHA-512 SRI coverage.
+ */
+export function auditPackageLockSha512Coverage(
+  content: string,
+): LockfileEntryIntegrityAudit {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(content) as Record<string, unknown>;
+  } catch {
+    return {
+      totalPackages: 0,
+      sha512Count: 0,
+      sha512CoveragePct: 0,
+      weakOrMalformedPackages: [
+        { packageName: "package-lock.json", reason: "Malformed JSON lockfile." },
+      ],
+    };
+  }
+
+  const packagesObj =
+    parsed.packages && typeof parsed.packages === "object"
+      ? (parsed.packages as Record<string, Record<string, unknown>>)
+      : null;
+
+  if (!packagesObj) {
+    return {
+      totalPackages: 0,
+      sha512Count: 0,
+      sha512CoveragePct: 100,
+      weakOrMalformedPackages: [],
+    };
+  }
+
+  const entries: Array<{ packageName: string; integrity?: string | null }> = [];
+  for (const [pkgPath, meta] of Object.entries(packagesObj)) {
+    if (!pkgPath || !meta || typeof meta !== "object") continue;
+    if (meta.link === true) continue;
+    const pkgName = pkgPath.replace(/^.*node_modules\//, "");
+    entries.push({
+      packageName: pkgName,
+      integrity: typeof meta.integrity === "string" ? meta.integrity : null,
+    });
+  }
+
+  return auditLockfileSha512Coverage(entries);
 }

@@ -191,6 +191,12 @@ export function appendCheckRunDetailsFooter(
   return body + footer;
 }
 
+export interface CheckRunActionDescriptor {
+  label: string;
+  description: string;
+  identifier: string;
+}
+
 export interface ScanCheckParams extends CheckRunDetailsTarget {
   owner: string;
   repo: string;
@@ -209,6 +215,8 @@ export interface ScanCheckParams extends CheckRunDetailsTarget {
   isOverridden?: boolean;
   overrideReason?: string;
   overrideActor?: string;
+  /** Interactive GitHub Check Run action buttons gated by repository permissions (#3273). */
+  actions?: readonly CheckRunActionDescriptor[];
   /** Whether to include decorative severity emoji alongside text severity labels (default: true). */
   includeEmoji?: boolean;
 }
@@ -953,6 +961,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       status: "completed",
       conclusion: built.conclusion,
       ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
+      ...(p.actions !== undefined ? { actions: p.actions } : {}),
       output,
     });
   } else {
@@ -964,6 +973,7 @@ export async function postScanCheckRun(octokit: ChecksClient, p: ScanCheckParams
       status: "completed",
       conclusion: built.conclusion,
       ...(built.detailsUrl ? { details_url: built.detailsUrl } : {}),
+      ...(p.actions !== undefined && p.actions.length > 0 ? { actions: p.actions } : {}),
       output,
     });
 
