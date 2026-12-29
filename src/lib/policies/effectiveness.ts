@@ -18,6 +18,10 @@ import { iq } from "@/lib/armor/iq";
 import { DEFAULT_GATE_CONFIG, type GateConfig } from "@/lib/scanner/gate-config";
 import { normalizeSeverity } from "@/lib/severity";
 import { resolveEffectiveEnforcementMode, type PolicyEnforcementMode } from "./enforcement-mode";
+import {
+  scorePolicyFalsePositiveEffectiveness,
+  type PolicyRolloutRecommendation,
+} from "./shadow-effectiveness-guard";
 
 export interface PolicyMetricRow {
   policyId: string;
@@ -336,24 +340,23 @@ export function calculatePolicyMetrics(
       }
     }
 
-    const falsePositiveRate =
-      totalFindings > 0 ? Math.round((falsePositiveCount / totalFindings) * 100) : 0;
-    const resolvedRate = totalFindings > 0 ? Math.round((resolvedCount / totalFindings) * 100) : 0;
+    const fpEval = scorePolicyFalsePositiveEffectiveness({
+      totalFindings,
+      falsePositiveCount,
+      resolvedCount,
+      noisyFpThresholdPct: POLICY_NOISY_FP_RATE_THRESHOLD,
+      minFindingsForNoisy: MIN_FINDINGS_FOR_NOISY,
+      enforcementMode,
+    });
+    const falsePositiveRate = fpEval.falsePositiveRate;
+    const resolvedRate = fpEval.resolvedRate;
 
     const avgResolutionTimeMs =
       resolvedDurationCount > 0
         ? Math.round(totalResolvedDurationMs / resolvedDurationCount)
         : null;
 
-    let status: "noisy" | "inactive" | "healthy" = "healthy";
-    if (totalFindings === 0) {
-      status = "inactive";
-    } else if (
-      falsePositiveRate >= POLICY_NOISY_FP_RATE_THRESHOLD &&
-      totalFindings >= MIN_FINDINGS_FOR_NOISY
-    ) {
-      status = "noisy";
-    }
+    const status = fpEval.status;
 
     metricRows.push({
       policyId: policy.id,
@@ -627,4 +630,38 @@ export async function fetchPolicyEffectivenessData(
     days,
     enforcementMap,
   );
+}
+
+/**
+ * Evaluates precision and rollout-readiness recommendations for every policy
+ * row inside a computed `PolicyEffectivenessSummary`.
+ */
+export function auditPolicySummaryEffectiveness(
+  summary: PolicyEffectivenessSummary,
+): Array<{
+  policyId: string;
+  policyName: string;
+  precisionScore: number;
+  falsePositiveRate: number;
+  status: "noisy" | "inactive" | "healthy";
+  recommendation: PolicyRolloutRecommendation;
+}> {
+  return summary.policies.map((row) => {
+    const scored = scorePolicyFalsePositiveEffectiveness({
+      totalFindings: row.totalFindings,
+      falsePositiveCount: row.falsePositiveCount,
+      resolvedCount: row.resolvedCount,
+      noisyFpThresholdPct: POLICY_NOISY_FP_RATE_THRESHOLD,
+      minFindingsForNoisy: MIN_FINDINGS_FOR_NOISY,
+      enforcementMode: row.enforcementMode,
+    });
+    return {
+      policyId: row.policyId,
+      policyName: row.policyName,
+      precisionScore: scored.precisionScore,
+      falsePositiveRate: scored.falsePositiveRate,
+      status: scored.status,
+      recommendation: scored.recommendation,
+    };
+  });
 }
