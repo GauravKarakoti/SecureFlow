@@ -2,6 +2,11 @@
  * Deterministic LLM token-budget estimator and adaptive hunk-priority packer (#2696).
  */
 
+import {
+  detectMinifiedBundleCharacteristics,
+  extractAstBalancedSubHunk,
+} from "./minified-hunk-packer";
+
 export interface DiffHunkInput {
   file: string;
   startLine: number;
@@ -17,6 +22,7 @@ export interface ScoredDiffHunk extends DiffHunkInput {
 export interface TokenPackOptions {
   maxTokens: number;
   reserveTokens?: number;
+  allowAstTrimming?: boolean;
 }
 
 export interface TokenPackResult {
@@ -86,6 +92,25 @@ export function packDiffHunksWithinBudget(
     if (totalTokensUsed + hunk.estimatedTokens <= availableTokens) {
       packed.push(hunk);
       totalTokensUsed += hunk.estimatedTokens;
+    } else if (options.allowAstTrimming) {
+      const remainingTokens = availableTokens - totalTokensUsed;
+      const overheadTokens = estimateTokenCount(hunk.file) + 6;
+      const contentTokenBudget = remainingTokens - overheadTokens;
+      if (contentTokenBudget >= 12) {
+        const charBudget = contentTokenBudget * 4;
+        const trimmed = extractAstBalancedSubHunk(hunk.content, charBudget);
+        const trimmedTokens = estimateTokenCount(trimmed.content) + overheadTokens;
+        if (trimmedTokens <= remainingTokens) {
+          packed.push({
+            ...hunk,
+            content: trimmed.content,
+            estimatedTokens: trimmedTokens,
+          });
+          totalTokensUsed += trimmedTokens;
+          continue;
+        }
+      }
+      skipped.push(hunk);
     } else {
       skipped.push(hunk);
     }
@@ -97,5 +122,36 @@ export function packDiffHunksWithinBudget(
     totalTokensUsed,
     availableTokens,
     truncated: skipped.length > 0,
+  };
+}
+
+/**
+ * Packs diff hunks while filtering out detected minified bundles and trimming
+ * remaining oversized hunks at balanced AST brace boundaries.
+ */
+export function packMinifiedSafeDiffHunksWithinBudget(
+  hunks: DiffHunkInput[],
+  options: Omit<TokenPackOptions, "allowAstTrimming">,
+): TokenPackResult & { minifiedFilesSkipped: string[] } {
+  const minifiedFilesSkipped: string[] = [];
+  const cleanHunks: DiffHunkInput[] = [];
+
+  for (const hunk of hunks) {
+    const analysis = detectMinifiedBundleCharacteristics(hunk.content, hunk.file);
+    if (analysis.likelyMinified) {
+      minifiedFilesSkipped.push(hunk.file);
+    } else {
+      cleanHunks.push(hunk);
+    }
+  }
+
+  const packed = packDiffHunksWithinBudget(cleanHunks, {
+    ...options,
+    allowAstTrimming: true,
+  });
+
+  return {
+    ...packed,
+    minifiedFilesSkipped,
   };
 }
