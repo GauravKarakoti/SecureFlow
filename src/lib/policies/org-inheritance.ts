@@ -22,8 +22,22 @@ import {
   type PolicyEnforcementMode,
 } from "@/lib/policies/enforcement-mode";
 import { resolveEffectivePolicySeverity } from "@/lib/policies/severity-override";
-import { DEFAULT_GATE_CONFIG, parseGateLevel, type GateLevel } from "@/lib/scanner/gate-config";
 import { normalizeSeverity, type StoredSeverity } from "@/lib/severity";
+
+export type GateLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
+
+const VALID_GATE_LEVELS = new Set<GateLevel>(["CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"]);
+
+function parseGateLevel(raw: string): GateLevel {
+  const upper = raw.trim().toUpperCase();
+  if (VALID_GATE_LEVELS.has(upper as GateLevel)) {
+    return upper as GateLevel;
+  }
+  if (upper === "ERROR" || upper === "BLOCK") return "HIGH";
+  if (upper === "WARN" || upper === "WARNING") return "MEDIUM";
+  if (upper === "OFF" || upper === "DISABLED") return "NONE";
+  return "HIGH";
+}
 
 export type PolicyOrigin = "organization" | "repository" | "default";
 
@@ -128,11 +142,11 @@ export interface OrgPolicySettingsValues {
 }
 
 export const SYSTEM_DEFAULT_POLICY_VALUES: OrgPolicySettingsValues = {
-  gateBlockOn: DEFAULT_GATE_CONFIG.blockOn,
-  gateReviewOn: DEFAULT_GATE_CONFIG.reviewOn,
+  gateBlockOn: "HIGH",
+  gateReviewOn: "MEDIUM",
   minCommentConfidence: DEFAULT_MIN_COMMENT_CONFIDENCE,
   minBlockingConfidence: DEFAULT_MIN_COMMENT_CONFIDENCE,
-  filterBlocking: DEFAULT_GATE_CONFIG.filterBlocking ?? false,
+  filterBlocking: false,
   includeDefaults: true,
   skipDrafts: false,
   requestChangesOnCritical: false,
@@ -384,11 +398,6 @@ function resolveSingleSetting<K extends OrgPolicySettingKey>(
   };
 }
 
-/**
- * Resolves the complete effective policy configuration for a repository,
- * attributing every setting and policy rule to "organization", "repository", or "default"
- * and enforcing organization locks.
- */
 export function resolveEffectiveRepositoryPolicy(input: {
   organizationPolicySet?: OrganizationPolicySetInput | null;
   repositoryOverride?: RepositoryPolicyOverrideInput | null;
@@ -619,11 +628,6 @@ export interface RepositoryOverrideValidationResult {
   }>;
 }
 
-/**
- * Validates a proposed repository override update against organization locks
- * before persistence, reporting every blocked locked setting/policy and listing
- * non-locked changes for auditing.
- */
 export function validateRepositoryPolicyOverridePatch(input: {
   organizationPolicySet?: OrganizationPolicySetInput | null;
   existingRepositoryOverride?: RepositoryPolicyOverrideInput | null;

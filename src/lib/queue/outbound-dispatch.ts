@@ -37,6 +37,8 @@
  * header is unchanged.
  */
 
+import "server-only";
+
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import type { LookupAddress } from "dns";
 import { lookup as dnsLookup } from "dns/promises";

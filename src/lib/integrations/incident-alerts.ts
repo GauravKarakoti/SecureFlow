@@ -7,6 +7,8 @@
  * - Retries transient failures (429 / 5xx / timeouts) with exponential backoff and logs outcomes to AuditLog.
  */
 
+import "server-only";
+
 import { createHash } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/queue/redis";

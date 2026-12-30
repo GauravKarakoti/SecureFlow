@@ -187,10 +187,6 @@ export function buildRepositoryOverrideInput(
   };
 }
 
-/**
- * Runtime inheritance resolver used by scanEngine and webhook-processor so updates
- * to OrganizationPolicySet apply immediately without redeploys (#3277).
- */
 export async function resolveRuntimeEffectivePolicyForRepo(input: {
   userId?: string | null;
   repositoryId?: string | null;
@@ -205,7 +201,7 @@ export async function resolveRuntimeEffectivePolicyForRepo(input: {
     skipDrafts?: boolean;
     requestChangesOnCritical?: boolean;
     commitEmailCheckEnabled?: boolean;
-    presets?: string[];
+    presets?: string[] | Record<string, boolean>;
   } | null;
   repoColumns?: {
     skipDrafts?: boolean | null;
@@ -226,6 +222,14 @@ export async function resolveRuntimeEffectivePolicyForRepo(input: {
     if (!orgSet && !overrideRow) {
       return null;
     }
+
+    const configPresets: string[] | undefined = Array.isArray(input.repoConfig?.presets)
+      ? input.repoConfig.presets
+      : input.repoConfig?.presets && typeof input.repoConfig.presets === "object"
+        ? Object.entries(input.repoConfig.presets)
+            .filter(([, enabled]) => enabled === true)
+            .map(([id]) => id)
+        : undefined;
 
     const repoCombined: RepositoryPolicyOverrideInput = {
       ...(input.repositoryId ? { repositoryId: input.repositoryId } : {}),
@@ -266,13 +270,13 @@ export async function resolveRuntimeEffectivePolicyForRepo(input: {
               ? true
               : null,
       enabledPresets:
-        input.repoConfig?.presets && input.repoConfig.presets.length > 0
-          ? input.repoConfig.presets
+        configPresets && configPresets.length > 0
+          ? configPresets
           : overrideRow?.hasPresetsOverride
             ? (overrideRow.enabledPresets ?? [])
             : (input.repoColumns?.enabledPresets ?? []),
       hasPresetsOverride: Boolean(
-        (input.repoConfig?.presets && input.repoConfig.presets.length > 0) ||
+        (configPresets && configPresets.length > 0) ||
         overrideRow?.hasPresetsOverride ||
         (input.repoColumns?.enabledPresets && input.repoColumns.enabledPresets.length > 0),
       ),

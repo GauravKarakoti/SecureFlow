@@ -1,6 +1,6 @@
+import { resolveFindingRuleIdentity } from "@/lib/analytics/rule-identity";
 import { auditSecretMasking, maskSecrets, REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 import { scrubCredentials } from "@/lib/redaction";
-import { resolveFindingRuleIdentity } from "@/lib/analytics/rule-dismissal";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 
 export const SECUREFLOW_UPSTREAM_NEW_ISSUE_URL =

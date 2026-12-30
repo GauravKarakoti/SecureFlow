@@ -602,6 +602,7 @@ async function processScanJobInternal(
   }
 
   let monorepoResolution: MonorepoResolutionResult | null = null;
+  let fileChanges = initialFileChanges;
   try {
     const { owner, repo } = splitRepositoryFullName(repositoryFullName);
     const client = octokit as unknown as IgnoreConfigClient;
@@ -756,7 +757,6 @@ async function processScanJobInternal(
   ];
   const compiledCustomIgnores = compileIgnorePatterns(customIgnores);
 
-  let fileChanges = initialFileChanges;
   const fetchedUnscannedFiles: Array<{ filename: string; reason: string }> = [];
   if (
     (!fileChanges || fileChanges.length === 0) &&
@@ -2449,26 +2449,6 @@ async function processScanJobInternal(
     }
   }
 
-  const mergeDeterministicFindings = (incoming: typeof allFindings) => {
-    for (const candidate of incoming) {
-      const existingIndex = allFindings.findIndex(
-        (f) =>
-          (f.fileLocation === candidate.fileLocation && f.lineStart === candidate.lineStart) ||
-          (f.dynamicFingerprint && f.dynamicFingerprint === candidate.dynamicFingerprint) ||
-          (f.fingerprint && f.fingerprint === candidate.fingerprint),
-      );
-      if (existingIndex >= 0) {
-        const existing = allFindings[existingIndex];
-        const isDeterministic = existing.matchedSignatures?.some((s) =>
-          candidate.matchedSignatures?.includes(s),
-        );
-        if (!isDeterministic) allFindings[existingIndex] = candidate;
-      } else {
-        allFindings.push(candidate);
-      }
-    }
-  };
-
   // Ensure deterministic AI platform API key rules are present (#2993)
   const aiKeyOptions = resolveAiPlatformKeyRuleOptions(repositoryGateConfig);
   const aiKeyFindings = runAiPlatformKeyRules(fileChanges, {
@@ -3296,7 +3276,7 @@ async function processScanJobInternal(
           repo,
           issueNumber: prNumber,
           body,
-          ...(enrichedFindings.length === 0 && !commentOnClean ? { onlyIfExists: true } : {}),
+          onlyIfExists: enrichedFindings.length === 0 && !commentOnClean,
         });
       }
 

@@ -7,7 +7,7 @@
  * Implements Issue #1491 & #1470.
  */
 
-import { parseSeverity } from "@/lib/severity";
+import { parseSeverity, Severity } from "@/lib/severity";
 import { stripJsonComments } from "secureflow-cli/contracts";
 import type { IgnoreConfigClient } from "./ignore-config";
 import { resolveBaseRef } from "./ignore-config";

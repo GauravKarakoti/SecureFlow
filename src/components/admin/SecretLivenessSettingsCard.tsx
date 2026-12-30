@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { KeyRound, Save } from "lucide-react";
 import { updateSecretLivenessVerification } from "@/lib/actions/installation-settings";
-import { REQUIRED_LIVENESS_ACKNOWLEDGEMENT_PHRASE } from "@/lib/security/secret-liveness";
+
+const REQUIRED_LIVENESS_ACKNOWLEDGEMENT_PHRASE = "ENABLE ACTIVE KEY VERIFICATION";
 
 interface SecretLivenessSettingsCardProps {
   installationId?: string;

@@ -1,3 +1,5 @@
+import "server-only";
+
 import Redis from "ioredis";
 import { CircuitBreaker } from "./utils/circuit-breaker";
 import { TokenBucketRateLimiter } from "./rate-limit/token-bucket";

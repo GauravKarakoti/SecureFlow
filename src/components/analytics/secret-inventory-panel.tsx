@@ -11,7 +11,7 @@ import {
   type SecretInventoryAnalyticsResponse,
   type SecretInventoryEntry,
   type SecretTrendDirection,
-} from "@/lib/analytics/secret-inventory";
+} from "@/lib/analytics/secret-inventory.shared";
 import { downloadCSV } from "@/lib/utils/exportCsv";
 import {
   ArrowDownRight,
