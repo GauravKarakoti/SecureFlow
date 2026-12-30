@@ -13,10 +13,7 @@ import {
   type PolicyOverrideEntry,
 } from "./cycle-precedence-guard";
 
-export {
-  compareScopedPolicyRules,
-  evaluatePolicyPrecedence,
-};
+export { compareScopedPolicyRules, evaluatePolicyPrecedence };
 export type {
   PolicyPrecedenceDecision,
   PolicyScopeLevel,
@@ -45,7 +42,11 @@ export interface PolicyConflictDiagnostic {
   winningRuleId: string;
   losingRuleId: string;
   resolutionRule:
-    "SPECIFICITY" | "EXPLICIT_PRIORITY" | "SEVERITY" | "ACTION_STRICTNESS" | "LEXICAL_ID";
+    | "SPECIFICITY"
+    | "EXPLICIT_PRIORITY"
+    | "SEVERITY"
+    | "ACTION_STRICTNESS"
+    | "LEXICAL_ID";
 }
 
 export interface PolicyConflictResolutionReport {
@@ -205,6 +206,8 @@ export function detectAndResolvePolicyConflicts(
     precedenceSummary: evaluatePolicyPrecedence(scopedRules),
   };
 }
+
+export const resolvePolicyConflicts = detectAndResolvePolicyConflicts;
 
 export function resolveScopedOverridePrecedence(
   overrides: readonly PolicyOverrideEntry[],

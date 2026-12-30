@@ -13,6 +13,8 @@
  * are NEVER emitted in the response payload or CSV exports.
  */
 
+import "server-only";
+
 import prisma from "@/lib/prisma";
 import { ANALYTICS_RANGES } from "./range";
 import { resolveRuleAnalyticsDateBounds } from "./rule-dismissal";
@@ -21,6 +23,7 @@ import {
   classifySecretFinding,
   isSecretFindingRecord,
 } from "./secret-catalog";
+import type { SecretTrendDirection, SecretInventoryAnalyticsResponse, SecretInventoryEntry } from "./secret-inventory.shared";
 
 export {
   SECRET_TYPE_CATALOG,
@@ -31,6 +34,12 @@ export {
   isValidSecretType,
   type SecretTypeDefinition,
 } from "./secret-catalog";
+export {
+  buildSecretInventoryCsvRows,
+  type SecretInventoryAnalyticsResponse,
+  type SecretInventoryEntry,
+  type SecretTrendDirection,
+} from "@/lib/analytics/secret-inventory.shared";
 
 export interface RawSecretFindingRow {
   id: string;
@@ -59,23 +68,6 @@ export interface AffectedRepositoryCount {
   repositoryId: string;
   repositoryFullName: string;
   count: number;
-}
-
-export type SecretTrendDirection = "up" | "down" | "flat";
-
-export interface SecretInventoryEntry {
-  secretType: string;
-  label: string;
-  provider: string;
-  totalCount: number;
-  openCount: number;
-  resolvedCount: number;
-  previousCount: number;
-  delta: number;
-  trendPercent: number;
-  trendDirection: SecretTrendDirection;
-  repositoryCount: number;
-  topRepositories: AffectedRepositoryCount[];
 }
 
 export interface SecretProviderSummary {
@@ -118,38 +110,6 @@ export interface SecretFindingSummary {
 export interface SecretRepositoryOption {
   id: string;
   fullName: string;
-}
-
-export interface SecretInventoryAnalyticsResponse {
-  inventory: SecretInventoryEntry[];
-  providers: SecretProviderSummary[];
-  timeline: SecretInventoryTimelinePoint[];
-  findings: SecretFindingSummary[];
-  repositories: SecretRepositoryOption[];
-  summary: {
-    totalFindings: number;
-    openFindings: number;
-    resolvedFindings: number;
-    previousTotalFindings: number;
-    delta: number;
-    trendPercent: number;
-    trendDirection: SecretTrendDirection;
-    detectedSecretTypes: number;
-    trackedSecretTypes: number;
-    affectedRepositories: number;
-    topProvider: string | null;
-    topSecretType: string | null;
-  };
-  filter: {
-    repositoryId: string;
-    provider: string;
-    secretType: string | null;
-    days: number | null;
-    startDate: string;
-    endDate: string;
-    previousStartDate: string;
-    previousEndDate: string;
-  };
 }
 
 function isResolvedOrDismissedStatus(status: string | null | undefined): boolean {
@@ -502,31 +462,6 @@ export function aggregateSecretInventory(params: {
       previousEndDate: prevWindow.previousEndDate.toISOString(),
     },
   };
-}
-
-/**
- * Converts visible Secret Inventory rows into value-free CSV objects whose
- * columns and numbers match the on-screen inventory table identically.
- */
-export function buildSecretInventoryCsvRows(
-  entries: readonly SecretInventoryEntry[],
-): Array<Record<string, unknown>> {
-  return entries.map((entry) => ({
-    "Secret Type ID": entry.secretType,
-    "Secret Type": entry.label,
-    Provider: entry.provider,
-    "Total Count": entry.totalCount,
-    "Open Count": entry.openCount,
-    "Resolved Or Dismissed Count": entry.resolvedCount,
-    "Previous Period Count": entry.previousCount,
-    Change: entry.delta,
-    "Trend Direction": entry.trendDirection,
-    "Trend (%)": entry.trendPercent,
-    "Repositories Affected": entry.repositoryCount,
-    "Top Affected Repositories": entry.topRepositories
-      .map((repo) => `${repo.repositoryFullName} (${repo.count})`)
-      .join("; "),
-  }));
 }
 
 /**

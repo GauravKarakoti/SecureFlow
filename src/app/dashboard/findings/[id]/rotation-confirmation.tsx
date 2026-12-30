@@ -12,7 +12,7 @@ import {
   MAX_ROTATION_NOTE_LENGTH,
   MIN_ROTATION_NOTE_LENGTH,
   type RotationState,
-} from "@/lib/findings/secret-rotation";
+} from "@/lib/findings/secret-rotation.shared";
 
 interface RotationConfirmationProps {
   repositoryId: string;

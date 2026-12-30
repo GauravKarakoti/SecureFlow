@@ -10,6 +10,8 @@
  * Off by default (`enabled: false`).
  */
 
+import "server-only";
+
 import prisma from "@/lib/prisma";
 import { writeChainedAuditLog } from "@/lib/audit/audit-chain";
 import { sanitizeAuditMetadata } from "@/lib/audit/minimization";
@@ -28,7 +30,17 @@ import {
   buildFindingDismissedPayload,
   dispatchOutboundWebhooksForUser,
 } from "@/lib/webhooks/outbound-dispatcher";
-import { revalidatePath } from "next/cache";
+
+async function tryRevalidatePaths(paths: string[]): Promise<void> {
+  try {
+    const { revalidatePath } = await import("next/cache");
+    for (const p of paths) {
+      revalidatePath(p);
+    }
+  } catch {
+    // Ignore outside Next.js request context
+  }
+}
 
 export const APPROVAL_SEVERITY_OPTIONS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
 export type ApprovalSeverity = (typeof APPROVAL_SEVERITY_OPTIONS)[number];
@@ -308,8 +320,7 @@ export async function updateDismissalApprovalPolicy(
       : await execute(db);
 
   try {
-    revalidatePath("/dashboard/settings");
-    revalidatePath("/dashboard/findings");
+    void tryRevalidatePaths(["/dashboard/settings", "/dashboard/findings"]);
   } catch {
     // Ignore outside Next.js request context
   }
@@ -836,8 +847,7 @@ export async function reviewDismissalApprovalRequest(
     }
 
     try {
-      revalidatePath("/dashboard/findings");
-      revalidatePath("/dashboard");
+      void tryRevalidatePaths(["/dashboard/findings", "/dashboard"]);
     } catch {
       // Ignore outside request context
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import {
   type ApproverCandidateDto,
   type ApproverRole,
   type DismissalApprovalPolicyDto,
-} from "@/lib/triage/approval-workflow";
+} from "@/lib/triage/approval-workflow.shared";
 
 interface DismissalApprovalPolicyCardProps {
   initialPolicy?: DismissalApprovalPolicyDto | null;

@@ -1,3 +1,5 @@
+import "server-only";
+
 import crypto from "node:crypto";
 import prisma from "@/lib/prisma";
 import { redis } from "@/lib/redis";

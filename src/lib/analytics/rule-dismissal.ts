@@ -9,44 +9,21 @@
  *  - low-confidence marker when sample size is below threshold
  */
 
+import "server-only";
+
 import prisma from "@/lib/prisma";
 import { normalizePromptVersion, UNKNOWN_PROMPT_VERSION } from "@/ai/prompt-registry";
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "./range";
+import { resolveFindingRuleIdentity } from "./rule-identity";
+import { LOW_CONFIDENCE_THRESHOLD, type PromptVersionDismissalMetric, type RuleDismissalAnalyticsResponse, type RuleDismissalMetric } from "@/lib/analytics/rule-dismissal.shared";
 
-export const LOW_CONFIDENCE_THRESHOLD = 5;
-
-const DETERMINISTIC_RULE_PREFIXES = [
-  "RULE:",
-  "SEC_",
-  "PATTERN",
-  "IAC",
-  "QNX-",
-  "CUSTOM-",
-  "SECRET_",
-  "WEAK_CRYPTO",
-  "JWT_",
-  "SSRF_",
-  "CORS_",
-  "OPEN_REDIRECT",
-  "PATH_TRAVERSAL",
-  "REDOS_",
-  "LICENSE_",
-  "WORKFLOW_",
-  "SUBMODULE",
-  "NOTEBOOK",
-  "POSTMAN",
-  "PRIVACY",
-  "GRAPHQL",
-  "FRONTEND",
-  "CI_",
-  "BICEP",
-  "ARM_",
-  "ANSIBLE",
-  "SERVERLESS",
-  "MOBILE_",
-];
-
-const LIFECYCLE_TAGS = new Set(["PR", "BASELINE", "POST_MERGE"]);
+export { resolveFindingRuleIdentity } from "./rule-identity"
+export {
+  LOW_CONFIDENCE_THRESHOLD,
+  type PromptVersionDismissalMetric,
+  type RuleDismissalAnalyticsResponse,
+  type RuleDismissalMetric,
+} from "@/lib/analytics/rule-dismissal.shared";
 
 export interface RawRuleFindingRow {
   id: string;
@@ -72,107 +49,13 @@ export interface RawRuleTriageRow {
   resolvedAt?: Date | string | null;
 }
 
-export interface RuleDismissalMetric {
-  ruleId: string;
-  source: "deterministic" | "ai";
-  totalCount: number;
-  dismissedFalsePositiveCount: number;
-  confirmedOrFixedCount: number;
-  otherDismissedCount: number;
-  openCount: number;
-  dismissalRate: number;
-  lowConfidence: boolean;
-}
-
-export interface PromptVersionDismissalMetric {
-  promptVersion: string;
-  totalCount: number;
-  dismissedFalsePositiveCount: number;
-  confirmedOrFixedCount: number;
-  otherDismissedCount: number;
-  openCount: number;
-  dismissalRate: number;
-  confirmationRate: number;
-  lowConfidence: boolean;
-}
-
 export interface RuleRepositoryOption {
   id: string;
   fullName: string;
 }
 
-export interface RuleDismissalAnalyticsResponse {
-  rules: RuleDismissalMetric[];
-  promptVersions?: PromptVersionDismissalMetric[];
-  repositories: RuleRepositoryOption[];
-  summary: {
-    totalRules: number;
-    totalFindings: number;
-    totalDismissedFalsePositive: number;
-    totalConfirmedOrFixed: number;
-    overallDismissalRate: number;
-    lowConfidenceRules: number;
-    minFindingsForConfidence: number;
-  };
-  filter: {
-    repositoryId: string;
-    days: number | null;
-    startDate: string;
-    endDate: string;
-  };
-}
-
 export interface AggregateRuleDismissalOptions {
   minFindingsForConfidence?: number;
-}
-
-function isDeterministicRuleTag(tag: string): boolean {
-  const upper = tag.trim().toUpperCase();
-  return DETERMINISTIC_RULE_PREFIXES.some((prefix) => upper.startsWith(prefix));
-}
-
-/**
- * Resolves the canonical rule ID and origin (`deterministic` vs `ai`) for a persisted finding.
- */
-export function resolveFindingRuleIdentity(finding: {
-  type: string;
-  cwe?: string | null;
-  tag?: string | null;
-  complianceTags?: readonly string[] | null;
-  suppressionRuleId?: string | null;
-}): { ruleId: string; source: "deterministic" | "ai" } {
-  const tags = Array.isArray(finding.complianceTags) ? finding.complianceTags : [];
-
-  for (const rawTag of tags) {
-    const trimmed = String(rawTag ?? "").trim();
-    if (!trimmed) continue;
-    if (/^rule:/i.test(trimmed)) {
-      const ruleName = trimmed.slice(5).trim();
-      if (ruleName) {
-        return { ruleId: ruleName, source: "deterministic" };
-      }
-    }
-    if (isDeterministicRuleTag(trimmed)) {
-      return { ruleId: trimmed, source: "deterministic" };
-    }
-  }
-
-  const singleTag = typeof finding.tag === "string" ? finding.tag.trim() : "";
-  if (singleTag && !LIFECYCLE_TAGS.has(singleTag.toUpperCase())) {
-    return {
-      ruleId: singleTag,
-      source: isDeterministicRuleTag(singleTag) ? "deterministic" : "ai",
-    };
-  }
-
-  const cwe = typeof finding.cwe === "string" ? finding.cwe.trim().toUpperCase() : "";
-  const typeLabel = String(finding.type || "OTHER")
-    .trim()
-    .toUpperCase();
-  return {
-    ruleId: cwe ? `${typeLabel} (${cwe})` : typeLabel,
-    source: "ai",
-  };
 }
 
 /**

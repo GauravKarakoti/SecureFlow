@@ -23,6 +23,8 @@
  * the safe direction: not knowing what to skip means scanning more, never less.
  */
 
+import "server-only";
+
 import {
   parseSecureFlowIgnore,
   type SecureFlowIgnoreConfig,

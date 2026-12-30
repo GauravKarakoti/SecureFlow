@@ -10,7 +10,7 @@ import {
   type PromptVersionDismissalMetric,
   type RuleDismissalAnalyticsResponse,
   type RuleDismissalMetric,
-} from "@/lib/analytics/rule-dismissal";
+} from "@/lib/analytics/rule-dismissal.shared";
 import { AlertTriangle, CheckCircle2, Filter, ShieldAlert, SlidersHorizontal } from "lucide-react";
 
 interface RuleDismissalTableProps {

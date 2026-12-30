@@ -10,6 +10,22 @@ const isDockerBuild = process.env.DOCKER_BUILD === "true";
 const nextConfig: NextConfig = {
   ...(isDockerBuild ? { output: "standalone" as const } : {}),
 
+  serverExternalPackages: [
+    "@grpc/grpc-js",
+    "@genkit-ai/core",
+    "genkit",
+    "genkitx-groq",
+    "@opentelemetry/sdk-node",
+    "@opentelemetry/exporter-prometheus",
+    "@opentelemetry/exporter-logs-otlp-grpc",
+    "@opentelemetry/exporter-trace-otlp-grpc",
+    "@opentelemetry/otlp-grpc-exporter-base",
+    "express",
+    "ioredis",
+    "pg",
+    "pg-pool",
+  ],
+
   turbopack: {
     resolveAlias: {
       "./threat-intel-feed.js": "./packages/cli/src/threat-intel-feed.ts",

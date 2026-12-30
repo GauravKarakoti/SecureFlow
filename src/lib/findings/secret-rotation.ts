@@ -18,6 +18,8 @@
  * trail.
  */
 
+import "server-only";
+
 import prisma from "@/lib/prisma";
 import { maskSecretValue, sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import { invalidateCachedUserFilters } from "@/lib/audit/user-filter-cache";
@@ -28,29 +30,9 @@ import {
   type SecretRotationUrgencyInput,
   type SecretRotationUrgencyScore,
 } from "./rotation-urgency";
+import { MAX_ROTATION_NOTE_LENGTH } from "./secret-rotation.shared";
 
-export const MIN_ROTATION_NOTE_LENGTH = 5;
-export const MAX_ROTATION_NOTE_LENGTH = 500;
-
-export type RotationState = "pending" | "confirmed" | null;
-
-export interface RotationStateInput {
-  type?: string | null;
-  status?: string | null;
-  rotationConfirmedAt?: Date | string | null;
-}
-
-/**
- * Rotation label for a finding.
- *
- * Only a RESOLVED finding of type SECRET has one: `pending` until somebody
- * confirms, `confirmed` afterwards. Every other finding, including a dismissed
- * secret, has none.
- */
-export function getRotationState(input: RotationStateInput): RotationState {
-  if (input.type !== "SECRET" || input.status !== "RESOLVED") return null;
-  return input.rotationConfirmedAt ? "confirmed" : "pending";
-}
+export { MIN_ROTATION_NOTE_LENGTH, MAX_ROTATION_NOTE_LENGTH, getRotationState, type RotationState, type RotationStateInput} from "./secret-rotation.shared"
 
 /**
  * Remove secret-like values from a free-text note. Applied before the note is
