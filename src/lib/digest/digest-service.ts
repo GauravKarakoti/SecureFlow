@@ -17,12 +17,22 @@ import {
   type DigestBranchFinding,
   type QuietDayDigestPlan,
 } from "./quiet-day-planner";
+import {
+  computeTimezoneDigestWindow,
+  evaluateZeroDeltaDigestHysteresis,
+  type DigestHysteresisDecision,
+  type DigestHysteresisStateInput,
+  type TimezoneDigestWindow,
+} from "./window-hysteresis-guard";
 
 export interface GenerateDigestOptions {
   now?: Date;
   mailTransport?: MailTransport;
   force?: boolean;
   appUrl?: string;
+  timeZone?: string;
+  anchorWeekday?: number;
+  anchorHourLocal?: number;
 }
 
 export interface DigestGenerationResult {
@@ -257,8 +267,16 @@ export async function generateWeeklyDigestForUser(
     }
   }
 
-  const startDate = new Date(now.getTime() - SEVEN_DAYS_MS);
-  const endDate = now;
+  const zonedWindow = options.timeZone
+    ? computeTimezoneDigestWindow({
+        now,
+        timeZone: options.timeZone,
+        anchorWeekday: options.anchorWeekday,
+        anchorHourLocal: options.anchorHourLocal,
+      })
+    : null;
+  const startDate = zonedWindow ? zonedWindow.startDate : new Date(now.getTime() - SEVEN_DAYS_MS);
+  const endDate = zonedWindow ? zonedWindow.endDate : now;
 
   // 2. Compute aggregate metrics (never queries or extracts code snippets / secrets)
   const metrics = await calculateDigestMetricsForUser(userId, startDate, endDate);
@@ -398,4 +416,28 @@ export function planDigestDispatch(
   options?: { maxItems?: number; includeZeroDelta?: boolean },
 ): QuietDayDigestPlan {
   return deduplicateAcrossBranchesAndPlanDigest(findings, options);
+}
+
+/**
+ * Resolves a DST-aware weekly digest window aligned to a user's IANA time zone.
+ */
+export function resolveUserDigestWindow(options?: {
+  now?: Date;
+  timeZone?: string | null;
+  anchorWeekday?: number;
+  anchorHourLocal?: number;
+}): TimezoneDigestWindow {
+  return computeTimezoneDigestWindow(options);
+}
+
+/**
+ * Evaluates zero-delta quiet-week suppression hysteresis against prior weekly state.
+ */
+export function evaluateDigestQuietWeekHysteresis(input: {
+  state: DigestHysteresisStateInput;
+  previousFingerprint?: string | null;
+  consecutiveSkippedWeeks?: number;
+  maxSilentWeeks?: number;
+}): DigestHysteresisDecision & { fingerprint: string } {
+  return evaluateZeroDeltaDigestHysteresis(input);
 }

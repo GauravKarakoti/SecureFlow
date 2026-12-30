@@ -8,6 +8,7 @@
 
 export type DigestSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 import type { WeightedDigestBundle } from "./quiet-window-bundler";
+import { computeDigestStateFingerprint } from "./window-hysteresis-guard";
 
 export interface DigestFindingInput {
   id: string;
@@ -183,4 +184,29 @@ export function bundleDigestFindingsWeighted(
     overflowBySeverity,
     overflowCount: dropped.length,
   };
+}
+
+/**
+ * Prioritizes digest findings and returns a deterministic SHA-256 backlog state
+ * fingerprint for cross-week quiet-period comparison.
+ */
+export function summarizeAndFingerprintDigest(
+  findings: readonly DigestFindingInput[],
+  options: { maxItems?: number } = {},
+): PrioritizeDigestResult & { fingerprint: string } {
+  const result = prioritizeDigestFindings(findings, options);
+  const fingerprint = computeDigestStateFingerprint({
+    newFindingsCount: 0,
+    dismissedFindingsCount: 0,
+    resolvedFindingsCount: 0,
+    blockedPrsCount: 0,
+    countsBySeverity: result.countsBySeverity,
+    slaBreachedCount: result.slaBreachedCount,
+    topItems: result.items.map((item) => ({
+      dedupeKey: item.dedupeKey,
+      severity: item.severity,
+      slaBreached: item.slaBreached,
+    })),
+  });
+  return { ...result, fingerprint };
 }
