@@ -295,3 +295,32 @@ export function verifyScopeBoundPaginationCursor<T>(
 ): ScopedSignedCursorResult<T> {
   return decodeAndVerifyScopeBoundCursor<T>(token, secret, options);
 }
+
+import {
+  decodeAndVerifySortBoundCursor,
+  encodeSortBoundCursor,
+  normalizeKeysetWindow,
+  type EncodeSortBoundCursorInput,
+  type KeysetSortOrder,
+  type NormalizedKeysetWindow,
+  type NormalizeKeysetWindowOptions,
+  type SortBoundCursorResult,
+} from "./keyset-affinity-slice";
+
+export function encodeSortBoundKeysetCursor(input: EncodeSortBoundCursorInput): string {
+  return encodeSortBoundCursor(input);
+}
+
+export function verifySortBoundKeysetCursor(
+  rawCursor: string | null | undefined,
+  expected: { sortKey: string; sortOrder: KeysetSortOrder },
+): SortBoundCursorResult {
+  return decodeAndVerifySortBoundCursor(rawCursor, expected);
+}
+
+export function normalizeKeysetPageWindow<T>(
+  rowsPlusOne: readonly T[],
+  options: NormalizeKeysetWindowOptions<T>,
+): NormalizedKeysetWindow<T> {
+  return normalizeKeysetWindow(rowsPlusOne, options);
+}
