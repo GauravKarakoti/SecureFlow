@@ -16,6 +16,7 @@ import { computeFingerprint } from "@/lib/armor/fingerprint";
 import { developerReceivesAISecurityExplanations } from "@/ai/flows/developer-receives-ai-security-explanations";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import prisma from "@/lib/prisma";
+import { runWithTenantContext } from "@/lib/db/tenant-rls";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
 import {
   enrichFindingsWithSecretLiveness,
@@ -423,6 +424,20 @@ export interface ProcessScanJobOptions {
 }
 
 export async function processScanJob(
+  data: ScanJobData,
+  onProgress: ProgressCallback = () => {},
+  options: ProcessScanJobOptions = {},
+): Promise<ScanJobResult> {
+  const rawInstallId = data.installationId;
+  if (rawInstallId !== undefined && rawInstallId !== null && String(rawInstallId).trim() !== "") {
+    return runWithTenantContext(String(rawInstallId), () =>
+      processScanJobInternal(data, onProgress, options),
+    );
+  }
+  return processScanJobInternal(data, onProgress, options);
+}
+
+async function processScanJobInternal(
   data: ScanJobData,
   onProgress: ProgressCallback = () => {},
   options: ProcessScanJobOptions = {},
@@ -2566,7 +2581,7 @@ export async function processScanJob(
       });
     }
   }
-  
+
   const configuredRulePacks = (
     repositoryGateConfig as { rulePacks?: unknown[]; rulePackPolicy?: HostRulePackPolicy }
   )?.rulePacks;

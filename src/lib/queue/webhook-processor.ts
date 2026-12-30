@@ -22,6 +22,7 @@ import {
   type CheckRunStageTracker,
 } from "../scanner/check-run";
 import { getZeroScanReason, formatZeroScanComment } from "@/lib/scanner/zero-scan";
+import { runWithTenantContext } from "@/lib/db/tenant-rls";
 import { riskContextComplianceTags, scoreAndOrderFindings } from "@/lib/scanner/finding-risk-score";
 import { SCANNER_PROMPT_VERSION } from "@/lib/scanner/detection-limits";
 import {
@@ -734,7 +735,19 @@ export interface RunPullRequestScanParams {
   parentContext?: Context;
 }
 
-export async function runPullRequestScan({
+export async function runPullRequestScan(params: RunPullRequestScanParams): Promise<{
+  dbRepoId?: string;
+  dbPrId?: string;
+  superseded?: boolean;
+}> {
+  const rawInstallId = params.installation?.id;
+  if (rawInstallId !== undefined && rawInstallId !== null && String(rawInstallId).trim() !== "") {
+    return runWithTenantContext(String(rawInstallId), () => runPullRequestScanInternal(params));
+  }
+  return runPullRequestScanInternal(params);
+}
+
+async function runPullRequestScanInternal({
   job,
   payload,
   pullRequest,

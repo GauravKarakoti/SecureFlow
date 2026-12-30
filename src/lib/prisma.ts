@@ -11,6 +11,9 @@ import {
   type PgPoolConfig,
 } from "@/lib/db/pool-config";
 import { decryptFinding, decryptFindings, encryptFinding } from "@/lib/security/finding-encryption";
+import { withTenantRlsExtension } from "@/lib/db/tenant-rls";
+
+export { withTenantRlsExtension };
 import {
   decryptSensitiveFieldSync,
   encryptSensitiveFieldSync,
@@ -1098,7 +1101,7 @@ const prismaClientSingleton = () => {
     });
   }
 
-  return withFindingEncryption(client);
+  return withFindingEncryption(withTenantRlsExtension(client));
 };
 
 declare const globalThis: {
