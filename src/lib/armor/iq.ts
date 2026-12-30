@@ -4,7 +4,12 @@ import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { isAtLeast, parseSeverity, type Severity } from "@/lib/severity";
 import type { GateConfig, GateLevel, GatePathRule } from "@/lib/scanner/gate-config";
-import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
+import {
+  DEFAULT_GATE_CONFIG,
+  DEFAULT_RISK_GATE_BLOCK_SCORE,
+  DEFAULT_RISK_GATE_REVIEW_SCORE,
+} from "@/lib/scanner/gate-config";
+import { resolveFindingRiskAssessment } from "@/lib/scanner/finding-risk-score";
 import { ArmorIQUnavailableError, withArmorIQBreaker } from "./armoriq-breaker";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 import { isShadowFinding, normalizeEnforcementMode } from "@/lib/policies/enforcement-mode";
@@ -47,8 +52,6 @@ export function normalizeGatePath(fileLocation: unknown): string {
   return path.replace(/^\/+/, "");
 }
 
-type GateKey = "blockOn" | "reviewOn";
-
 interface CompiledPathRule {
   rule: GatePathRule;
   regex: RegExp;
@@ -72,14 +75,14 @@ function compilePathRules(rules: GatePathRule[] | undefined): CompiledPathRule[]
 }
 
 /** For one key, the first matching rule (in file order) that sets it wins. */
-function pathRuleLevel(
+function pathRuleLevel<K extends "blockOn" | "reviewOn" | "blockScore" | "reviewScore">(
   compiled: CompiledPathRule[],
   path: string,
-  key: GateKey,
-): GateLevel | undefined {
+  key: K,
+): GatePathRule[K] | undefined {
   for (const { rule, regex } of compiled) {
-    const level = rule[key];
-    if (level !== undefined && regex.test(path)) return level;
+    const value = rule[key];
+    if (value !== undefined && regex.test(path)) return value;
   }
   return undefined;
 }
@@ -132,23 +135,84 @@ export class ArmorIQPolicyEngine {
 
     // #1557: for each key, a matching path rule wins, then a matching type override,
     // then the global value. A key a level leaves unset falls through to the next one.
-    const getFindingGate = (finding: ScanFinding): { blockOn: GateLevel; reviewOn: GateLevel } => {
+    const getFindingGate = (
+      finding: ScanFinding,
+    ): {
+      blockOn: GateLevel;
+      reviewOn: GateLevel;
+      blockScore: number | null;
+      reviewScore: number | null;
+    } => {
       const path = compiledPathRules.length > 0 ? normalizeGatePath(finding.fileLocation) : "";
 
       let typeBlock: GateLevel | undefined;
       let typeReview: GateLevel | undefined;
+      let typeBlockScore: number | null | undefined;
+      let typeReviewScore: number | null | undefined;
       if (overrides.length > 0 && finding.type) {
         const typeNormalized = finding.type.trim().toUpperCase();
         const match = overrides.find((o) => o.type.trim().toUpperCase() === typeNormalized);
         typeBlock = match?.blockOn;
         typeReview = match?.reviewOn;
+        typeBlockScore = match?.blockScore;
+        typeReviewScore = match?.reviewScore;
       }
+
+      const globalBlockScore =
+        config.blockScore !== undefined ? config.blockScore : DEFAULT_RISK_GATE_BLOCK_SCORE;
+      const globalReviewScore =
+        config.reviewScore !== undefined ? config.reviewScore : DEFAULT_RISK_GATE_REVIEW_SCORE;
+
+      const resolvedBlockScore = pathRuleLevel(compiledPathRules, path, "blockScore");
+      const resolvedReviewScore = pathRuleLevel(compiledPathRules, path, "reviewScore");
 
       return {
         blockOn: pathRuleLevel(compiledPathRules, path, "blockOn") ?? typeBlock ?? globalBlock,
         reviewOn: pathRuleLevel(compiledPathRules, path, "reviewOn") ?? typeReview ?? globalReview,
+        blockScore:
+          resolvedBlockScore !== undefined
+            ? resolvedBlockScore
+            : typeBlockScore !== undefined
+              ? typeBlockScore
+              : globalBlockScore,
+        reviewScore:
+          resolvedReviewScore !== undefined
+            ? resolvedReviewScore
+            : typeReviewScore !== undefined
+              ? typeReviewScore
+              : globalReviewScore,
       };
     };
+
+    if (config.mode === "risk_score") {
+      for (const finding of eligibleFindings) {
+        if (finding.verificationStatus === "UNVERIFIED" || isShadowFinding(finding)) {
+          continue;
+        }
+        const { blockScore } = getFindingGate(finding);
+        if (blockScore !== null) {
+          const score = resolveFindingRiskAssessment(finding).score;
+          if (score >= blockScore) {
+            return "BLOCKED";
+          }
+        }
+      }
+
+      for (const finding of eligibleFindings) {
+        if (finding.verificationStatus === "UNVERIFIED" || isShadowFinding(finding)) {
+          continue;
+        }
+        const { reviewScore } = getFindingGate(finding);
+        if (reviewScore !== null) {
+          const score = resolveFindingRiskAssessment(finding).score;
+          if (score >= reviewScore) {
+            return "REVIEW REQUIRED";
+          }
+        }
+      }
+
+      return "PASS";
+    }
 
     // Check BLOCKED condition across eligible findings
     for (const finding of eligibleFindings) {

@@ -311,11 +311,20 @@ export function resolveRuleTimeoutMs(
 /** Gate threshold level including NONE (which turns that gate level off). */
 export type GateLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
 
+/** Gate evaluation dimension: original severity (default) or computed 0–100 risk score (#3265). */
+export type GateMode = "severity" | "risk_score";
+
+export const DEFAULT_GATE_MODE: GateMode = "severity";
+export const DEFAULT_RISK_GATE_BLOCK_SCORE = 80;
+export const DEFAULT_RISK_GATE_REVIEW_SCORE = 50;
+
 /** Type-specific override configuration. */
 export interface GateOverride {
   type: string;
   blockOn?: GateLevel;
   reviewOn?: GateLevel;
+  blockScore?: number | null;
+  reviewScore?: number | null;
 }
 
 /** Path-scoped gate rule (#1557). The first matching rule in file order wins per key. */
@@ -323,6 +332,8 @@ export interface GatePathRule {
   glob: string;
   blockOn?: GateLevel;
   reviewOn?: GateLevel;
+  blockScore?: number | null;
+  reviewScore?: number | null;
 }
 
 export interface ConfidenceConfig {
@@ -354,8 +365,11 @@ export interface BreakglassOverrideConfig {
 }
 
 export interface GateConfig {
+  mode?: GateMode;
   blockOn: GateLevel;
   reviewOn: GateLevel;
+  blockScore?: number | null;
+  reviewScore?: number | null;
   overrides?: GateOverride[];
   paths?: GatePathRule[];
   policyScopes?: PolicyScopeRule[];
@@ -579,6 +593,14 @@ export interface GateConfig {
         includePrivateRepos?: boolean;
       };
   presets?: string[] | Record<string, boolean>;
+  /** Opt-in deterministic codemod autofix settings per repository and per rule (#3263). */
+  autofix?: AutofixConfig;
+}
+
+export interface AutofixConfig {
+  enabled: boolean;
+  enabledRules: string[];
+  labels?: string[];
 }
 
 export interface RulesConfig {
@@ -894,7 +916,7 @@ export interface RulesConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-    dockerAuth?:
+  dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -1279,7 +1301,7 @@ export interface SecureFlowConfig {
         disabled?: string[];
         disabledRules?: string[];
       };
-    dockerAuth?:
+  dockerAuth?:
     | boolean
     | {
         enabled?: boolean;
@@ -1458,12 +1480,51 @@ export interface SecureFlowConfig {
 
 /** Default gate thresholds when no config exists or on bad configuration. */
 export const DEFAULT_GATE_CONFIG: Readonly<GateConfig> = {
+  mode: DEFAULT_GATE_MODE,
   blockOn: "CRITICAL",
   reviewOn: "MEDIUM",
   overrides: [],
   minCommentConfidence: DEFAULT_MIN_COMMENT_CONFIDENCE,
   filterBlocking: false,
 };
+
+/** Helper to parse a gate evaluation mode (`severity` default or `risk_score`). */
+export function parseGateMode(value: unknown): GateMode | null {
+  if (typeof value !== "string") return null;
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (normalized === "severity") return "severity";
+  if (
+    normalized === "risk_score" ||
+    normalized === "riskscore" ||
+    normalized === "risk" ||
+    normalized === "score"
+  ) {
+    return "risk_score";
+  }
+  return null;
+}
+
+/** Helper to parse a risk-score gate threshold (0–100, or `null` / `"NONE"` to disable). */
+export function parseGateScore(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.toUpperCase() === "NONE") return null;
+    const numeric = Number(trimmed);
+    if (Number.isFinite(numeric) && numeric >= 0 && numeric <= 100) {
+      return Math.round(numeric);
+    }
+    return undefined;
+  }
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100) {
+    return Math.round(value);
+  }
+  return undefined;
+}
 
 /** Helper to parse a GateLevel string case-insensitively. */
 export function parseGateLevel(value: unknown): GateLevel | null {
@@ -1495,8 +1556,10 @@ export function normalizeGateLevel(value: unknown, fallback: GateLevel): GateLev
  */
 export function isDefaultGate(gate?: GateConfig | null): boolean {
   if (!gate) return true;
+  const sameMode = (gate.mode ?? DEFAULT_GATE_MODE) === DEFAULT_GATE_MODE;
   const sameBlock = gate.blockOn === DEFAULT_GATE_CONFIG.blockOn;
   const sameReview = gate.reviewOn === DEFAULT_GATE_CONFIG.reviewOn;
+  const sameRiskScores = gate.blockScore === undefined && gate.reviewScore === undefined;
   const noOverrides = !gate.overrides || gate.overrides.length === 0;
   // #1557: a config with path rules is never the default gate.
   const noPaths = !gate.paths || gate.paths.length === 0;
@@ -1578,8 +1641,10 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
 
   return (
+    sameMode &&
     sameBlock &&
     sameReview &&
+    sameRiskScores &&
     noOverrides &&
     noPaths &&
     noScopes &&
@@ -1621,16 +1686,26 @@ export function formatGateSummaryLine(gate?: GateConfig | null): string | null {
   if (!gate || isDefaultGate(gate)) return null;
 
   const parts: string[] = [];
-  if (gate.blockOn === "NONE") {
-    parts.push("block off");
+  if (gate.mode === "risk_score") {
+    const effBlock =
+      gate.blockScore === undefined ? DEFAULT_RISK_GATE_BLOCK_SCORE : gate.blockScore;
+    const effReview =
+      gate.reviewScore === undefined ? DEFAULT_RISK_GATE_REVIEW_SCORE : gate.reviewScore;
+    parts.push("risk score mode");
+    parts.push(effBlock === null ? "block off" : `block on score >= ${effBlock}`);
+    parts.push(effReview === null ? "review off" : `review on score >= ${effReview}`);
   } else {
-    parts.push(`block on ${gate.blockOn}+`);
-  }
+    if (gate.blockOn === "NONE") {
+      parts.push("block off");
+    } else {
+      parts.push(`block on ${gate.blockOn}+`);
+    }
 
-  if (gate.reviewOn === "NONE") {
-    parts.push("review off");
-  } else {
-    parts.push(`review on ${gate.reviewOn}+`);
+    if (gate.reviewOn === "NONE") {
+      parts.push("review off");
+    } else {
+      parts.push(`review on ${gate.reviewOn}+`);
+    }
   }
 
   // #2007: tell the reader that critical verification is on.
@@ -1705,6 +1780,30 @@ function parsePathRule(raw: unknown, label: string): GatePathRule | null {
     parsedRule.reviewOn = level;
   }
 
+  const rawBlockScore = rule.blockScore ?? rule.blockAtScore ?? rule.minBlockScore;
+  if (rawBlockScore !== undefined) {
+    const parsedScore = parseGateScore(rawBlockScore);
+    if (parsedScore === undefined) {
+      console.warn(
+        `[GateConfig] ${label} has invalid blockScore '${String(rawBlockScore)}'; skipping this rule.`,
+      );
+      return null;
+    }
+    parsedRule.blockScore = parsedScore;
+  }
+
+  const rawReviewScore = rule.reviewScore ?? rule.reviewAtScore ?? rule.minReviewScore;
+  if (rawReviewScore !== undefined) {
+    const parsedScore = parseGateScore(rawReviewScore);
+    if (parsedScore === undefined) {
+      console.warn(
+        `[GateConfig] ${label} has invalid reviewScore '${String(rawReviewScore)}'; skipping this rule.`,
+      );
+      return null;
+    }
+    parsedRule.reviewScore = parsedScore;
+  }
+
   return parsedRule;
 }
 
@@ -1758,6 +1857,45 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       ? (rawGate as Record<string, unknown>)
       : {};
 
+  const rawMode = gateObj.mode ?? gateObj.gateMode;
+  let mode: GateMode = DEFAULT_GATE_MODE;
+  if (rawMode !== undefined) {
+    const parsedMode = parseGateMode(rawMode);
+    if (parsedMode !== null) {
+      mode = parsedMode;
+    } else {
+      console.warn(
+        `[GateConfig] Unknown gate mode '${String(rawMode)}'; using default ${DEFAULT_GATE_MODE}.`,
+      );
+    }
+  }
+
+  const rawBlockScore = gateObj.blockScore ?? gateObj.blockAtScore ?? gateObj.minBlockScore;
+  let blockScore: number | null | undefined;
+  if (rawBlockScore !== undefined) {
+    const parsed = parseGateScore(rawBlockScore);
+    if (parsed !== undefined) {
+      blockScore = parsed;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid blockScore '${String(rawBlockScore)}'; using default ${DEFAULT_RISK_GATE_BLOCK_SCORE}.`,
+      );
+    }
+  }
+
+  const rawReviewScore = gateObj.reviewScore ?? gateObj.reviewAtScore ?? gateObj.minReviewScore;
+  let reviewScore: number | null | undefined;
+  if (rawReviewScore !== undefined) {
+    const parsed = parseGateScore(rawReviewScore);
+    if (parsed !== undefined) {
+      reviewScore = parsed;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid reviewScore '${String(rawReviewScore)}'; using default ${DEFAULT_RISK_GATE_REVIEW_SCORE}.`,
+      );
+    }
+  }
+
   const rawBlock = gateObj.blockOn ?? gateObj.blockAt;
   const rawReview = gateObj.reviewOn ?? gateObj.reviewAt;
 
@@ -1791,13 +1929,21 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       if (ov && typeof ov === "object" && typeof ov.type === "string" && ov.type.trim()) {
         const rawOvBlock = ov.blockOn ?? ov.blockAt;
         const rawOvReview = ov.reviewOn ?? ov.reviewAt;
+        const rawOvBlockScore = ov.blockScore ?? ov.blockAtScore ?? ov.minBlockScore;
+        const rawOvReviewScore = ov.reviewScore ?? ov.reviewAtScore ?? ov.minReviewScore;
         const ovBlock = rawOvBlock !== undefined ? parseGateLevel(rawOvBlock) : undefined;
         const ovReview = rawOvReview !== undefined ? parseGateLevel(rawOvReview) : undefined;
+        const ovBlockScore =
+          rawOvBlockScore !== undefined ? parseGateScore(rawOvBlockScore) : undefined;
+        const ovReviewScore =
+          rawOvReviewScore !== undefined ? parseGateScore(rawOvReviewScore) : undefined;
 
         overrides.push({
           type: ov.type.trim(),
           ...(ovBlock !== null && ovBlock !== undefined ? { blockOn: ovBlock } : {}),
           ...(ovReview !== null && ovReview !== undefined ? { reviewOn: ovReview } : {}),
+          ...(ovBlockScore !== undefined ? { blockScore: ovBlockScore } : {}),
+          ...(ovReviewScore !== undefined ? { reviewScore: ovReviewScore } : {}),
         });
       }
     }
@@ -2914,9 +3060,44 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawAutofix = root.autofix ?? gateObj.autofix;
+  let autofix: AutofixConfig | undefined;
+  if (rawAutofix && typeof rawAutofix === "object" && !Array.isArray(rawAutofix)) {
+    const afObj = rawAutofix as Record<string, unknown>;
+    const enabled = afObj.enabled === true;
+    const ruleSet = new Set<string>();
+    const rawEnabledRules = afObj.enabledRules ?? afObj.rules;
+    if (Array.isArray(rawEnabledRules)) {
+      for (const r of rawEnabledRules) {
+        if (typeof r === "string" && r.trim()) {
+          ruleSet.add(r.trim().toUpperCase());
+        }
+      }
+    } else if (rawEnabledRules && typeof rawEnabledRules === "object") {
+      for (const [k, v] of Object.entries(rawEnabledRules as Record<string, unknown>)) {
+        if (v === true && k.trim()) {
+          ruleSet.add(k.trim().toUpperCase());
+        }
+      }
+    }
+    const labels = Array.isArray(afObj.labels)
+      ? afObj.labels
+          .filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+          .map((l) => l.trim())
+      : undefined;
+    autofix = {
+      enabled,
+      enabledRules: Array.from(ruleSet),
+      ...(labels && labels.length > 0 ? { labels } : {}),
+    };
+  }
+
   return {
+    ...(mode !== DEFAULT_GATE_MODE ? { mode } : {}),
     blockOn,
     reviewOn,
+    ...(blockScore !== undefined ? { blockScore } : {}),
+    ...(reviewScore !== undefined ? { reviewScore } : {}),
     overrides,
     ...(paths.length > 0 ? { paths } : {}),
     ...(policyScopes.length > 0 ? { policyScopes } : {}),
@@ -3040,7 +3221,72 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
     ...(postMerge !== undefined ? { postMerge } : {}),
+    ...(autofix !== undefined ? { autofix } : {}),
   };
+}
+
+export const DEFAULT_AUTOFIX_LABELS: readonly string[] = ["security", "secureflow-autofix"];
+
+export const DEFAULT_AUTOFIX_CONFIG: Readonly<AutofixConfig> = {
+  enabled: false,
+  enabledRules: [],
+  labels: [...DEFAULT_AUTOFIX_LABELS],
+};
+
+const AUTOFIX_RULE_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  AUTOFIX_COOKIE_FLAGS: [
+    "AUTOFIX_COOKIE_FLAGS",
+    "COOKIE_FLAGS",
+    "SEC_COOKIE_MISSING_HTTPONLY",
+    "SEC_COOKIE_MISSING_SECURE",
+    "SEC_COOKIE_MISSING_SAMESITE",
+  ],
+  AUTOFIX_TLS_VERIFICATION: [
+    "AUTOFIX_TLS_VERIFICATION",
+    "TLS_VERIFICATION",
+    "SEC_JS_TLS_REJECT_UNAUTHORIZED",
+    "JS_TLS_REJECT_UNAUTHORIZED",
+  ],
+  AUTOFIX_EVAL_JSON_PARSE: [
+    "AUTOFIX_EVAL_JSON_PARSE",
+    "EVAL_JSON_PARSE",
+    "SEC_JS_EVAL_USAGE",
+    "JS_EVAL_USAGE",
+  ],
+};
+
+/**
+ * Resolves autofix opt-in configuration, defaulting strictly to disabled (`enabled: false`)
+ * until both repository-level and rule-level opt-in are configured.
+ */
+export function resolveAutofixConfig(config?: GateConfig | null): AutofixConfig {
+  const af = config?.autofix;
+  if (!af || af.enabled !== true) {
+    return {
+      enabled: false,
+      enabledRules: [],
+      labels: [...DEFAULT_AUTOFIX_LABELS],
+    };
+  }
+  return {
+    enabled: true,
+    enabledRules: af.enabledRules.map((r) => r.trim().toUpperCase()),
+    labels: af.labels && af.labels.length > 0 ? af.labels : [...DEFAULT_AUTOFIX_LABELS],
+  };
+}
+
+/**
+ * Returns true only when autofix is explicitly enabled for the repository AND the
+ * specific codemod rule (or matching detector rule ID) is opted in.
+ */
+export function isAutofixAllowed(
+  config: GateConfig | null | undefined,
+  codemodId: string,
+): boolean {
+  const resolved = resolveAutofixConfig(config);
+  if (!resolved.enabled) return false;
+  const accepted = new Set(AUTOFIX_RULE_ALIASES[codemodId] ?? [codemodId.toUpperCase()]);
+  return resolved.enabledRules.some((rule) => accepted.has(rule.toUpperCase()));
 }
 
 /**

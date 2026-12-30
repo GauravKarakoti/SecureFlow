@@ -1,15 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/auth";
 import prisma from "@/lib/prisma";
 import { withRateLimit } from "@/lib/middleware/rate-limit";
 import { readBoundedRequestBytes } from "@/lib/request-body";
 import {
+  DEFAULT_SLACK_TIMESTAMP_TOLERANCE_SECONDS,
   handleSlackInteractiveAction,
   parseSlackInteractionBody,
   parseSlackInteractionPayload,
+  SLACK_INTERACTION_ACTION_IDS,
   verifySlackRequestSignature,
 } from "@/lib/integrations/slack-actions";
 
 const MAX_SLACK_ACTION_BODY_BYTES = 1024 * 1024; // 1 MiB
+
+async function getHandler(_req: NextRequest) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  return NextResponse.json(
+    {
+      endpoint: "/api/integrations/slack/actions",
+      interactiveActionsEnabled: Boolean(process.env.SLACK_SIGNING_SECRET?.trim()),
+      supportedActions: Object.values(SLACK_INTERACTION_ACTION_IDS),
+      replayWindowSeconds: DEFAULT_SLACK_TIMESTAMP_TOLERANCE_SECONDS,
+    },
+    { status: 200, headers: { "Cache-Control": "private, no-store" } },
+  );
+}
 
 async function postHandler(req: NextRequest) {
   let rawBody: string;
@@ -71,6 +91,12 @@ async function postHandler(req: NextRequest) {
 
   return NextResponse.json(result.slackResponseBody, { status: result.statusCode });
 }
+
+export const GET = withRateLimit(getHandler, {
+  limit: 60,
+  windowSeconds: 60,
+  keyPrefix: "slack:actions:status",
+});
 
 export const POST = withRateLimit(postHandler, {
   limit: 60,

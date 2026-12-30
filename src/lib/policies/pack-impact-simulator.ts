@@ -1,3 +1,9 @@
+import {
+  evaluateShadowBlastRadius,
+  type ShadowBlastAssessment,
+  type ShadowBlastThresholds,
+} from "./shadow-effectiveness-guard";
+
 export type PolicyDecision = "PASS" | "WARN" | "BLOCK";
 
 export interface PolicyRuleSpec {
@@ -176,4 +182,24 @@ export function simulatePolicyPackImpact(input: {
     topNewlyTriggeredRules,
     flippedScans,
   };
+}
+
+/**
+ * Runs a shadow-mode policy-pack simulation over historical scan snapshots and
+ * returns both the flip breakdown and the operational blast-radius verdict.
+ */
+export function simulateShadowPolicyBlastRadius(
+  input: {
+    baselineRules: readonly PolicyRuleSpec[];
+    candidateRules: readonly PolicyRuleSpec[];
+    snapshots: readonly HistoricalScanSnapshot[];
+  },
+  thresholds?: ShadowBlastThresholds,
+): {
+  report: PolicyPackImpactReport;
+  blastAssessment: ShadowBlastAssessment;
+} {
+  const report = simulatePolicyPackImpact(input);
+  const blastAssessment = evaluateShadowBlastRadius(report, thresholds);
+  return { report, blastAssessment };
 }

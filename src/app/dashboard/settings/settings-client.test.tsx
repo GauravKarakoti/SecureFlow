@@ -530,4 +530,34 @@ describe("SettingsClient component (#1333)", () => {
       expect(toastSuccessMock).toHaveBeenCalledWith("Display timezone updated to Asia/Kolkata.");
     });
   });
+
+  it("checks Slack interactive actions readiness via /api/integrations/slack/actions (#3272)", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          endpoint: "/api/integrations/slack/actions",
+          interactiveActionsEnabled: true,
+          supportedActions: ["sf_dismiss_fp", "sf_assign_self", "sf_create_issue"],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<SettingsClient initialWebhookUrl="" initialVoiceAlertsEnabled={false} />);
+
+    fireEvent.click(screen.getByTestId("check-slack-interactive-btn"));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/integrations/slack/actions", {
+        cache: "no-store",
+      });
+      expect(screen.getByText("Signing Secret Ready")).toBeDefined();
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Slack interactive triage actions are enabled and ready.",
+      );
+    });
+
+    vi.unstubAllGlobals();
+  });
 });

@@ -1,5 +1,10 @@
 import type { ScanCacheStatusLabel } from "./cache-status";
 import type { ScanComparisonResult } from "./comparison";
+import {
+  evaluateCacheKeyTupleValidity,
+  type CacheTupleValidityResult,
+  type ScanEpochTuple,
+} from "./invalidation-comparison-guard";
 
 export type CacheBustReason =
   | "RULE_CATALOG_CHANGED"
@@ -97,4 +102,11 @@ export function classifyScanComparisonDelta(
     newCriticalOrHigh,
     fixedCriticalOrHigh,
   };
+}
+
+export function evaluateCacheTupleKeyValidity(
+  cached: ScanEpochTuple,
+  current: ScanEpochTuple,
+): CacheTupleValidityResult {
+  return evaluateCacheKeyTupleValidity(cached, current);
 }

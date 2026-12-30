@@ -1871,6 +1871,19 @@ paths:
           description: Queue and DLQ dispatch unavailable
 
   /api/integrations/slack/actions:
+    get:
+      summary: Slack interactive triage configuration status
+      description: |
+        Returns the Slack Block Kit interactive callback endpoint URL and whether
+        `SLACK_SIGNING_SECRET` is configured for verifying interactive triage actions.
+      operationId: getSlackInteractiveActionStatus
+      tags:
+        - Webhooks
+      responses:
+        "200":
+          description: Interactive Slack action configuration status
+        "401":
+          description: Unauthorized
     post:
       summary: Slack interactive triage actions webhook
       description: |

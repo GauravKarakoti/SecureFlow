@@ -50,7 +50,15 @@ vi.mock("@/lib/middleware/rate-limit", () => ({
   withRateLimit: (fn: unknown) => fn,
 }));
 
-import { POST } from "./route";
+const { mockAuth } = vi.hoisted(() => ({
+  mockAuth: vi.fn(),
+}));
+
+vi.mock("@/auth", () => ({
+  auth: mockAuth,
+}));
+
+import { GET, POST } from "./route";
 
 const TEST_SECRET = "slack-route-signing-secret-12345";
 
@@ -174,6 +182,28 @@ describe("POST /api/integrations/slack/actions (#3272)", () => {
           action: "SLACK_ACTION_DENIED",
           decision: "DENIED",
         }),
+      }),
+    );
+  });
+
+  it("exposes authenticated GET status for Slack interactive actions setup", async () => {
+    mockAuth.mockResolvedValueOnce(null);
+    const unauth = await GET(
+      new NextRequest("http://localhost:9002/api/integrations/slack/actions"),
+    );
+    expect(unauth.status).toBe(401);
+
+    mockAuth.mockResolvedValueOnce({ user: { id: "user-1" } });
+    const authed = await GET(
+      new NextRequest("http://localhost:9002/api/integrations/slack/actions"),
+    );
+    expect(authed.status).toBe(200);
+    const body = await authed.json();
+    expect(body).toEqual(
+      expect.objectContaining({
+        endpoint: "/api/integrations/slack/actions",
+        interactiveActionsEnabled: true,
+        supportedActions: Object.values(SLACK_INTERACTION_ACTION_IDS),
       }),
     );
   });

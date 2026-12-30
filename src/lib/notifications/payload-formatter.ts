@@ -1,5 +1,6 @@
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import { buildSlackInteractiveButtons } from "@/lib/integrations/slack-actions";
+import { resolveRoutingTierForSeverity } from "./coalesced-alert-guard";
 import {
   SEVERITY_ORDER,
   compareSeverity,
@@ -467,9 +468,9 @@ export function formatSlackBlockKitPayload(
         },
         ...buildSlackInteractiveButtons({
           repositoryFullName: input.repositoryFullName || "repository",
-          prNumber: input.prNumber,
-          scanResultId: input.scanId,
-        }),
+          ...(typeof input.prNumber === "number" ? { prNumber: input.prNumber } : {}),
+          ...(input.scanId ? { scanResultId: input.scanId } : {}),
+        }).map((btn) => btn as unknown as Record<string, unknown>),
       ],
     });
   }
@@ -665,5 +666,23 @@ export function formatChannelNotificationPayload(
         return `[${group.severity}] ${sanitizePlainText(finding.type || "Finding")} (${sanitizePlainText(parts.location)}): ${safeSummary}${snippet}`;
       }),
     })),
+  };
+}
+
+export function formatSeverityRoutedAlertSummary(input: {
+  channelType: NotificationChannelType;
+  repositoryFullName: string;
+  severity: string;
+  title: string;
+  fileLocation: string;
+}): {
+  tier: "IMMEDIATE" | "DIGEST";
+  formattedSummary: string;
+} {
+  const tier = resolveRoutingTierForSeverity(input.severity);
+  const maskedTitle = maskFindingText(input.title).replace(/\s+/g, " ").trim();
+  return {
+    tier,
+    formattedSummary: `[${input.channelType}:${tier}] ${input.repositoryFullName} (${input.fileLocation}): ${maskedTitle}`,
   };
 }

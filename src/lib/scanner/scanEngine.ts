@@ -17,7 +17,13 @@ import { developerReceivesAISecurityExplanations } from "@/ai/flows/developer-re
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import prisma from "@/lib/prisma";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
+import {
+  enrichFindingsWithSecretLiveness,
+  isSecretLivenessEnabledForInstallation,
+  type SecretLivenessInstallationConfig,
+} from "@/lib/security/secret-liveness";
 import { severityBadge } from "@/lib/severity";
+import { formatRiskSignalsSummary, scoreAndOrderFindings } from "./finding-risk-score";
 import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import {
   renderExcludedFilesSection,
@@ -34,6 +40,7 @@ import {
   SECUREFLOW_COMMENT_MARKER,
   formatScanMetadata,
 } from "@/lib/github/sticky-comment";
+import { buildCheckRunRequestedActions } from "@/lib/github/check-run-actions";
 import { App } from "octokit";
 import {
   resolveMaxLineLength,
@@ -86,6 +93,11 @@ import { runRedosSecurityRules } from "@/lib/rules/redos-rules";
 import { runPathTraversalRules } from "@/lib/rules/path-traversal-rules";
 import { runJwtSecurityRules } from "@/lib/rules/jwt-rules";
 import { runSingleRuleWithGuard, type GuardedRuleSkipReport } from "@/lib/rules/rule-guard";
+import {
+  runRulePacksInSandbox,
+  type DisabledRulePackReport,
+} from "@/lib/rule-packs/sandbox-worker";
+import type { HostRulePackPolicy } from "@/lib/rule-packs/manifest";
 import { inspectNotebooks } from "@/lib/rules/notebook-rules";
 import { runApiCollectionHarRules } from "@/lib/rules/api-collection-har-rules";
 import { runPiiSecurityRules } from "@/lib/rules/pii-rules";
@@ -269,6 +281,13 @@ import {
   type OverrideEvaluationResult,
 } from "./breakglass-override";
 import { buildEffectiveGateConfig } from "./installation-settings";
+import {
+  aggregatePackageDecisions,
+  evaluateMonorepoPackageGates,
+  loadMonorepoPackagesFromBase,
+  type MonorepoPackageEvaluation,
+  type MonorepoResolutionResult,
+} from "./monorepo-config";
 import { resolveRuntimeEffectivePolicyForRepo } from "@/lib/policies/org-inheritance-service";
 import { verifyCriticalFindings } from "./critical-verification";
 import { commentableLineNumbers, parseUnifiedPatch } from "@/lib/armor/diff";
@@ -522,6 +541,8 @@ export async function processScanJob(
   }
 
   // Hierarchical settings resolution: Built-in -> Installation -> Repository (.secureflow.json) (#2010)
+  let instSettingsDto: Parameters<typeof buildEffectiveGateConfig>[1] = null;
+  let secretLivenessConfig: SecretLivenessInstallationConfig | null = null;
   try {
     const instId = String(installationId || "default");
     const instRecord =
@@ -535,7 +556,14 @@ export async function processScanJob(
         : null);
 
     if (instRecord) {
-      repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, {
+      secretLivenessConfig = {
+        installationId: instRecord.installationId,
+        secretLivenessVerificationEnabled: Boolean(instRecord.secretLivenessVerificationEnabled),
+        secretLivenessAcknowledgedBy: instRecord.secretLivenessAcknowledgedBy ?? null,
+        secretLivenessAcknowledgedAt: instRecord.secretLivenessAcknowledgedAt ?? null,
+        secretLivenessAcknowledgedText: instRecord.secretLivenessAcknowledgedText ?? null,
+      };
+      instSettingsDto = {
         installationId: instRecord.installationId,
         gateBlockOn: instRecord.gateBlockOn,
         gateReviewOn: instRecord.gateReviewOn,
@@ -546,7 +574,8 @@ export async function processScanJob(
         skipDrafts: instRecord.skipDrafts,
         skipAuthors: instRecord.skipAuthors,
         lockedSettings: instRecord.lockedSettings,
-      });
+      };
+      repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, instSettingsDto);
     } else {
       repositoryGateConfig = buildEffectiveGateConfig(repositoryGateConfig, null);
     }
@@ -554,6 +583,30 @@ export async function processScanJob(
     log.warn(`[ScanEngine] Could not load installation settings for ${repositoryFullName}:`, {
       error: err instanceof Error ? err.message : String(err),
     });
+  }
+
+  let monorepoResolution: MonorepoResolutionResult | null = null;
+  try {
+    const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+    const client = octokit as unknown as IgnoreConfigClient;
+    if (
+      baseRef &&
+      fileChanges.length > 0 &&
+      typeof client?.rest?.repos?.getContent === "function"
+    ) {
+      const candidate = await loadMonorepoPackagesFromBase(client, {
+        owner,
+        repo,
+        baseRef,
+        files: fileChanges,
+        repoDefaultConfig: repositoryGateConfig,
+      });
+      if (candidate.isMonorepo) {
+        monorepoResolution = candidate;
+      }
+    }
+  } catch {
+    // Non-fatal; fall back to repository-wide gate
   }
 
   repositoryGateConfig = applyYamlBlockingSeverity(repositoryGateConfig, repositoryYamlConfig);
@@ -2498,6 +2551,39 @@ export async function processScanJob(
     progress: 90,
   });
 
+  if (isSecretLivenessEnabledForInstallation(secretLivenessConfig)) {
+    try {
+      const livenessOutcome = await enrichFindingsWithSecretLiveness(allFindings, fileChanges, {
+        installationId: secretLivenessConfig?.installationId ?? String(installationId || "default"),
+        settings: secretLivenessConfig,
+        repositoryId,
+      });
+      allFindings.splice(0, allFindings.length, ...livenessOutcome.findings);
+    } catch (livenessErr) {
+      log.warn("[ScanEngine] Non-blocking secret liveness verification failure:", {
+        error: livenessErr instanceof Error ? livenessErr.message : String(livenessErr),
+      });
+    }
+  }
+  
+  const configuredRulePacks = (
+    repositoryGateConfig as { rulePacks?: unknown[]; rulePackPolicy?: HostRulePackPolicy }
+  )?.rulePacks;
+  const disabledRulePacks: DisabledRulePackReport[] = [];
+  if (Array.isArray(configuredRulePacks) && configuredRulePacks.length > 0) {
+    options.assertExecution?.();
+    const packResult = await runRulePacksInSandbox(configuredRulePacks, fileChanges, {
+      repositoryId,
+      policy: (repositoryGateConfig as { rulePackPolicy?: HostRulePackPolicy })?.rulePackPolicy,
+    });
+    if (packResult.findings.length > 0) {
+      allFindings.push(...packResult.findings);
+    }
+    if (packResult.disabledPacks.length > 0) {
+      disabledRulePacks.push(...packResult.disabledPacks);
+    }
+  }
+
   if (repositoryYamlConfig?.minSeverity) {
     const overriddenBeforeFilter = tagShadowFindings(
       applyPolicySeverityOverrides(allFindings, effectiveActivePolicies),
@@ -2676,7 +2762,26 @@ export async function processScanJob(
   options.assertExecution?.();
   if (report || persist) await assertCurrentHead();
 
-  let decision = iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
+  // Compute deterministic contextual risk scores and apply stable risk ordering
+  // before evaluating gates or building Check Run / PR outputs (#3265).
+  const scoredOrderedFindings = scoreAndOrderFindings(enrichedFindings, {
+    changedFiles: fileChanges,
+  });
+  enrichedFindings.splice(0, enrichedFindings.length, ...scoredOrderedFindings);
+
+  const monorepoEvaluations: MonorepoPackageEvaluation<EnrichedScanFinding>[] = monorepoResolution
+    ? evaluateMonorepoPackageGates(monorepoResolution, enrichedFindings, (pkgGate) =>
+        applyYamlBlockingSeverity(
+          buildEffectiveGateConfig(pkgGate, instSettingsDto),
+          repositoryYamlConfig,
+        ),
+      )
+    : [];
+
+  let decision =
+    monorepoEvaluations.length > 0
+      ? aggregatePackageDecisions(monorepoEvaluations)
+      : iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
 
   // #2094: Evaluate break-glass emergency override label
   let overrideResult: OverrideEvaluationResult = { isOverridden: false, status: "NO_OVERRIDE" };
@@ -2761,6 +2866,10 @@ export async function processScanJob(
 
   let postedCheckRunId: number | undefined;
   let scanCheckRunParams: Parameters<typeof postScanCheckRun>[1] | null = null;
+  const postedMonorepoCheckRuns: Array<{
+    runId: number;
+    params: Parameters<typeof postScanCheckRun>[1];
+  }> = [];
 
   if (report) {
     try {
@@ -2789,6 +2898,14 @@ export async function processScanJob(
           `⚠️ ${skippedRules.length} deterministic rule check(s) exceeded their time budget or failed and were skipped (${names}).`,
         );
       }
+      if (disabledRulePacks.length > 0) {
+        const packSummaries = disabledRulePacks
+          .map((p) => `${p.packId}${p.version ? `@${p.version}` : ""} (${p.reason})`)
+          .join(", ");
+        checkNoticeParts.push(
+          `⚠️ ${disabledRulePacks.length} custom rule pack(s) were disabled for this scan: ${packSummaries}.`,
+        );
+      }
       const checkNotice = checkNoticeParts.length > 0 ? checkNoticeParts.join("\n\n") : undefined;
 
       const isPartialScan = budgetExceeded || allSkippedFiles.length > 0;
@@ -2805,31 +2922,114 @@ export async function processScanJob(
 
       options.assertExecution?.();
       assertTrackedHead();
-      scanCheckRunParams = {
-        owner,
-        repo,
-        headSha,
-        decision,
-        findingsCount: enrichedFindings.length,
-        fileCount: analyzedFilesCount,
-        emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
-        notice: checkNotice,
-        findings: enrichedFindings,
-        commentableLinesByFile,
-        isPartial: isPartialScan,
-        unscannedFiles: allSkippedFiles,
-        conclusion: overrideResult.isOverridden ? "success" : isPartialScan ? "neutral" : undefined,
-        isOverridden: overrideResult.isOverridden,
-        overrideReason: overrideResult.reason,
-        overrideActor: overrideResult.actor,
-        ...(repositoryId ? { repositoryId } : {}),
-      };
-      const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
-      const rawRunId =
-        (checkRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
-        (checkRunRes as { id?: unknown } | undefined)?.id;
-      if (typeof rawRunId === "number" && Number.isFinite(rawRunId)) {
-        postedCheckRunId = rawRunId;
+
+      let actorForCheckActions: {
+        id?: string;
+        role?: string;
+        roles?: string[];
+        organizationRole?: string | null;
+      } | null = userId ? { id: userId, role: "USER" } : null;
+      if (userId && typeof (prisma as any)?.user?.findUnique === "function") {
+        try {
+          const ownerRecord = await (prisma as any).user.findUnique({
+            where: { id: userId },
+            select: { id: true, role: true, roles: true, organizationRole: true },
+          });
+          if (ownerRecord) actorForCheckActions = ownerRecord;
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+
+      const buildActionsForFindings = (findingsCount: number) =>
+        findingsCount > 0 && typeof buildCheckRunRequestedActions === "function"
+          ? buildCheckRunRequestedActions({
+              findingsCount,
+              repositoryId: repositoryId ?? null,
+              actor: actorForCheckActions,
+            })
+          : [];
+
+      if (monorepoEvaluations.length > 0) {
+        for (const pkgEval of monorepoEvaluations) {
+          const pkgNoticeParts: string[] = [
+            `Monorepo package: \`${pkgEval.packageLabel}\` (config: \`${pkgEval.configPath}\`)`,
+          ];
+          if (pkgEval.gateSummary) pkgNoticeParts.push(pkgEval.gateSummary);
+          if (ruleWarningNotice) pkgNoticeParts.push(ruleWarningNotice);
+          if (reusedFromCache) {
+            pkgNoticeParts.push(
+              "♻️ Cached scan result reused (identical diff and active policy set).",
+            );
+          }
+
+          const pkgActions = buildActionsForFindings(pkgEval.findings.length);
+          const pkgParams: Parameters<typeof postScanCheckRun>[1] = {
+            owner,
+            repo,
+            headSha,
+            checkName: pkgEval.checkRunName,
+            decision: overrideResult.isOverridden ? "PASS" : pkgEval.decision,
+            findingsCount: pkgEval.findings.length,
+            fileCount: pkgEval.files.length,
+            notice: pkgNoticeParts.join("\n\n"),
+            findings: pkgEval.findings,
+            commentableLinesByFile,
+            isPartial: isPartialScan,
+            unscannedFiles: allSkippedFiles,
+            conclusion: overrideResult.isOverridden
+              ? "success"
+              : isPartialScan
+                ? "neutral"
+                : pkgEval.conclusion,
+            isOverridden: overrideResult.isOverridden,
+            overrideReason: overrideResult.reason,
+            overrideActor: overrideResult.actor,
+            ...(pkgActions.length > 0 ? { actions: pkgActions } : {}),
+            ...(repositoryId ? { repositoryId } : {}),
+          };
+          const pkgRunRes = await postScanCheckRun(octokit as any, pkgParams);
+          const pkgRunId =
+            (pkgRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+            (pkgRunRes as { id?: unknown } | undefined)?.id;
+          if (typeof pkgRunId === "number" && Number.isFinite(pkgRunId)) {
+            postedMonorepoCheckRuns.push({ runId: pkgRunId, params: pkgParams });
+            if (postedCheckRunId === undefined) postedCheckRunId = pkgRunId;
+          }
+        }
+      } else {
+        const requestedActions = buildActionsForFindings(enrichedFindings.length);
+        scanCheckRunParams = {
+          owner,
+          repo,
+          headSha,
+          decision,
+          findingsCount: enrichedFindings.length,
+          fileCount: analyzedFilesCount,
+          emptyReason: analyzedFilesCount === 0 ? zeroScanReason : undefined,
+          notice: checkNotice,
+          findings: enrichedFindings,
+          commentableLinesByFile,
+          isPartial: isPartialScan,
+          unscannedFiles: allSkippedFiles,
+          conclusion: overrideResult.isOverridden
+            ? "success"
+            : isPartialScan
+              ? "neutral"
+              : undefined,
+          isOverridden: overrideResult.isOverridden,
+          overrideReason: overrideResult.reason,
+          overrideActor: overrideResult.actor,
+          ...(requestedActions.length > 0 ? { actions: requestedActions } : {}),
+          ...(repositoryId ? { repositoryId } : {}),
+        };
+        const checkRunRes = await postScanCheckRun(octokit as any, scanCheckRunParams);
+        const rawRunId =
+          (checkRunRes as { data?: { id?: unknown }; id?: unknown } | undefined)?.data?.id ??
+          (checkRunRes as { id?: unknown } | undefined)?.id;
+        if (typeof rawRunId === "number" && Number.isFinite(rawRunId)) {
+          postedCheckRunId = rawRunId;
+        }
       }
 
       const expiredRules = repositoryIgnoreConfig.expiredRules ?? [];
@@ -2998,6 +3198,10 @@ export async function processScanJob(
 
         findingsForSummary.forEach((f) => {
           body += `#### ${severityBadge(f.severity)} | **${f.type}** in \`${f.fileLocation}\`\n`;
+          if (typeof f.riskScore === "number" && Number.isFinite(f.riskScore)) {
+            const riskSummary = formatRiskSignalsSummary(f.riskSignals, true);
+            body += `**Risk Score:** ${Math.round(f.riskScore)}/100${riskSummary ? ` — ${riskSummary}` : ""}\n\n`;
+          }
           const presetName =
             (f as any).presetName ||
             extractPresetFromComplianceTags((f as any).complianceTags)?.presetName;
@@ -3166,9 +3370,7 @@ export async function processScanJob(
 
       if (
         report &&
-        postedCheckRunId &&
         createdScanResult?.id &&
-        scanCheckRunParams &&
         typeof octokit?.rest?.checks?.update === "function" &&
         typeof buildCheckRunDetailsUrl === "function" &&
         typeof buildScanCheckRunOutput === "function"
@@ -3180,27 +3382,35 @@ export async function processScanJob(
           repositoryId,
         });
         if (scanDetailsUrl) {
-          try {
-            const builtWithScanUrl = buildScanCheckRunOutput({
-              ...scanCheckRunParams,
-              detailsUrl: scanDetailsUrl,
-            });
-            await octokit.rest.checks.update({
-              owner,
-              repo,
-              check_run_id: postedCheckRunId,
-              name: SCAN_CHECK_NAME,
-              head_sha: headSha,
-              status: "completed",
-              conclusion: builtWithScanUrl.conclusion,
-              details_url: scanDetailsUrl,
-              output: {
-                title: builtWithScanUrl.title,
-                summary: builtWithScanUrl.summary,
-              },
-            });
-          } catch {
-            // Non-fatal; Check Run verdict already posted
+          const runsToUpdate =
+            postedMonorepoCheckRuns.length > 0
+              ? postedMonorepoCheckRuns
+              : postedCheckRunId && scanCheckRunParams
+                ? [{ runId: postedCheckRunId, params: scanCheckRunParams }]
+                : [];
+          for (const entry of runsToUpdate) {
+            try {
+              const builtWithScanUrl = buildScanCheckRunOutput({
+                ...entry.params,
+                detailsUrl: scanDetailsUrl,
+              });
+              await octokit.rest.checks.update({
+                owner,
+                repo,
+                check_run_id: entry.runId,
+                name: entry.params.checkName ?? SCAN_CHECK_NAME,
+                head_sha: headSha,
+                status: "completed",
+                conclusion: builtWithScanUrl.conclusion,
+                details_url: scanDetailsUrl,
+                output: {
+                  title: builtWithScanUrl.title,
+                  summary: builtWithScanUrl.summary,
+                },
+              });
+            } catch {
+              // Non-fatal; Check Run verdict already posted
+            }
           }
         }
       }
