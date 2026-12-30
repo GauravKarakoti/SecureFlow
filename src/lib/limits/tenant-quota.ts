@@ -113,3 +113,58 @@ export function evaluateTenantQuota(
     reason: "Within tenant quota.",
   };
 }
+
+import {
+  TenantQuotaReservationLedger,
+  evaluateMultiDimensionalQuota,
+  type CommitReservationInput,
+  type CommitReservationResult,
+  type MultiDimensionalQuotaInput,
+  type ReserveQuotaResult,
+} from "./quota-reservation-governor";
+
+export type {
+  CommitReservationInput,
+  CommitReservationResult,
+  MultiDimensionalQuotaInput,
+  ReserveQuotaResult,
+};
+
+export const defaultTenantQuotaLedger = new TenantQuotaReservationLedger();
+
+/**
+ * Evaluates concurrency, daily scan quota, and monthly token budget atomically
+ * against an active two-phase reservation ledger (#3374).
+ */
+export function evaluateInstallationMultiDimensionalQuota(
+  input: MultiDimensionalQuotaInput,
+  ledger: TenantQuotaReservationLedger = defaultTenantQuotaLedger,
+): ReserveQuotaResult {
+  return evaluateMultiDimensionalQuota(input, ledger);
+}
+
+/**
+ * Commits or releases a previously allocated multi-dimensional quota lease (#3374).
+ */
+export function reconcileTenantQuotaReservation(
+  input: CommitReservationInput & { released?: boolean },
+  ledger: TenantQuotaReservationLedger = defaultTenantQuotaLedger,
+): CommitReservationResult {
+  if (input.released) {
+    const releaseResult = ledger.release(input.reservationId, input.nowMs);
+    const snapshot = releaseResult.reservation
+      ? ledger.getTenantSnapshot(releaseResult.reservation.tenantId, input.nowMs)
+      : undefined;
+    return {
+      committed: false,
+      idempotentNoOp: releaseResult.idempotentNoOp,
+      refundedTokens: releaseResult.reservation?.estimatedTokens ?? 0,
+      overageTokens: 0,
+      committedDailyScans: snapshot?.committedDailyScans ?? 0,
+      committedMonthlyTokens: snapshot?.committedMonthlyTokens ?? 0,
+      reservation: releaseResult.reservation,
+      reason: releaseResult.reason,
+    };
+  }
+  return ledger.commit(input);
+}

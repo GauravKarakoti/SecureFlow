@@ -1,7 +1,16 @@
 import prisma from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { sanitizeAuditLogInput } from "@/lib/audit/minimization";
-import { evaluateTenantQuota, type TenantQuotaEvaluation } from "./tenant-quota";
+import {
+  defaultTenantQuotaLedger,
+  evaluateTenantQuota,
+  type TenantQuotaEvaluation,
+} from "./tenant-quota";
+import {
+  TenantQuotaReservationLedger,
+  type CommitReservationResult,
+  type ReserveQuotaResult,
+} from "./quota-reservation-governor";
 import {
   planRiskWeightedTokenAllocation,
   type CandidateDiffFile,
@@ -595,4 +604,52 @@ export function allocateScanTokenBudget(input: {
   warningRatio?: number;
 }): TokenAllocationPlan {
   return planRiskWeightedTokenAllocation(input);
+}
+
+/**
+ * Reserves the allocated scan token budget against the multi-dimensional tenant
+ * reservation ledger prior to starting LLM evaluation (#3374).
+ */
+export function reserveScanTokenBudget(
+  input: {
+    installationId: string;
+    allocationPlan: TokenAllocationPlan;
+    maxConcurrency: number;
+    dailyScanLimit: number;
+    monthlyTokenLimit: number;
+    committedDailyScans?: number;
+    committedMonthlyTokens?: number;
+    gracePct?: number;
+    leaseTtlMs?: number;
+    nowMs?: number;
+  },
+  ledger: TenantQuotaReservationLedger = defaultTenantQuotaLedger,
+): ReserveQuotaResult {
+  return ledger.reserve({
+    tenantId: input.installationId,
+    requestedScans: 1,
+    estimatedTokens: input.allocationPlan.reservedTokens,
+    maxConcurrency: input.maxConcurrency,
+    dailyScanLimit: input.dailyScanLimit,
+    monthlyTokenLimit: input.monthlyTokenLimit,
+    committedDailyScans: input.committedDailyScans,
+    committedMonthlyTokens: input.committedMonthlyTokens,
+    gracePct: input.gracePct,
+    leaseTtlMs: input.leaseTtlMs,
+    nowMs: input.nowMs,
+  });
+}
+
+/**
+ * Reconciles actual tokens consumed by a scan back into the quota reservation ledger (#3374).
+ */
+export function reconcileScanTokenBudget(
+  input: {
+    reservationId: string;
+    actualTokensUsed: number;
+    nowMs?: number;
+  },
+  ledger: TenantQuotaReservationLedger = defaultTenantQuotaLedger,
+): CommitReservationResult {
+  return ledger.commit(input);
 }
