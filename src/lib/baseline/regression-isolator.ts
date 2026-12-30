@@ -1,6 +1,10 @@
 /**
  * Deterministic baseline-snapshot drift & new-regression isolator (#2763).
  */
+import {
+  buildRenameNormalizedIdentityKey,
+  type FileRenameMapping,
+} from "./branch-merge-rebaser";
 
 export interface SnapshotFinding {
   fingerprint?: string | null;
@@ -107,4 +111,33 @@ export function isolateBaselineRegressions<T extends SnapshotFinding = SnapshotF
     gatePassed,
     blockReason,
   };
+}
+
+/**
+ * Resolves a canonical baseline identity key normalizing transitive file renames.
+ */
+export function resolveRenamedFindingIdentityKey(
+  finding: SnapshotFinding,
+  renameMap?: FileRenameMapping,
+): string {
+  return buildRenameNormalizedIdentityKey(finding, renameMap);
+}
+
+/**
+ * Isolates baseline regressions while preserving identity across refactored/renamed paths.
+ */
+export function isolateBaselineRegressionsWithRenames<
+  T extends SnapshotFinding = SnapshotFinding,
+>(
+  currentFindings: readonly T[],
+  baselineFindings: readonly T[],
+  renameMap?: FileRenameMapping,
+): RegressionIsolationResult<T> {
+  const remappedBaseline = baselineFindings.map((item) => {
+    const key = resolveRenamedFindingIdentityKey(item, renameMap);
+    if (!key.startsWith("loc:")) return item;
+    const mappedPath = key.split("|")[1] ?? item.fileLocation;
+    return mappedPath === item.fileLocation ? item : { ...item, fileLocation: mappedPath };
+  });
+  return isolateBaselineRegressions(currentFindings, remappedBaseline);
 }

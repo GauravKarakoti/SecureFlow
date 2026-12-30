@@ -17,7 +17,17 @@ import {
   type BaselinePromotionEvaluation,
   type BaselinePromotionPolicy,
 } from "./promotion-guard";
-import { classifyBaselineLineDrift, type LineDriftResult } from "./drift-promotion-guard";
+import {
+  classifyBaselineLineDrift,
+  type LineDriftResult,
+} from "./drift-promotion-guard";
+import {
+  rebaseStaleBaselineEntries,
+  reconcileThreeWayBaselines,
+  type FileRenameMapping,
+  type RebasedBaselineResult,
+  type ThreeWayBaselineMergeResult,
+} from "./branch-merge-rebaser";
 
 export { isolateBaselineRegressions, resolveFindingIdentityKey };
 export type { RegressionIsolationResult, SnapshotFinding };
@@ -273,4 +283,50 @@ export function evaluateBaselineDiffWithLineDrift<
     ...baseDiff,
     lineDrift,
   };
+}
+
+export interface BaselineDiffWithRebaseResult<
+  T extends BaselineFindingLike = BaselineFindingLike,
+> extends BaselineDiffResult<T> {
+  rebased: RebasedBaselineResult<T>;
+}
+
+/**
+ * Re-anchors stale/renamed baseline entries against current scan locations before
+ * evaluating the PR regression gate.
+ */
+export function evaluateBaselineDiffWithRebase<
+  T extends BaselineFindingLike = BaselineFindingLike,
+>(
+  baselineFindings: T[],
+  currentFindings: T[],
+  policy: BaselineGatePolicy & {
+    renameMap?: FileRenameMapping;
+    maxLineShiftDelta?: number;
+  } = {},
+): BaselineDiffWithRebaseResult<T> {
+  const rebased = rebaseStaleBaselineEntries(baselineFindings, currentFindings, {
+    renameMap: policy.renameMap,
+    maxLineShiftDelta: policy.maxLineShiftDelta,
+  });
+  const baseDiff = evaluateBaselineDiff(rebased.remappedBaseline, currentFindings, policy);
+  return {
+    ...baseDiff,
+    rebased,
+  };
+}
+
+/**
+ * Reconciles three diverged branch baseline snapshots (`ancestor`, `ours`, `theirs`)
+ * while detecting severity escalations against prior resolutions.
+ */
+export function mergeBranchBaselines<
+  T extends BaselineFindingLike = BaselineFindingLike,
+>(input: {
+  ancestor?: readonly T[];
+  ours: readonly T[];
+  theirs: readonly T[];
+  renameMap?: FileRenameMapping;
+}): ThreeWayBaselineMergeResult<T> {
+  return reconcileThreeWayBaselines(input);
 }
