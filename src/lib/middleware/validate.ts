@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { scrubSensitiveData } from "@/lib/redaction";
+import {
+  resolveTrustedProxyOrigin,
+  type ResolveTrustedProxyOriginInput,
+  type TrustedProxyOriginResult,
+} from "./proxy-clearance-guard";
 
 export type ValidationLocation = "body" | "query" | "params";
 
@@ -282,5 +287,46 @@ export function withValidation<T>(
         { status: 400 },
       );
     }
+  };
+}
+
+export function validateTrustedRequestOrigin(
+  req: NextRequest | Request,
+  options: Omit<ResolveTrustedProxyOriginInput, "headers"> & { statusCode?: 400 | 403 },
+):
+  | { ok: true; origin: string; host: string; protocol: "http" | "https"; resolution: TrustedProxyOriginResult }
+  | { ok: false; response: NextResponse; resolution: TrustedProxyOriginResult } {
+  const resolution = resolveTrustedProxyOrigin({
+    headers: req.headers,
+    allowedHosts: options.allowedHosts,
+    trustProxyHops: options.trustProxyHops,
+    defaultProtocol: options.defaultProtocol,
+    rejectMultiValueForwardedHost: options.rejectMultiValueForwardedHost,
+  });
+
+  if (!resolution.trusted || !resolution.origin || !resolution.host || !resolution.protocol) {
+    return {
+      ok: false,
+      resolution,
+      response: NextResponse.json(
+        {
+          success: false,
+          error: options.statusCode === 400 ? "BAD_REQUEST" : "FORBIDDEN",
+          code: resolution.rejectionReason ?? "UNTRUSTED_HOST",
+          message: scrubSensitiveData(
+            resolution.reason ?? "Request origin could not be verified against trusted proxy policy",
+          ),
+        },
+        { status: options.statusCode ?? 403 },
+      ),
+    };
+  }
+
+  return {
+    ok: true,
+    origin: resolution.origin,
+    host: resolution.host,
+    protocol: resolution.protocol,
+    resolution,
   };
 }
