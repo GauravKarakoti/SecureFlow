@@ -33,10 +33,7 @@ const ACTION_RANK: Record<PrecedenceAction, number> = {
   allow: 1,
 };
 
-export function compareScopedPolicyRules(
-  a: ScopedPolicyRule,
-  b: ScopedPolicyRule,
-): number {
+export function compareScopedPolicyRules(a: ScopedPolicyRule, b: ScopedPolicyRule): number {
   const scopeDiff = SCOPE_RANK[b.scope] - SCOPE_RANK[a.scope];
   if (scopeDiff !== 0) return scopeDiff;
 

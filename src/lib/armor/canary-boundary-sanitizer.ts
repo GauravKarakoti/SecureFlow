@@ -1,8 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {
-  generateScanCanary,
-  inspectOutputForCanaryLeak,
-} from "./canary-tripwire";
+import { generateScanCanary, inspectOutputForCanaryLeak } from "./canary-tripwire";
 
 const BIDI_CONTROL_REGEX = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/g;
 
@@ -46,10 +43,8 @@ export function wrapUntrustedDiffWithCanary(
   options: { canaryToken?: string; boundaryId?: string } = {},
 ): WrappedUntrustedDiff {
   const { cleaned, removedCount } = stripBidiControls(diffText);
-  const canaryToken =
-    options.canaryToken ?? `sf_canary_${randomBytes(8).toString("hex")}`;
-  const boundaryId =
-    options.boundaryId ?? randomBytes(6).toString("hex").toUpperCase();
+  const canaryToken = options.canaryToken ?? `sf_canary_${randomBytes(8).toString("hex")}`;
+  const boundaryId = options.boundaryId ?? randomBytes(6).toString("hex").toUpperCase();
 
   // Neutralize any accidental occurrence of the boundary token inside untrusted code
   const neutralized = cleaned.replaceAll(boundaryId, "[REDACTED_BOUNDARY]");

@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.2",
+  "fingerprintVersion": "1.0.4",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -2913,6 +2913,26 @@
       "source": "src/lib/rules/fixtures/package-typosquat.vulnerable.json",
       "virtualPath": "package.json",
       "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "CVE-2024-29041",
+            "DEPENDENCY_KNOWN_VULNERABILITY"
+          ],
+          "fingerprint": null,
+          "dynamicFingerprint": "6e3dc0caac3fe31a928d23b5284c66f4260f89e10ed386c061f56fdc5b62643e"
+        },
+        {
+          "type": "Vulnerability",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "CVE-2024-43796",
+            "DEPENDENCY_KNOWN_VULNERABILITY"
+          ],
+          "fingerprint": null,
+          "dynamicFingerprint": "a519b50d4b156014937749767eb519faa2c84d786b1b474821fce34b593be936"
+        },
         {
           "type": "Vulnerability",
           "lineStart": 6,

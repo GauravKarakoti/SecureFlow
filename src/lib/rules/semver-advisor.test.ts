@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  adviseDependencyUpgrade,
-  compareSemver,
-  satisfiesSemverRange,
-} from "./semver-advisor";
+import { adviseDependencyUpgrade, compareSemver, satisfiesSemverRange } from "./semver-advisor";
 
 describe("semver-advisor (#2516)", () => {
   it("compares Semver versions including prereleases and evaluates ranges", () => {

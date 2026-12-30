@@ -180,10 +180,10 @@ describe("PolicyEditModal - Preview Impact (#1892)", () => {
         "Policy description cannot exceed 4096 characters",
       );
     });
-      
+
     expect(mockEditPolicy).not.toHaveBeenCalled();
   });
-    
+
   it("opens inline Test Policy panel bound to current draft and renders mocked finding without saving", async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,

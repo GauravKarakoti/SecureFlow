@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  LeaderboardDeltaCoalescer,
-} from "./heist-leaderboard-delta";
+import { LeaderboardDeltaCoalescer } from "./heist-leaderboard-delta";
 import { evaluateLeaderboardDelta } from "../leaderboard/broadcaster";
 import { createWindowedTransmissionTracker } from "../heist/transmission-cache";
 

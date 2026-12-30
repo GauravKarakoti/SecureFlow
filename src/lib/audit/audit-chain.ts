@@ -6,6 +6,14 @@ import {
   buildChainedAuditCreateData,
   resolveLatestAuditChainHash,
 } from "./hash-utils";
+import {
+  buildAuditRangeProof,
+  verifyAuditPageContinuity,
+  type AuditChainSliceEntry,
+  type AuditExportSortOrder,
+  type AuditPageContinuityResult,
+  type AuditRangeProof,
+} from "./paginated-range-proof";
 
 export {
   AUDIT_LOG_GENESIS_HASH,
@@ -92,4 +100,33 @@ export async function writeChainedAuditLog(dbOrTx: any, data: WriteAuditLogData)
 
   // Otherwise, assume dbOrTx is already a transaction client or direct client
   return await executeInTx(dbOrTx || prisma);
+}
+
+/**
+ * Generates a verifiable Merkle range proof and verifies intra-slice hash
+ * continuity across a contiguous page of chained audit log records.
+ */
+export function verifyAuditChainSliceContinuity(
+  entries: readonly AuditChainSliceEntry[],
+  options: {
+    expectedParentHash?: string | null;
+    filterDigest?: string | null;
+    sort?: AuditExportSortOrder;
+  } = {},
+): AuditRangeProof {
+  return buildAuditRangeProof(entries, options);
+}
+
+/**
+ * Verifies cryptographic continuity, non-duplication, and filter parity across
+ * multiple paginated audit log export pages.
+ */
+export function verifyPaginatedAuditExport(
+  pages: ReadonlyArray<{ entries: readonly AuditChainSliceEntry[]; proof: AuditRangeProof }>,
+  options: {
+    sort?: AuditExportSortOrder;
+    expectedFilterDigest?: string | null;
+  } = {},
+): AuditPageContinuityResult {
+  return verifyAuditPageContinuity(pages, options);
 }

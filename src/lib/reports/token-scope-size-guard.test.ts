@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { signReportToken, verifyReportTokenStrict } from "./report-token";
 import { buildBoundedPrPdfReport, renderBoundedPrHtmlSummary } from "./pr-pdf-report";
-import { boundExportFindings, escapeReportHtml, guardReportHtmlSize } from "./token-scope-size-guard";
+import {
+  boundExportFindings,
+  escapeReportHtml,
+  guardReportHtmlSize,
+} from "./token-scope-size-guard";
 
 const SECRET = "super-secret-signing-key-3114";
 
@@ -16,7 +20,7 @@ describe("token-scope-size-guard", () => {
         ttlSeconds: 300,
         nowMs: now,
       },
-      SECRET
+      SECRET,
     );
 
     expect(
@@ -25,40 +29,40 @@ describe("token-scope-size-guard", () => {
         requiredReportId: "rep-100",
         requiredRepositoryId: "repo-abc",
         nowMs: now + 10_000,
-      }).valid
+      }).valid,
     ).toBe(true);
 
     expect(
       verifyReportTokenStrict(token, SECRET, {
         requiredScope: "AUDITOR_DOSSIER",
         nowMs: now + 10_000,
-      })
+      }),
     ).toEqual({ valid: false, reason: "SCOPE_MISMATCH" });
 
     expect(
       verifyReportTokenStrict(token, SECRET, {
         requiredReportId: "rep-999",
         nowMs: now + 10_000,
-      })
+      }),
     ).toEqual({ valid: false, reason: "RESOURCE_MISMATCH" });
 
     expect(
       verifyReportTokenStrict(token, SECRET, {
         requiredRepositoryId: "repo-other",
         nowMs: now + 10_000,
-      })
+      }),
     ).toEqual({ valid: false, reason: "REPOSITORY_MISMATCH" });
 
     expect(
       verifyReportTokenStrict(token, SECRET, {
         nowMs: now + 400_000,
-      })
+      }),
     ).toEqual({ valid: false, reason: "EXPIRED" });
 
     expect(
       verifyReportTokenStrict(`${token}tamper`, SECRET, {
         nowMs: now + 10_000,
-      })
+      }),
     ).toEqual({ valid: false, reason: "INVALID_SIGNATURE" });
   });
 
@@ -77,7 +81,7 @@ describe("token-scope-size-guard", () => {
 
   it("escapes HTML entities and enforces byte budget in guardReportHtmlSize", () => {
     expect(escapeReportHtml(`<script>alert("xss")</script>`)).toBe(
-      "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"
+      "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;",
     );
 
     const longHtml = `<div>${"A".repeat(400)}</div>`;

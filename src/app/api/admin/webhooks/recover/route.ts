@@ -13,18 +13,8 @@ export const dynamic = "force-dynamic";
 
 const recoveryRequestSchema = z
   .object({
-    windowMinutes: z
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_WEBHOOK_RECOVERY_WINDOW_MINUTES)
-      .optional(),
-    maxAttempts: z
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_WEBHOOK_RECOVERY_MAX_ATTEMPTS)
-      .optional(),
+    windowMinutes: z.number().int().min(1).max(MAX_WEBHOOK_RECOVERY_WINDOW_MINUTES).optional(),
+    maxAttempts: z.number().int().min(1).max(MAX_WEBHOOK_RECOVERY_MAX_ATTEMPTS).optional(),
     maxRedeliveriesPerRun: z.number().int().min(1).max(500).optional(),
   })
   .strict();
@@ -70,7 +60,9 @@ export async function POST(req: NextRequest) {
       trigger: "manual",
       triggeredByUserId: session.user.id,
       force: true,
-      ...(parsedBody.windowMinutes !== undefined ? { windowMinutes: parsedBody.windowMinutes } : {}),
+      ...(parsedBody.windowMinutes !== undefined
+        ? { windowMinutes: parsedBody.windowMinutes }
+        : {}),
       ...(parsedBody.maxAttempts !== undefined ? { maxAttempts: parsedBody.maxAttempts } : {}),
       ...(parsedBody.maxRedeliveriesPerRun !== undefined
         ? { maxRedeliveriesPerRun: parsedBody.maxRedeliveriesPerRun }
@@ -92,4 +84,3 @@ export async function POST(req: NextRequest) {
     );
   }
 }
-

@@ -34,6 +34,7 @@ import {
 } from "@/lib/scanner/scan-cache";
 import { normalizeSeverity } from "@/lib/severity";
 import {
+  type PolicyRuleDescriptor,
   resolvePolicyConflicts,
   type PolicyResolutionResult,
   type ScopedPolicyRule,
@@ -485,11 +486,15 @@ export async function previewPolicyImpact(
   };
 }
 
-/**
- * Dry-run policy conflict simulation across ORG, REPO, and BRANCH rules.
- */
 export function simulatePolicyConflicts(rules: ScopedPolicyRule[]): PolicyResolutionResult {
-  return resolvePolicyConflicts(rules);
+  const descriptors: PolicyRuleDescriptor[] = rules.map((r) => ({
+    id: r.id,
+    name: r.id,
+    action: r.action === "block" ? "BLOCK" : r.action === "allow" ? "IGNORE" : "WARN",
+    severity: r.action === "block" ? "HIGH" : "MEDIUM",
+    pathGlob: r.scope === "path" ? "**/*" : null,
+  }));
+  return resolvePolicyConflicts(descriptors);
 }
 
 /**

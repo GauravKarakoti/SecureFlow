@@ -29,7 +29,7 @@ describe("ownership-grade-guard", () => {
       ],
       codeowners,
       ["src/auth/session.ts"],
-      { minimumAcceptableGrade: "B" }
+      { minimumAcceptableGrade: "B" },
     );
 
     expect(res.analysis.alertTriggered).toBe(true);

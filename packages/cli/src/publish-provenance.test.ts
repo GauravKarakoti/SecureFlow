@@ -137,6 +137,8 @@ describe("CLI npm provenance & publish safeguards (#2912)", () => {
     const res = spawnSync(process.execPath, [guardScriptPath], {
       cwd: cliDir,
       env: {
+        ...process.env,
+        NODE_ENV: "test",
         PATH: process.env.PATH,
       },
       encoding: "utf8",

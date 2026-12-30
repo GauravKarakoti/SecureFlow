@@ -159,7 +159,7 @@ export async function reconcileTriageVerdicts(
       await octokit.rest.checks.update({
         owner,
         repo,
-        check_run_id: check.id,
+        check_run_id: Number(check.id),
         status: "completed",
         conclusion: checkRunConclusion(decision),
         ...(detailsUrl ? { details_url: detailsUrl } : {}),

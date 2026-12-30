@@ -11,6 +11,10 @@ import {
   type BackupManifest,
   type BackupManifestVerificationResult,
 } from "@/lib/db/backup-pool-guard";
+import {
+  auditPgBouncerConnectionUri,
+  type PoolUriAuditResult,
+} from "@/lib/db/rls-pool-session-guard";
 
 const execFileAsync = promisify(execFile);
 
@@ -36,6 +40,14 @@ const defaultLogger: Logger = {
   warn: (msg: string) => appLogger.warn(formatSafeLog(msg)),
   error: (msg: string) => appLogger.error(formatSafeLog(msg)),
 };
+
+/**
+ * Sanitizes a connection URI for safe logging while auditing whether it violates
+ * direct non-pooled PostgreSQL backup/restore requirements.
+ */
+export function auditBackupConnectionSafety(rawUrl: string): PoolUriAuditResult {
+  return auditPgBouncerConnectionUri(rawUrl, "direct-backup");
+}
 
 /**
  * Parses a standard PostgreSQL connection URI into connection components.
@@ -94,6 +106,7 @@ export async function getDatabaseTableCount(
 
 export interface BackupOptions {
   connectionString?: string;
+  strictDirectConnection?: boolean;
   outputDir?: string;
   outputFile?: string;
   execCommand?: (
@@ -127,6 +140,14 @@ export async function createDatabaseBackup(options: BackupOptions = {}): Promise
   }
 
   const config = parsePostgresConnectionString(rawConn);
+  const connAudit = auditPgBouncerConnectionUri(rawConn, "direct-backup");
+  if (!connAudit.safe) {
+    const errorMsg = connAudit.issues.map((i) => i.message).join("; ");
+    if (options.strictDirectConnection) {
+      throw new Error(`Unsafe backup connection string: ${errorMsg}`);
+    }
+    logger.warn(`[Backup] Connection URI safety warnings: ${errorMsg}`);
+  }
   const targetDir = options.outputDir || path.resolve(process.cwd(), "backups");
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true });

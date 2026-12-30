@@ -113,7 +113,6 @@ export function getCweEquivalenceGroup(cwe: string | null | undefined): string |
 function getCanonicalCwe(finding: CrossPassFindingCandidate): string {
   return extractCanonicalCwe({
     cwe: finding.cwe ?? finding.cweId ?? null,
-    title: finding.title ?? null,
   });
 }
 
@@ -188,12 +187,8 @@ function mergeCluster<T extends CrossPassFindingCandidate>(members: T[]): T {
         .filter((v): v is string => v.length > 0),
     ),
   );
-  const complianceTags = Array.from(
-    new Set(members.flatMap((m) => m.complianceTags ?? [])),
-  );
-  const lines = members
-    .map(getLineNumber)
-    .filter((n): n is number => n !== null);
+  const complianceTags = Array.from(new Set(members.flatMap((m) => m.complianceTags ?? [])));
+  const lines = members.map(getLineNumber).filter((n): n is number => n !== null);
   const equivalenceGroup =
     members.map((m) => getCweEquivalenceGroup(getCanonicalCwe(m))).find(Boolean) ?? null;
 

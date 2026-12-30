@@ -83,7 +83,11 @@ export function BulkRemediationBar({
     () =>
       validateBulkTriageTransition({
         targetStatus: "RESOLVED",
-        selectedFindings,
+        selectedFindings: selectedFindings.map((f) => ({
+          id: f.id,
+          severity: f.severity,
+          status: (f as { status?: string }).status ?? "OPEN",
+        })),
       }),
     [selectedFindings],
   );

@@ -41,8 +41,14 @@ export function clampAnnotationLineRange<T extends CheckRunAnnotationItem>(
   const path = annotation.path?.trim().replace(/\\/g, "/");
   if (!path) return null;
 
-  let startLine = Math.max(1, Math.floor(Number.isFinite(annotation.start_line) ? annotation.start_line : 1));
-  let endLine = Math.max(startLine, Math.floor(Number.isFinite(annotation.end_line) ? annotation.end_line : startLine));
+  let startLine = Math.max(
+    1,
+    Math.floor(Number.isFinite(annotation.start_line) ? annotation.start_line : 1),
+  );
+  let endLine = Math.max(
+    startLine,
+    Math.floor(Number.isFinite(annotation.end_line) ? annotation.end_line : startLine),
+  );
 
   if (hunkRanges && hunkRanges.length > 0) {
     // Pick nearest hunk containing or closest to startLine
@@ -89,10 +95,7 @@ export function chunkCheckRunAnnotations<T extends CheckRunAnnotationItem>(
     if (fixed) clamped.push(fixed);
   }
 
-  clamped.sort(
-    (a, b) =>
-      LEVEL_PRIORITY[b.annotation_level] - LEVEL_PRIORITY[a.annotation_level],
-  );
+  clamped.sort((a, b) => LEVEL_PRIORITY[b.annotation_level] - LEVEL_PRIORITY[a.annotation_level]);
 
   const included = Number.isFinite(maxTotal) ? clamped.slice(0, maxTotal) : clamped;
   const overflow = Number.isFinite(maxTotal) ? clamped.slice(maxTotal) : [];

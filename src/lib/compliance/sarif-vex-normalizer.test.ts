@@ -64,10 +64,7 @@ describe("deterministic SARIF v2.1.0 fingerprint normalizer & CycloneDX VEX just
   });
 
   it("translates OpenVEX justifications to CycloneDX 1.5 canonical enums and catches invalid entries", () => {
-    const mapped = normalizeVexJustification(
-      "vulnerable_code_not_in_execute_path",
-      "not_affected",
-    );
+    const mapped = normalizeVexJustification("vulnerable_code_not_in_execute_path", "not_affected");
     expect(mapped.valid).toBe(true);
     expect(mapped.canonicalJustification).toBe("code_not_reachable");
     expect(mapped.mappedFromOpenVex).toBe(true);

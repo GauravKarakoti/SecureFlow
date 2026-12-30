@@ -4,10 +4,7 @@ import {
   isUserSessionRevoked,
   validateSessionWithAnomalyGuard,
 } from "./session-revocation";
-import {
-  enforceConcurrentSessionCap,
-  evaluateSessionAnomaly,
-} from "./session-anomaly-guard";
+import { enforceConcurrentSessionCap, evaluateSessionAnomaly } from "./session-anomaly-guard";
 
 describe("session-anomaly-guard (#2815)", () => {
   afterEach(() => {
@@ -40,10 +37,7 @@ describe("session-anomaly-guard (#2815)", () => {
     });
     expect(hijack.anomalous).toBe(true);
     expect(hijack.score).toBe(100);
-    expect(hijack.reasons).toEqual([
-      "USER_AGENT_FAMILY_DRIFT",
-      "IP_SUBNET_JUMP",
-    ]);
+    expect(hijack.reasons).toEqual(["USER_AGENT_FAMILY_DRIFT", "IP_SUBNET_JUMP"]);
   });
 
   it("evicts oldest idle sessions beyond maxConcurrentSessions", () => {

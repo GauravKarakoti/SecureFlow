@@ -74,7 +74,10 @@ describe("SVG-injection-safe OpenGraph heist-card renderer & font-fallback verif
     expect(validateFontBinaryPayload(new ArrayBuffer(0)).valid).toBe(false);
 
     const htmlBuf = Buffer.from("<!DOCTYPE html><html>404</html>");
-    const htmlAb = htmlBuf.buffer.slice(htmlBuf.byteOffset, htmlBuf.byteOffset + htmlBuf.byteLength);
+    const htmlAb = htmlBuf.buffer.slice(
+      htmlBuf.byteOffset,
+      htmlBuf.byteOffset + htmlBuf.byteLength,
+    );
     expect(validateFontBinaryPayload(htmlAb).valid).toBe(false);
   });
 

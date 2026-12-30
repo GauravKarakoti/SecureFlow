@@ -1,4 +1,6 @@
-import crypto from "node:crypto";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 export type CanaryMatchType = "exact" | "normalized" | "encoded";
 
@@ -17,11 +19,8 @@ export function generateScanCanary(scanId: string, secret: string): string {
   if (!secret || secret.length < 8) {
     throw new Error("Canary secret must be at least 8 characters.");
   }
-  const digest = crypto
-    .createHmac("sha256", secret)
-    .update(`canary:${scanId}`)
-    .digest("hex")
-    .slice(0, 16);
+  const mac = hmac(sha256, utf8ToBytes(secret), utf8ToBytes(`canary:${scanId}`));
+  const digest = bytesToHex(mac).slice(0, 16);
   return `SF_CANARY_${digest}`;
 }
 
@@ -61,7 +60,7 @@ function containsEncodedCanary(text: string, canary: string): boolean {
 export function inspectOutputForCanaryLeak(
   output: string,
   canary: string,
-  redactionMarker = "[REDACTED_CANARY]"
+  redactionMarker = "[REDACTED_CANARY]",
 ): CanaryInspectionResult {
   if (!output || !canary) {
     return { leaked: false, sanitizedText: output ?? "", redactedCount: 0 };

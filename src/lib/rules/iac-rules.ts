@@ -1932,9 +1932,6 @@ export function runIacSecurityRules(
 import { analyzeIacHardening } from "./iac-hardening";
 export { analyzeIacHardening } from "./iac-hardening";
 
-export function runIacHardeningRules(
-  files: FileChange[],
-  repositoryId?: string,
-): ScanFinding[] {
+export function runIacHardeningRules(files: FileChange[], repositoryId?: string): ScanFinding[] {
   return analyzeIacHardening(files, repositoryId);
 }

@@ -6,6 +6,11 @@ import {
   type IdempotencyClassificationResult,
 } from "./replay-classifier";
 import type { LeaseFencedIdempotencyGuard } from "./lease-fenced-guard";
+import {
+  canonicalizeHttpJsonEquivalent,
+  reapExpiredIdempotencyEntries,
+  type IdempotencyReapReport,
+} from "./payload-equivalence-reaper";
 
 export type IdempotencyState = "IN_PROGRESS" | "COMPLETED" | "FAILED";
 
@@ -24,18 +29,6 @@ export type AcquireResult<T = unknown> =
   | { outcome: "IN_FLIGHT"; reason: string }
   | { outcome: "CONFLICT"; reason: string };
 
-function canonicalize(value: unknown): string {
-  if (value === null || value === undefined || typeof value !== "object") {
-    return JSON.stringify(value ?? null);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalize).join(",")}]`;
-  }
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`).join(",")}}`;
-}
-
 export function computeRequestFingerprint(args: {
   route: string;
   actorId: string;
@@ -45,7 +38,9 @@ export function computeRequestFingerprint(args: {
   const compositeKey = createHash("sha256")
     .update(`${args.route}\0${args.actorId}\0${args.idempotencyKey}`)
     .digest("hex");
-  const payloadHash = createHash("sha256").update(canonicalize(args.payload)).digest("hex");
+  const payloadHash = createHash("sha256")
+    .update(canonicalizeHttpJsonEquivalent(args.payload))
+    .digest("hex");
   return { compositeKey, payloadHash };
 }
 
@@ -143,6 +138,28 @@ export class IdempotencyRequestGuard<T = unknown> {
     leaseMs?: number;
   }): IdempotencyClassificationResult<T> {
     return classifyIdempotencyOutcome(this.acquire(args));
+  }
+
+  /**
+   * Reaps expired COMPLETED/FAILED entries and stuck IN_PROGRESS zombie leases
+   * whose lease TTL + optional grace window have elapsed.
+   */
+  reapStaleEntries(
+    nowMs: number = Date.now(),
+    stuckInProgressGraceMs: number = 0,
+  ): IdempotencyReapReport {
+    const candidates = Array.from(this.store.entries()).map(([key, rec]) => ({
+      key,
+      state: rec.state,
+      expiresAtMs: rec.leaseExpiresAtMs,
+    }));
+    const report = reapExpiredIdempotencyEntries(candidates, nowMs, {
+      stuckInProgressGraceMs,
+    });
+    for (const key of report.allReapedKeys) {
+      this.store.delete(key);
+    }
+    return report;
   }
 }
 

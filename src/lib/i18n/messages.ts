@@ -108,10 +108,7 @@ export function formatMessage(template: string, params?: TranslationParams): str
  * Formats a localized `{placeholder}` template while HTML-escaping interpolated
  * parameter values to prevent XSS in UI strings.
  */
-export function formatSafeIcuMessage(
-  template: string,
-  params?: TranslationParams,
-): string {
+export function formatSafeIcuMessage(template: string, params?: TranslationParams): string {
   return formatSafeMessage(template, params, { escapeHtml: true });
 }
 

@@ -9,11 +9,7 @@ import {
   type CycloneDxVexAuditIssue,
 } from "./sarif-vex-normalizer";
 
-export type CycloneDxVexState =
-  | "not_affected"
-  | "resolved"
-  | "exploitable"
-  | "in_triage";
+export type CycloneDxVexState = "not_affected" | "resolved" | "exploitable" | "in_triage";
 
 export interface CycloneDxVexVulnerability {
   id: string;
@@ -38,9 +34,7 @@ export interface CycloneDxVexDocument {
   vulnerabilities: CycloneDxVexVulnerability[];
 }
 
-export function mapOpenVexStatusToCycloneDx(
-  status: OpenVexStatus,
-): CycloneDxVexState {
+export function mapOpenVexStatusToCycloneDx(status: OpenVexStatus): CycloneDxVexState {
   switch (status) {
     case "not_affected":
       return "not_affected";
@@ -54,9 +48,7 @@ export function mapOpenVexStatusToCycloneDx(
   }
 }
 
-export function convertOpenVexToCycloneDxVex(
-  doc: OpenVexDocument,
-): CycloneDxVexDocument {
+export function convertOpenVexToCycloneDxVex(doc: OpenVexDocument): CycloneDxVexDocument {
   const vulnerabilities: CycloneDxVexVulnerability[] = doc.statements.map((stmt) => {
     const state = mapOpenVexStatusToCycloneDx(stmt.status);
     const justificationResult = normalizeVexJustification(stmt.justification, state);
@@ -66,9 +58,7 @@ export function convertOpenVexToCycloneDxVex(
 
     return {
       id: stmt.vulnerability.name,
-      ...(stmt.vulnerability.description
-        ? { description: stmt.vulnerability.description }
-        : {}),
+      ...(stmt.vulnerability.description ? { description: stmt.vulnerability.description } : {}),
       analysis: {
         state,
         ...(justification ? { justification } : {}),
@@ -110,8 +100,9 @@ export function convertOpenVexToCycloneDxVex(
  * Validates a serialized CycloneDX 1.5 VEX document against justification and
  * affected-product constraints.
  */
-export function validateCycloneDxVexDocument(
-  doc: CycloneDxVexDocument,
-): { valid: boolean; issues: CycloneDxVexAuditIssue[] } {
+export function validateCycloneDxVexDocument(doc: CycloneDxVexDocument): {
+  valid: boolean;
+  issues: CycloneDxVexAuditIssue[];
+} {
   return auditCycloneDxVexEntries(doc.vulnerabilities);
 }

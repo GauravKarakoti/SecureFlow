@@ -34,10 +34,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  validateFontBinaryPayload,
-  type FontValidationResult,
-} from "./svg-font-guard";
+import { validateFontBinaryPayload, type FontValidationResult } from "./svg-font-guard";
 
 /** A font this module knows how to load. */
 export interface FontAsset {

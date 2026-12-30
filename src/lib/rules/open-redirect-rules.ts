@@ -152,7 +152,7 @@ const REDIRECT_PARAM_NAMES = new Set([
 /** Visible validation / safety indicators */
 const VALIDATION_PATTERNS = [
   // Allowlist keywords & collection checks
-    /\b(?:ALLOWED|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWED_URLS|SAFE_URLS|ALLOWLIST|WHITELIST|allowlist|whitelist|trusted_domains|TRUSTED_HOSTS|SAFE_DOMAINS)\b/,
+  /\b(?:ALLOWED|ALLOWED_HOSTS|ALLOWED_DOMAINS|ALLOWED_URLS|SAFE_URLS|ALLOWLIST|WHITELIST|allowlist|whitelist|trusted_domains|TRUSTED_HOSTS|SAFE_DOMAINS)\b/,
   /\.(?:includes|has|contains|containsKey)\s*\(/,
   /\bin\s+(?:ALLOWED|allowlist|whitelist|trusted|allowed_hosts|allowed_urls|SAFE_URLS)/i,
   /\ballowed\w*\s*\[/i,

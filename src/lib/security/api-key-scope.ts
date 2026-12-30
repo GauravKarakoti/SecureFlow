@@ -10,14 +10,8 @@ import {
  * Constant-Time API Key Prefix Parser & Hierarchical RBAC Scope Evaluator (#2379)
  */
 
-export {
-  evaluateLeastPrivilegeScopes,
-  parseScopeToken,
-};
-export type {
-  LeastPrivilegeAuditResult,
-  ParsedScopeToken,
-};
+export { evaluateLeastPrivilegeScopes, parseScopeToken };
+export type { LeastPrivilegeAuditResult, ParsedScopeToken };
 
 export type ApiKeyEnvironment = "live" | "test";
 

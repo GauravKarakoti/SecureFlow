@@ -1,5 +1,29 @@
 # secureflow-cli
 
+## 4.7.0
+
+### Minor Changes
+
+- 2bfbedf: Add inter-procedural taint-sink path propagation and sanitizer-bypass detector, wired into `src/lib/armor/taint-precheck.ts` and `src/lib/armor/taint-flow-scorer.ts`.
+- 62059fa: Add Ed25519/HMAC intent-envelope signing, nonce entropy validation, clock-skew bounds, and composite nonce replay enforcement in `src/lib/armor/intent-signing.ts` and `src/lib/armor/intent-verifier.ts`.
+- 05fa3c6: Add SAML/OIDC SSO assertion clock-skew verifier and sliding idle/absolute session ceiling guard, wired into `src/lib/auth/sso.ts` and `src/lib/auth/idle-timeout.ts`.
+- 62f894d: feat(core): add collision-free operator codename normalizer and profanity/reserved-handle guard
+- 8346eda: Add CIDR-aware webhook IP allowlist safety validator and HTTP-date/header-aware secondary rate-limit governor, wired into `src/lib/github/webhook-ip-allowlist.ts` and `src/lib/github/throttling.ts`.
+- af9a027: feat(notifications): add severity-routed alert-dedup coalescer and multi-channel digest formatter
+- c92ccbc: feat(ops): add graceful-shutdown phase coordinator and in-flight worker drain barrier
+- 87c457b: Add scan-stage p95/p99 latency regression detector and damped adaptive stage-budget tuner, wired into `src/lib/scans/stage-timings.ts` and `src/lib/scans/telemetry.ts`.
+- e921294: Add shadow-mode policy-pack blast simulator and false-positive effectiveness scorer, wired into `src/lib/policies/pack-impact-simulator.ts` and `src/lib/policies/effectiveness.ts`.
+- 7b835e2: Add superseded-PR batch coalescer and stalled-worker priority-aging sweep guard, wired into `src/lib/queue/job-coalescer.ts` and `src/lib/queue/priority-watchdog.ts`.
+- 0497283: Add deterministic SARIF v2.1.0 URI/fingerprint normalizer and CycloneDX 1.5 VEX justification validator, wired into `src/lib/compliance/sarif-exporter.ts` and `src/lib/compliance/cyclonedx-vex-exporter.ts`.
+- f8fa66c: Add lockfile SHA-512 SRI integrity auditor and copyleft SPDX supply-chain gate, wired into `src/lib/sbom/lockfile-integrity.ts` and `src/lib/sbom/spdx-license-policy.ts`.
+- 376a50c: Add minified-bundle delimiter line slicer and AST-balanced hunk token-packer, wired into `src/lib/scanner/long-line-guard.ts` and `src/lib/scanner/token-packer.ts`.
+- fdf84d8: feat(scans): add deterministic scan-cache invalidation matrix and comparison diff-drift guard
+- d273ea6: feat(security): add strict CSP nonce-directive builder and double-submit CSRF Origin-bound verifier
+- 9bafa94: feat(security): add envelope-encrypted finding-payload key-rotation and AEAD tag verifier
+- 04f4908: feat(security): add STIX/IOC threat-feed staleness circuit-breaker and indicator-confidence scorer
+- b9cd2a8: Add SVG-injection-safe OpenGraph heist-card markup renderer and font binary/fallback verifier, wired into `src/lib/og/heist-card.ts` and `src/lib/og/fonts.ts`.
+- ff49792: Add HTTP-status DLQ failure classifier and deterministic jittered exponential-backoff schedule verifier, wired into `src/lib/webhooks/dlq-classifier.ts` and `src/lib/webhooks/outbound-backoff-verifier.ts`.
+
 ## 4.6.0
 
 ### Minor Changes

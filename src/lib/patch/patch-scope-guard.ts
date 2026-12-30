@@ -115,10 +115,7 @@ export function evaluatePatchScopeGuard(
     });
   }
 
-  if (
-    typeof options.maxAddedLines === "number" &&
-    addedLineCount > options.maxAddedLines
-  ) {
+  if (typeof options.maxAddedLines === "number" && addedLineCount > options.maxAddedLines) {
     violations.push({
       code: "SCOPE_LINE_DELTA_EXCEEDED",
       message: `Patch adds ${addedLineCount} lines, exceeding maxAddedLines (${options.maxAddedLines}).`,

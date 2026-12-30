@@ -13,7 +13,9 @@ describe("minified-bundle long-line slicer & AST-preserving hunk token-packer", 
     const minReport = detectMinifiedBundleCharacteristics(minified, "dist/vendor.min.js");
     expect(minReport.likelyMinified).toBe(true);
 
-    const normal = ["export function add(a: number, b: number) {", "  return a + b;", "}"].join("\n");
+    const normal = ["export function add(a: number, b: number) {", "  return a + b;", "}"].join(
+      "\n",
+    );
     const normalReport = detectMinifiedBundleCharacteristics(normal, "src/math.ts");
     expect(normalReport.likelyMinified).toBe(false);
 

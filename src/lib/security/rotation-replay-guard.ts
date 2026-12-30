@@ -5,10 +5,7 @@ export interface RotatingWebhookSecret {
 }
 
 export type RotationVerificationStatus =
-  | "VALID_PRIMARY"
-  | "VALID_ROTATION_GRACE"
-  | "EXPIRED_LEGACY_SECRET"
-  | "INVALID_SIGNATURE";
+  "VALID_PRIMARY" | "VALID_ROTATION_GRACE" | "EXPIRED_LEGACY_SECRET" | "INVALID_SIGNATURE";
 
 export interface RotationVerificationResult {
   valid: boolean;
@@ -49,8 +46,7 @@ export function verifyWithRotationWindow(input: {
   for (const sec of input.secondarySecrets ?? []) {
     if (!sec.secret) continue;
     if (input.verifySecret(sec.secret)) {
-      const isExpired =
-        typeof sec.expiresAtMs === "number" && nowMs > sec.expiresAtMs;
+      const isExpired = typeof sec.expiresAtMs === "number" && nowMs > sec.expiresAtMs;
       if (!isExpired) {
         return {
           valid: true,

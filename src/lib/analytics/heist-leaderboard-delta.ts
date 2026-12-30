@@ -4,10 +4,7 @@ export interface LeaderboardStandingEntry {
   rank: number;
 }
 
-export type DeltaBroadcastReason =
-  | "DELTA_READY"
-  | "NO_DELTA_SUPPRESSED"
-  | "COOLDOWN_COALESCED";
+export type DeltaBroadcastReason = "DELTA_READY" | "NO_DELTA_SUPPRESSED" | "COOLDOWN_COALESCED";
 
 export interface LeaderboardDeltaEvaluation {
   shouldBroadcast: boolean;

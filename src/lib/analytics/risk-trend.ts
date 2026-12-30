@@ -129,7 +129,8 @@ export function calculatePerSeverityMttrHours(
   }
 
   return {
-    CRITICAL: sums.CRITICAL.count > 0 ? round2(sums.CRITICAL.totalHours / sums.CRITICAL.count) : null,
+    CRITICAL:
+      sums.CRITICAL.count > 0 ? round2(sums.CRITICAL.totalHours / sums.CRITICAL.count) : null,
     HIGH: sums.HIGH.count > 0 ? round2(sums.HIGH.totalHours / sums.HIGH.count) : null,
     MEDIUM: sums.MEDIUM.count > 0 ? round2(sums.MEDIUM.totalHours / sums.MEDIUM.count) : null,
     LOW: sums.LOW.count > 0 ? round2(sums.LOW.totalHours / sums.LOW.count) : null,
@@ -148,8 +149,7 @@ export function summarizeSeverityTrendVelocity(
     return { totalFindings: 0, averageDailyFindings: 0 };
   }
   const totalFindings = points.reduce(
-    (sum, p) =>
-      sum + (p.critical ?? 0) + (p.high ?? 0) + (p.medium ?? 0) + (p.low ?? 0),
+    (sum, p) => sum + (p.critical ?? 0) + (p.high ?? 0) + (p.medium ?? 0) + (p.low ?? 0),
     0,
   );
   return {

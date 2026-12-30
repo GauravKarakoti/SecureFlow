@@ -28,11 +28,7 @@ function canonicalizeJson(value: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalizeJson(obj[k])}`).join(",")}}`;
 }
 
-export function computeCanonicalPayloadDigest(
-  method: string,
-  path: string,
-  body: unknown,
-): string {
+export function computeCanonicalPayloadDigest(method: string, path: string, body: unknown): string {
   const normalizedMethod = method.trim().toUpperCase();
   const normalizedPath = path.trim();
   return createHash("sha256")
@@ -73,7 +69,9 @@ export class LeaseFencedIdempotencyGuard<T = unknown> {
   }): FencedAcquireOutcome<T> {
     const nowMs = input.nowMs ?? Date.now();
     const compositeKey = createHash("sha256")
-      .update(`${input.method.toUpperCase()}\0${input.path}\0${input.actorId}\0${input.idempotencyKey}`)
+      .update(
+        `${input.method.toUpperCase()}\0${input.path}\0${input.actorId}\0${input.idempotencyKey}`,
+      )
       .digest("hex");
     const payloadDigest = computeCanonicalPayloadDigest(input.method, input.path, input.body);
 

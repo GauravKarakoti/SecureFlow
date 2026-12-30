@@ -128,7 +128,9 @@ export async function resolveWebhookUrlWithNgrokPrompt(
   console.log(`Run ngrok in another terminal:  ngrok http ${targetPort}`);
 
   if (!promptFn && (!input.isTTY || !output.isTTY)) {
-    console.log("Skipping interactive ngrok prompt (non-TTY shell); pass --webhook-url=<url> if needed.");
+    console.log(
+      "Skipping interactive ngrok prompt (non-TTY shell); pass --webhook-url=<url> if needed.",
+    );
     return undefined;
   }
 

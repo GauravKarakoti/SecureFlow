@@ -23,7 +23,11 @@ import {
   classifySecretFinding,
   isSecretFindingRecord,
 } from "./secret-catalog";
-import type { SecretTrendDirection, SecretInventoryAnalyticsResponse, SecretInventoryEntry } from "./secret-inventory.shared";
+import type {
+  SecretTrendDirection,
+  SecretInventoryAnalyticsResponse,
+  SecretInventoryEntry,
+} from "./secret-inventory.shared";
 
 export {
   SECRET_TYPE_CATALOG,

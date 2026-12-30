@@ -12,10 +12,7 @@
  */
 
 import { maskWalletSecretsInText } from "./wallet-secrets";
-import {
-  inspectOutputForCanaryLeak,
-  type CanaryMatchType,
-} from "./canary-tripwire";
+import { inspectOutputForCanaryLeak, type CanaryMatchType } from "./canary-tripwire";
 
 /** Kept verbatim: it is asserted on in tests and appears in stored findings. */
 export const REDACTION_PLACEHOLDER = "[REDACTED_BY_THE_PROFESSOR]";

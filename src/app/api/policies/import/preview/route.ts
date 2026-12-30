@@ -68,7 +68,7 @@ async function postHandler(req: NextRequest) {
 
   const preview = computeImportPreview(validation.data.policies, existingTemplates, userToggles);
   const conflictReport = detectAndResolvePolicyConflicts([
-    ...existingTemplates.map((t) => ({
+    ...existingTemplates.map((t: any) => ({
       id: t.id,
       name: t.name,
       action: t.action ?? "REVIEW",
@@ -79,7 +79,7 @@ async function postHandler(req: NextRequest) {
       name: p.name,
       action: p.action ?? "REVIEW",
       severity: p.severity ?? "MEDIUM",
-      enabled: p.isActive ?? true,
+      enabled: p.enabled ?? true,
     })),
   ]);
 
