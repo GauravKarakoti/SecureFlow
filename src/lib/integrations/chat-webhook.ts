@@ -35,6 +35,12 @@ import {
 } from "@/lib/security/sensitive-columns";
 import { isEnvelopeEncrypted } from "@/lib/security/envelope-encryption";
 import { decryptText as decryptAadLegacyText } from "@/lib/security/finding-encryption";
+import {
+  scrubChatWebhookSecrets,
+  verifyProviderWebhookSignature,
+  type ProviderSignatureVerifyInput,
+  type ProviderSignatureVerifyResult,
+} from "./chat-envelope-verifier";
 
 export type ChatProvider = "slack" | "discord";
 
@@ -616,11 +622,22 @@ export async function dispatchCriticalChatAlert(
     };
   } catch (err) {
     // Fail-safe: Webhook failures must never break the scan
-    console.error("[ChatAlert] Unexpected error in dispatchCriticalChatAlert:", err);
+    const safeError = scrubChatWebhookSecrets(err instanceof Error ? err.message : String(err));
+    console.error("[ChatAlert] Unexpected error in dispatchCriticalChatAlert:", safeError);
     return {
       alerted: false,
       count: 0,
-      error: err instanceof Error ? err.message : String(err),
+      error: safeError,
     };
   }
+}
+
+/**
+ * Verifies inbound interactive callback signatures from Slack, Microsoft Teams,
+ * or generic webhook receivers with replay-window enforcement.
+ */
+export function verifyChatProviderCallbackSignature(
+  input: ProviderSignatureVerifyInput,
+): ProviderSignatureVerifyResult {
+  return verifyProviderWebhookSignature(input);
 }
