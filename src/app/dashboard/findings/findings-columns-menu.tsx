@@ -19,7 +19,16 @@ import {
 export type DensityLevel = "comfortable" | "compact";
 
 export type OptionalColumnKey =
-  "type" | "file" | "cwe" | "confidence" | "owasp" | "language" | "age" | "assignee" | "issue" | "notes";
+  | "type"
+  | "file"
+  | "cwe"
+  | "confidence"
+  | "owasp"
+  | "language"
+  | "age"
+  | "assignee"
+  | "issue"
+  | "notes";
 
 export type RequiredColumnKey = "severity" | "status";
 

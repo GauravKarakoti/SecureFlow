@@ -18,10 +18,7 @@
 
 import { resolveRetentionPolicy, type PurgeTarget, type ResolvedRetention } from "./policy";
 import { buildStagedPurgePlanWithReceipt } from "./purge-receipt";
-import {
-  type LegalHoldPolicyContext,
-  type PurgeCandidateRecord,
-} from "./legal-hold";
+import { type LegalHoldPolicyContext, type PurgeCandidateRecord } from "./legal-hold";
 import {
   resolveRetentionArchiveDir,
   writeRetentionArchiveFile,

@@ -44,31 +44,42 @@ const BIDI_CONTROL_CHARS = new Set<number>([
 
 // Common Cyrillic & Greek confusable codepoints visually similar to Latin letters
 const CONFUSABLE_MAP = new Map<number, string>([
-  [0x0410, "A"], [0x0430, "a"],
+  [0x0410, "A"],
+  [0x0430, "a"],
   [0x0412, "B"],
-  [0x0421, "C"], [0x0441, "c"],
-  [0x0415, "E"], [0x0435, "e"],
-  [0x041a, "K"], [0x043a, "k"],
+  [0x0421, "C"],
+  [0x0441, "c"],
+  [0x0415, "E"],
+  [0x0435, "e"],
+  [0x041a, "K"],
+  [0x043a, "k"],
   [0x041c, "M"],
   [0x041d, "H"],
-  [0x041e, "O"], [0x043e, "o"],
-  [0x0420, "P"], [0x0440, "p"],
+  [0x041e, "O"],
+  [0x043e, "o"],
+  [0x0420, "P"],
+  [0x0440, "p"],
   [0x0422, "T"],
-  [0x0425, "X"], [0x0445, "x"],
+  [0x0425, "X"],
+  [0x0445, "x"],
   [0x0443, "y"],
-  [0x0456, "i"], [0x0406, "I"],
+  [0x0456, "i"],
+  [0x0406, "I"],
   [0x0458, "j"],
   [0x0455, "s"],
-  [0x0391, "A"], [0x03b1, "a"],
+  [0x0391, "A"],
+  [0x03b1, "a"],
   [0x0392, "B"],
   [0x0395, "E"],
   [0x0396, "Z"],
   [0x0397, "H"],
-  [0x0399, "I"], [0x03b9, "i"],
+  [0x0399, "I"],
+  [0x03b9, "i"],
   [0x039a, "K"],
   [0x039c, "M"],
   [0x039d, "N"],
-  [0x039f, "O"], [0x03bf, "o"],
+  [0x039f, "O"],
+  [0x03bf, "o"],
   [0x03a1, "P"],
   [0x03a4, "T"],
   [0x03a7, "X"],
@@ -143,15 +154,13 @@ export function analyzeUnicodeHardeningLine(
   return matches;
 }
 
-export function analyzeUnicodeHardening(
-  patch: string,
-): UnicodeHardeningMatch[] {
+export function analyzeUnicodeHardening(patch: string): UnicodeHardeningMatch[] {
   const parsed = parseUnifiedPatch(patch);
   const added = addedLines(parsed);
   const results: UnicodeHardeningMatch[] = [];
 
   for (const line of added) {
-    results.push(...analyzeUnicodeHardeningLine(line.content, line.newLine));
+    results.push(...analyzeUnicodeHardeningLine(line.content, line.number));
   }
 
   return results;
@@ -186,17 +195,14 @@ export function runUnicodeHardeningRules(
 
       findings.push({
         type,
-        severity: match.severity,
-        confidence: 0.96,
-        title:
-          match.kind === "bidi-override"
-            ? "Bidirectional override / Trojan Source character detected"
-            : "Mixed-script homoglyph identifier detected",
+        severity: match.severity.toUpperCase() as "CRITICAL" | "HIGH",
+        confidence: "HIGH",
         description: match.message,
-        file: file.filename,
-        line: match.lineNumber,
+        fileLocation: file.filename,
+        lineStart: match.lineNumber,
+        lineEnd: match.lineNumber,
         cwe: match.cwe,
-        recommendation:
+        remediation:
           match.kind === "bidi-override"
             ? "Remove all Unicode bidirectional control characters (U+202A-U+202E, U+2066-U+2069, U+200E-U+200F, U+061C) from source files."
             : "Replace non-Latin homoglyph characters inside mixed-script identifiers with standard ASCII characters.",

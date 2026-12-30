@@ -7,8 +7,10 @@ export interface CorsCookieHardeningFinding extends ScanFinding {
 }
 
 const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rb)$/i;
-const CORS_WILDCARD_RE = /Access-Control-Allow-Origin["']?\s*[,:=]\s*["']\*["']|origin\s*:\s*(?:true|["']\*["'])/i;
-const CORS_CREDENTIALS_RE = /Access-Control-Allow-Credentials["']?\s*[,:=]\s*(?:["']true["']|true)|credentials\s*:\s*true/i;
+const CORS_WILDCARD_RE =
+  /Access-Control-Allow-Origin["']?\s*[,:=]\s*["']\*["']|origin\s*:\s*(?:true|["']\*["'])/i;
+const CORS_CREDENTIALS_RE =
+  /Access-Control-Allow-Credentials["']?\s*[,:=]\s*(?:["']true["']|true)|credentials\s*:\s*true/i;
 const CORS_REFLECT_RE = /Access-Control-Allow-Origin["']?\s*[,:=]\s*req\.headers\.origin/i;
 const COOKIE_CALL_RE = /\b(?:cookies\.set|res\.cookie|setCookie)\s*\(/i;
 
@@ -66,7 +68,10 @@ export function analyzeCorsCookieHardening(
         });
       }
 
-      if (COOKIE_CALL_RE.test(c) && (/httpOnly\s*:\s*false/i.test(c) || /secure\s*:\s*false/i.test(c))) {
+      if (
+        COOKIE_CALL_RE.test(c) &&
+        (/httpOnly\s*:\s*false/i.test(c) || /secure\s*:\s*false/i.test(c))
+      ) {
         const cwe = /secure\s*:\s*false/i.test(c) ? "CWE-614" : "CWE-1004";
         const fp = computeDynamicFingerprint(repositoryId, file.filename, "Misconfig", c);
         findings.push({

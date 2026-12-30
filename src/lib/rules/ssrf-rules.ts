@@ -786,9 +786,6 @@ export function runSsrfSecurityRules(
 import { analyzeSsrfHardening } from "./ssrf-hardening";
 export { analyzeSsrfHardening } from "./ssrf-hardening";
 
-export function runSsrfHardeningRules(
-  files: FileChange[],
-  repositoryId?: string,
-): ScanFinding[] {
+export function runSsrfHardeningRules(files: FileChange[], repositoryId?: string): ScanFinding[] {
   return analyzeSsrfHardening(files, repositoryId);
 }

@@ -18,10 +18,7 @@ import type { ScanJobStatus } from "@prisma/client";
 
 // --- Job data types ---
 
-import {
-  calculateScanJobPriority,
-  evaluateStalledScanJob,
-} from "./priority-watchdog";
+import { calculateScanJobPriority, evaluateStalledScanJob } from "./priority-watchdog";
 
 export { calculateScanJobPriority, evaluateStalledScanJob };
 

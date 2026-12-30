@@ -11,7 +11,6 @@ function makeScan(
     createdAt: new Date("2026-12-22T00:00:00Z"),
     policyDecision: "PASS",
     riskScore: 0,
-    scanType: "FULL",
     findings: findings.map((f) => ({
       id: f.id,
       type: "SAST",

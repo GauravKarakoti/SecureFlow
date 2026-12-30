@@ -35,7 +35,8 @@ const SEVERITY_PRIORITY: Record<string, number> = {
 };
 
 export function mapTokenFailureReason(
-  baseReason: "malformed_token" | "invalid_signature" | "expired_token" | "scope_mismatch" | undefined
+  baseReason:
+    "malformed_token" | "invalid_signature" | "expired_token" | "scope_mismatch" | undefined,
 ): StrictTokenReason {
   switch (baseReason) {
     case "invalid_signature":
@@ -55,7 +56,7 @@ export function enforceTokenResourceBindings(
     requiredScope?: ReportTokenScope;
     requiredReportId?: string;
     requiredRepositoryId?: string;
-  }
+  },
 ): StrictTokenVerificationResult {
   if (constraints.requiredScope && payload.scope !== constraints.requiredScope) {
     return { valid: false, reason: "SCOPE_MISMATCH" };
@@ -83,7 +84,7 @@ export function escapeReportHtml(raw: string): string {
 
 export function boundExportFindings<T extends { severity: string }>(
   findings: readonly T[],
-  maxFindings = 200
+  maxFindings = 200,
 ): BoundedFindingsResult<T> {
   const safeMax = Math.max(1, maxFindings);
   const sorted = [...findings].sort((a, b) => {

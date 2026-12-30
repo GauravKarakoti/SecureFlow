@@ -44,9 +44,7 @@ export function verifyEventInclusionAgainstCheckpoint(
   let current = leaf;
   for (const step of proofSiblings) {
     current =
-      step.position === "left"
-        ? sha256Pair(step.hash, current)
-        : sha256Pair(current, step.hash);
+      step.position === "left" ? sha256Pair(step.hash, current) : sha256Pair(current, step.hash);
   }
 
   if (current !== root) {

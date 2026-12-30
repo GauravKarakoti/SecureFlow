@@ -263,9 +263,7 @@ export function sanitizeStickyCommentBody(
   const stripped = stripSpoofedStickyMarkers(raw ?? "");
   const sanitized = sanitizeModelCommentMarkdown(stripped.cleaned);
   const prefixed =
-    options.includeStickyMarker === false
-      ? sanitized
-      : `${GITHUB_STICKY_MARKER}\n${sanitized}`;
+    options.includeStickyMarker === false ? sanitized : `${GITHUB_STICKY_MARKER}\n${sanitized}`;
   const budgeted = enforceGithubCommentCharBudget(
     prefixed,
     options.maxChars ?? GITHUB_MAX_COMMENT_CHARS,

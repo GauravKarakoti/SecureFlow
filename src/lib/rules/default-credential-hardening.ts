@@ -5,9 +5,7 @@ import { computeDynamicFingerprint } from "@/lib/armor/fingerprint";
 import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
-export type DefaultCredentialHardeningKind =
-  | "env-secret-fallback"
-  | "hardcoded-default-password";
+export type DefaultCredentialHardeningKind = "env-secret-fallback" | "hardcoded-default-password";
 
 export interface DefaultCredentialHardeningMatch {
   kind: DefaultCredentialHardeningKind;
@@ -99,12 +97,7 @@ export function runDefaultCredentialHardeningRules(
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const dyn = computeDynamicFingerprint(
-        repositoryId,
-        file.filename,
-        "Secret",
-        m.snippet,
-      );
+      const dyn = computeDynamicFingerprint(repositoryId, file.filename, "Secret", m.snippet);
 
       findings.push({
         type: "Secret",

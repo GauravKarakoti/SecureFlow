@@ -182,7 +182,7 @@ export class FailoverMailRouter {
         this.suppressionGuard.suppress(
           payload.to,
           primaryResult.error ?? "Permanent 5xx bounce",
-          true
+          true,
         );
       }
       return {

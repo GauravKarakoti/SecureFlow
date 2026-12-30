@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  classifyDlqPoisonPill,
-  coalesceTenantScanQueue,
-} from "./tenant-coalescer-quarantine";
+import { classifyDlqPoisonPill, coalesceTenantScanQueue } from "./tenant-coalescer-quarantine";
 import { coalesceAndFairOrderTenantJobs } from "./job-coalescer";
 import { evaluateDlqQuarantine } from "./dlq-auto-retry";
 

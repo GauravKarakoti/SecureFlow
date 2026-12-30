@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { FileChange } from "@/lib/armor/scanner";
 import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import { detectSecretsInPatch } from "@/lib/armor/secret-detector";

@@ -1354,11 +1354,7 @@ export default function AuditLogTable({
       </div>
 
       {/* Mobile Stacked Cards (below md) */}
-      <div
-        aria-busy={isLoading}
-        className="md:hidden space-y-3"
-        data-testid="audit-log-cards"
-      >
+      <div aria-busy={isLoading} className="md:hidden space-y-3" data-testid="audit-log-cards">
         {logs.length === 0 ? (
           <div className="rounded-xl border border-foreground/10 p-8 text-center text-muted-foreground bg-foreground/[0.02]">
             {renderEmptyState()}

@@ -1,9 +1,7 @@
 import path from "node:path";
 
 export type PathGuardReason =
-  | "NULL_BYTE_DETECTED"
-  | "PATH_TRAVERSAL_BLOCKED"
-  | "PROTECTED_PATH_BLOCKED";
+  "NULL_BYTE_DETECTED" | "PATH_TRAVERSAL_BLOCKED" | "PROTECTED_PATH_BLOCKED";
 
 export interface PathValidationResult {
   valid: boolean;

@@ -1,8 +1,4 @@
-import {
-  getUserRole,
-  ROLE_PERMISSIONS,
-  type InstallationRole,
-} from "./permissions";
+import { getUserRole, ROLE_PERMISSIONS, type InstallationRole } from "./permissions";
 import { attenuateScopes } from "./scope-attenuation";
 import {
   verifyDelegationChain,
@@ -53,16 +49,12 @@ function isRoleSubset(child: InstallationRole, parent: InstallationRole): boolea
  * Validates and attenuates a time-boxed delegated RBAC grant so a child token
  * can never exceed its parent principal's effective role, scope set, or expiry.
  */
-export function validateDelegatedGrant(
-  input: DelegatedGrantInput,
-): DelegatedGrantValidationResult {
+export function validateDelegatedGrant(input: DelegatedGrantInput): DelegatedGrantValidationResult {
   const now = input.now ?? new Date();
   const rejectionReasons: DelegationRejectionCode[] = [];
 
   const parentRole = getUserRole(input.parentRole);
-  const requestedRole = input.requestedRole
-    ? getUserRole(input.requestedRole)
-    : parentRole;
+  const requestedRole = input.requestedRole ? getUserRole(input.requestedRole) : parentRole;
 
   if (!isRoleSubset(requestedRole, parentRole)) {
     rejectionReasons.push("ROLE_ESCALATION_DENIED");

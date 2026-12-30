@@ -253,14 +253,12 @@ describe("handleRemediateCommand", () => {
 
   it("surfaces API failures and thrown errors", async () => {
     const failed = await handleRemediateCommand(["remediate", "f1"], {
-      generate: vi
-        .fn()
-        .mockResolvedValue({
-          success: false,
-          error: "rate limited",
-          code: "AI_RATE_LIMITED",
-          retryable: true,
-        }),
+      generate: vi.fn().mockResolvedValue({
+        success: false,
+        error: "rate limited",
+        code: "AI_RATE_LIMITED",
+        retryable: true,
+      }),
       cwd: dir,
       env: {},
     });

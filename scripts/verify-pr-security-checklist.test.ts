@@ -22,7 +22,7 @@ describe("PR Threat Model & Security Checklist verification (#2922)", () => {
 
   it("loads path-to-checklist rules from one config file matching PULL_REQUEST_TEMPLATE.md", () => {
     const template = fs.readFileSync(TEMPLATE_PATH, "utf8");
-    expect(config.rules.map((r) => r.id)).toEqual(
+    expect(config.rules.map((r: { id: string }) => r.id)).toEqual(
       expect.arrayContaining(["webhook", "queue", "redaction", "trust-anchors", "ssrf", "rbac"]),
     );
 
@@ -245,6 +245,7 @@ describe("PR Threat Model & Security Checklist verification (#2922)", () => {
 
     try {
       const failCode = await runCli({
+        NODE_ENV: "test",
         CHANGED_FILES: "src/lib/webhooks/signature.ts",
         PR_BODY: "## Description\nNo checklist yet",
         PR_IS_FORK: "true",
@@ -258,6 +259,7 @@ describe("PR Threat Model & Security Checklist verification (#2922)", () => {
       );
 
       const passCode = await runCli({
+        NODE_ENV: "test",
         CHANGED_FILES: "docs/README.md",
         PR_BODY: "",
         GITHUB_STEP_SUMMARY: summaryPath,

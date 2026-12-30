@@ -49,7 +49,9 @@ describe("POST /api/admin/webhooks/recover (#3206)", () => {
 
   it("returns 403 for unauthenticated or non-OWNER callers", async () => {
     mockAuth.mockResolvedValueOnce(null);
-    const unauth = await POST(new NextRequest("http://localhost/api/admin/webhooks/recover", { method: "POST" }));
+    const unauth = await POST(
+      new NextRequest("http://localhost/api/admin/webhooks/recover", { method: "POST" }),
+    );
     expect(unauth.status).toBe(403);
 
     mockAuth.mockResolvedValueOnce({
@@ -128,4 +130,3 @@ describe("POST /api/admin/webhooks/recover (#3206)", () => {
     expect(res.status).toBe(429);
   });
 });
-

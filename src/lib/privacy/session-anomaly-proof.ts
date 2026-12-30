@@ -90,9 +90,7 @@ export function generateCascadeRevocationReceipt(
   };
 }
 
-export function verifyCascadeRevocationReceipt(
-  receipt: CascadeRevocationReceipt,
-): boolean {
+export function verifyCascadeRevocationReceipt(receipt: CascadeRevocationReceipt): boolean {
   const sortedIds = [...new Set(receipt.revokedSessionIds)].sort((a, b) => a.localeCompare(b));
   const payload = JSON.stringify({
     userDigest: receipt.userDigest,

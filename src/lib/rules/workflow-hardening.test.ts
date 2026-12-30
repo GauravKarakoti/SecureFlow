@@ -12,7 +12,7 @@ describe("workflow-hardening (#2624)", () => {
           "+permissions:",
           "+  id-token: write",
           "+      - uses: actions/checkout@v4",
-          "+      - run: echo \"${{ github.event.pull_request.title }}\"",
+          '+      - run: echo "${{ github.event.pull_request.title }}"',
         ].join("\n"),
       },
     ]);

@@ -71,9 +71,7 @@ export function computeWatchdogBackoffMs(
   return Math.min(maxDelayMs, baseDelayMs * Math.pow(2, exp));
 }
 
-export function evaluateStalledScanJob(
-  input: StalledJobEvaluationInput,
-): WatchdogAction {
+export function evaluateStalledScanJob(input: StalledJobEvaluationInput): WatchdogAction {
   if (input.status !== "PROCESSING" || input.startedAtMs === null) {
     return { action: "NOOP", reason: "Job is not in active PROCESSING state." };
   }

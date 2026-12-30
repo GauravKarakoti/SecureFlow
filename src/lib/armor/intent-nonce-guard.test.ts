@@ -42,12 +42,20 @@ describe("Ed25519/HMAC intent-envelope signer & replay-nonce policy verifier", (
     ).toBe(true);
 
     expect(
-      verifyIntentEnvelope(envelope, { alg: "Ed25519", publicKeyPem: pairB.publicKeyPem }, { nowMs: now }).reasonCode,
+      verifyIntentEnvelope(
+        envelope,
+        { alg: "Ed25519", publicKeyPem: pairB.publicKeyPem },
+        { nowMs: now },
+      ).reasonCode,
     ).toBe("INVALID_SIGNATURE");
 
     const tampered = { ...envelope, claims: { ...envelope.claims, agentId: "rogue-agent" } };
     expect(
-      verifyIntentEnvelope(tampered, { alg: "Ed25519", publicKeyPem: pairA.publicKeyPem }, { nowMs: now }).reasonCode,
+      verifyIntentEnvelope(
+        tampered,
+        { alg: "Ed25519", publicKeyPem: pairA.publicKeyPem },
+        { nowMs: now },
+      ).reasonCode,
     ).toBe("INVALID_SIGNATURE");
   });
 

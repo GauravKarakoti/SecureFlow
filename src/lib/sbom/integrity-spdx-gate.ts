@@ -166,7 +166,9 @@ export function evaluateCopyleftAndIntegrityGate(input: {
 
   if (input.licenseViolationsCount > 0) {
     decision = "BLOCK";
-    reasons.push(`${input.licenseViolationsCount} dependency license/copyleft violation(s) detected.`);
+    reasons.push(
+      `${input.licenseViolationsCount} dependency license/copyleft violation(s) detected.`,
+    );
   }
 
   if (!input.integrityValid || input.integrityIssuesCount > 0) {

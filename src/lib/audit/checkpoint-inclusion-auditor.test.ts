@@ -16,12 +16,15 @@ describe("checkpoint-inclusion-auditor", () => {
     const root = sha256Pair(h0, h1);
 
     expect(
-      verifyEventInclusionAgainstCheckpoint(h0, [{ position: "right", hash: h1 }], root)
+      verifyEventInclusionAgainstCheckpoint(h0, [{ position: "right", hash: h1 }], root),
     ).toEqual({ verified: true, computedRoot: root });
 
     expect(
-      verifyEventInclusionAgainstCheckpoint(h0, [{ position: "right", hash: "cc".repeat(32) }], root)
-        .verified
+      verifyEventInclusionAgainstCheckpoint(
+        h0,
+        [{ position: "right", hash: "cc".repeat(32) }],
+        root,
+      ).verified,
     ).toBe(false);
   });
 
@@ -33,7 +36,12 @@ describe("checkpoint-inclusion-auditor", () => {
     const forked = verifyCheckpointSequenceWithForkDetection([
       { sequence: 1, previousRoot: null, merkleRoot: t1.root!, leafHashes: ["e1"] },
       { sequence: 2, previousRoot: t1.root!, merkleRoot: t2.root!, leafHashes: ["e2"] },
-      { sequence: 2, previousRoot: t1.root!, merkleRoot: t2Fork.root!, leafHashes: ["e2-tampered"] },
+      {
+        sequence: 2,
+        previousRoot: t1.root!,
+        merkleRoot: t2Fork.root!,
+        leafHashes: ["e2-tampered"],
+      },
     ]);
     expect(forked.valid).toBe(false);
     expect(forked.forkAudit.forkCount).toBe(1);
@@ -52,7 +60,7 @@ describe("checkpoint-inclusion-auditor", () => {
         { id: "ev-1", entryHash: "11".repeat(32) },
         { id: "ev-2", entryHash: "22".repeat(32) },
       ],
-      "ev-1"
+      "ev-1",
     );
     const cp = {
       sequence: 1,

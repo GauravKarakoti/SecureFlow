@@ -1,15 +1,7 @@
-import type {
-  FindingSlaAssessment,
-  SlaEscalationTier,
-  SlaSeverity,
-} from "./sla-escalation";
+import type { FindingSlaAssessment, SlaEscalationTier, SlaSeverity } from "./sla-escalation";
 
 export type EscalationTargetRole =
-  | "NONE"
-  | "AUTHOR"
-  | "TEAM_LEAD"
-  | "SECURITY_ONCALL"
-  | "VP_SECURITY";
+  "NONE" | "AUTHOR" | "TEAM_LEAD" | "SECURITY_ONCALL" | "VP_SECURITY";
 
 export interface EscalationRouteEntry {
   findingId: string;
@@ -48,9 +40,7 @@ export function resolveEscalationTarget(
     return "AUTHOR";
   }
   // CRITICAL_BREACH
-  return severity === "CRITICAL" || severity === "HIGH"
-    ? "VP_SECURITY"
-    : "SECURITY_ONCALL";
+  return severity === "CRITICAL" || severity === "HIGH" ? "VP_SECURITY" : "SECURITY_ONCALL";
 }
 
 /**

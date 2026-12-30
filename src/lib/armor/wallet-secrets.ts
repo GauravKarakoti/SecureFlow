@@ -1,14 +1,14 @@
 /**
  * Cryptocurrency wallet secret detection, validation, and redaction (#2852).
  *
- * Pure, dependency-free Node `crypto` + TypeScript detector covering:
+ * Pure, browser-safe TypeScript detector covering:
  * - 12- and 24-word BIP-39 recovery phrases with SHA-256 checksum validation
  * - Bitcoin WIF private keys (mainnet/testnet, compressed/uncompressed) with Base58Check
  * - Ethereum secp256k1 private keys with scalar bounds, entropy, and context checks
  * - Known documentation example allowlist + custom allowlist normalization
  */
 
-import { createHash } from "node:crypto";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { Severity } from "@/lib/severity";
 
 const DEFAULT_REDACTION_PLACEHOLDER = "[REDACTED_BY_THE_PROFESSOR]";
@@ -243,7 +243,7 @@ const HASH_OR_TX_CONTEXT_REGEX =
   /\b(?:tx[_-]?hash|transaction[_-]?hash|block[_-]?hash|sha(?:256|512)?|keccak(?:256)?|merkle|digest|checksum|topic\d*|bytecode|code[_-]?hash|fingerprint|hmac|signature|commit(?:_?sha)?|cid|content[_-]?hash)\b/i;
 
 function computeSha256(bytes: Uint8Array): Buffer {
-  return createHash("sha256").update(bytes).digest();
+  return Buffer.from(sha256(bytes));
 }
 
 function computeDoubleSha256(bytes: Uint8Array): Buffer {

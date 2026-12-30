@@ -10,11 +10,7 @@ import {
   type TokenPackResult,
 } from "./token-packer";
 
-export {
-  estimateTokenCount,
-  packDiffHunksWithinBudget,
-  scoreHunkSecurityRelevance,
-};
+export { estimateTokenCount, packDiffHunksWithinBudget, scoreHunkSecurityRelevance };
 export type { DiffHunkInput, TokenPackResult };
 
 export type ScanDegradationMode = "FULL_PIPELINE" | "SKIP_ENRICHMENT" | "DETERMINISTIC_ONLY";

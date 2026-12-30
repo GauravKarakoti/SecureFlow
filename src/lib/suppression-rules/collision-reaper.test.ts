@@ -47,9 +47,7 @@ describe("collision-reaper", () => {
       ),
     ).toBe(true);
     expect(
-      collisions.some(
-        (c) => c.type === "OVERLY_PERMISSIVE_WILDCARD" && c.ruleId === "r-catchall",
-      ),
+      collisions.some((c) => c.type === "OVERLY_PERMISSIVE_WILDCARD" && c.ruleId === "r-catchall"),
     ).toBe(true);
   });
 

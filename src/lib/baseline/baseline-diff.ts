@@ -29,14 +29,8 @@ import {
   type ThreeWayBaselineMergeResult,
 } from "./branch-merge-rebaser";
 
-export {
-  isolateBaselineRegressions,
-  resolveFindingIdentityKey,
-};
-export type {
-  RegressionIsolationResult,
-  SnapshotFinding,
-};
+export { isolateBaselineRegressions, resolveFindingIdentityKey };
+export type { RegressionIsolationResult, SnapshotFinding };
 
 export type BaselineSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 

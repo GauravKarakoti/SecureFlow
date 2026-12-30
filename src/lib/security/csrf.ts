@@ -187,8 +187,6 @@ export async function assertSameOriginServerAction(
   }
 }
 
-export function verifyOriginBoundCsrf(
-  input: CsrfOriginBoundInput,
-): CsrfOriginBoundResult {
+export function verifyOriginBoundCsrf(input: CsrfOriginBoundInput): CsrfOriginBoundResult {
   return verifyOriginBoundDoubleSubmitCsrf(input);
 }

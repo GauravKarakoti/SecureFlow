@@ -56,9 +56,7 @@ function getHunkOldRange(hunk: ParsedDiffHunk): [number, number] {
 /**
  * Detects overlapping or duplicate line ranges across a list of parsed diff hunks.
  */
-export function detectOverlappingHunks(
-  hunks: readonly ParsedDiffHunk[],
-): HunkOverlapDiagnostic[] {
+export function detectOverlappingHunks(hunks: readonly ParsedDiffHunk[]): HunkOverlapDiagnostic[] {
   const diagnostics: HunkOverlapDiagnostic[] = [];
   for (let i = 0; i < hunks.length; i++) {
     const [startA, endA] = getHunkOldRange(hunks[i]!);

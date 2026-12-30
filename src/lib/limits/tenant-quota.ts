@@ -2,10 +2,7 @@
  * Tenant scan-quota enforcement & temporary admin override evaluator (#2867).
  */
 
-export type TenantQuotaDecision =
-  | "ALLOW"
-  | "WARN_SOFT_LIMIT"
-  | "BLOCK_QUOTA_EXCEEDED";
+export type TenantQuotaDecision = "ALLOW" | "WARN_SOFT_LIMIT" | "BLOCK_QUOTA_EXCEEDED";
 
 export interface TenantQuotaInput {
   used: number;
@@ -28,9 +25,7 @@ export interface TenantQuotaEvaluation {
   reason: string;
 }
 
-export function evaluateTenantQuota(
-  input: TenantQuotaInput,
-): TenantQuotaEvaluation {
+export function evaluateTenantQuota(input: TenantQuotaInput): TenantQuotaEvaluation {
   const nowMs = input.nowMs ?? Date.now();
   const used = Math.max(0, input.used);
   const baseLimit = Math.max(0, input.limit);

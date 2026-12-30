@@ -28,9 +28,7 @@ describe("default-credential-hardening (#2741)", () => {
       "+const jwtKey = process.env.JWT_SECRET ?? 'test-secret';",
       "+const adminPassword = 'changeme';",
     ].join("\n");
-    expect(
-      analyzeDefaultCredentialPatch(patch, "src/lib/auth/config.test.ts"),
-    ).toEqual([]);
+    expect(analyzeDefaultCredentialPatch(patch, "src/lib/auth/config.test.ts")).toEqual([]);
   });
 
   it("integrates with runDefaultCredentialRules without duplicating findings", () => {

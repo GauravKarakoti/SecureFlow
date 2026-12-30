@@ -173,13 +173,17 @@ describe("Suppression rule expiry controls", () => {
       codeShapeHash: "hash123",
       pathPattern: "tests/**/*.ts",
       dismissalCount: 4,
-      highestSeverity: "MEDIUM",
+      highestSeverity: "MEDIUM" as const,
       recommendedMode: "SUPPRESS" as const,
       suggestedTargetSeverity: null,
       suggestedScope: "SELECTED" as const,
       repositoryIds: ["repo-1"],
       suggestedExpiresAt: "2099-07-01T00:00:00.000Z",
-      sampleFindingIds: ["f-1", "f-2", "f-3", "f-4"],
+      suggestedTtlDays: 90,
+      sampleFiles: ["tests/example.test.ts"],
+      dismissalReasons: ["FALSE_POSITIVE"],
+      fingerprints: ["fp-1", "fp-2", "fp-3", "fp-4"],
+      lastDismissedAt: "2026-12-01T00:00:00.000Z",
     };
 
     const secondSuggestion = {

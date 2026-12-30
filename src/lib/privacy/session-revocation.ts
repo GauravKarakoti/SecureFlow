@@ -97,10 +97,9 @@ export async function validateSessionWithAnomalyGuard(input: {
   }
 
   const evictedSessionIds = input.activeSessions
-    ? enforceConcurrentSessionCap(
-        input.activeSessions,
-        input.maxConcurrentSessions,
-      ).evicted.map((s) => s.sessionId)
+    ? enforceConcurrentSessionCap(input.activeSessions, input.maxConcurrentSessions).evicted.map(
+        (s) => s.sessionId,
+      )
     : [];
 
   return { allowed: true, reason: null, evictedSessionIds };

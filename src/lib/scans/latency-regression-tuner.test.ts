@@ -84,11 +84,31 @@ describe("scan-stage p95/p99 latency regression detector & adaptive budget tuner
       { stageTimings: { diffFetchMs: 240, llmMs: 1700, postingMs: 170, totalMs: 2110 } },
     ];
     const regressedScans = [
-      { gateConfig: { stageTimings: { diffFetchMs: 250, llmMs: 3200, postingMs: 180, totalMs: 3630 } } },
-      { gateConfig: { stageTimings: { diffFetchMs: 260, llmMs: 3400, postingMs: 190, totalMs: 3850 } } },
-      { gateConfig: { stageTimings: { diffFetchMs: 270, llmMs: 3600, postingMs: 200, totalMs: 4070 } } },
-      { gateConfig: { stageTimings: { diffFetchMs: 280, llmMs: 3800, postingMs: 210, totalMs: 4290 } } },
-      { gateConfig: { stageTimings: { diffFetchMs: 290, llmMs: 4000, postingMs: 220, totalMs: 4510 } } },
+      {
+        gateConfig: {
+          stageTimings: { diffFetchMs: 250, llmMs: 3200, postingMs: 180, totalMs: 3630 },
+        },
+      },
+      {
+        gateConfig: {
+          stageTimings: { diffFetchMs: 260, llmMs: 3400, postingMs: 190, totalMs: 3850 },
+        },
+      },
+      {
+        gateConfig: {
+          stageTimings: { diffFetchMs: 270, llmMs: 3600, postingMs: 200, totalMs: 4070 },
+        },
+      },
+      {
+        gateConfig: {
+          stageTimings: { diffFetchMs: 280, llmMs: 3800, postingMs: 210, totalMs: 4290 },
+        },
+      },
+      {
+        gateConfig: {
+          stageTimings: { diffFetchMs: 290, llmMs: 4000, postingMs: 220, totalMs: 4510 },
+        },
+      },
     ];
 
     const suite = analyzeStageTimingsSuite(regressedScans, baselineScans);

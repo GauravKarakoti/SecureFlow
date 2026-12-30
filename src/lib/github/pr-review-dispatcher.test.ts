@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  prepareCheckRunAndReviewerPlan,
-  type DispatchableFinding,
-} from "./pr-review-dispatcher";
+import { prepareCheckRunAndReviewerPlan, type DispatchableFinding } from "./pr-review-dispatcher";
 import { preparePullRequestSecurityDispatch } from "./pull-request-review";
 
 describe("pr-review-dispatcher", () => {

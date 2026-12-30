@@ -135,8 +135,7 @@ export function planRiskWeightedTokenAllocation(input: {
     }
   }
 
-  const nearQuotaWarning =
-    effectiveBudget > 0 && reservedTokens / effectiveBudget >= warningRatio;
+  const nearQuotaWarning = effectiveBudget > 0 && reservedTokens / effectiveBudget >= warningRatio;
 
   return {
     effectiveBudget,

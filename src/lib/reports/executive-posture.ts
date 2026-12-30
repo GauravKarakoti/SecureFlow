@@ -140,7 +140,7 @@ export function renderExecutivePostureHtml(input: {
   const safeRepo = escapeReportHtml(summary.repositoryName);
   const hotspotRows =
     summary.topCweHotspots.length === 0
-      ? "<tr><td colspan=\"3\">No findings detected</td></tr>"
+      ? '<tr><td colspan="3">No findings detected</td></tr>'
       : summary.topCweHotspots
           .map(
             (h) =>

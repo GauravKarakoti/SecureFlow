@@ -5,9 +5,7 @@ import { simulatePolicyPackRollout } from "./preview-impact";
 describe("pack-impact-simulator", () => {
   it("computes PASS->BLOCK regressions, BLOCK->PASS relaxations, and rule attribution counts", () => {
     const report = simulatePolicyPackImpact({
-      baselineRules: [
-        { id: "rule-crit", minSeverity: "CRITICAL", action: "BLOCK" },
-      ],
+      baselineRules: [{ id: "rule-crit", minSeverity: "CRITICAL", action: "BLOCK" }],
       candidateRules: [
         { id: "rule-sqli-block", cwes: ["CWE-89"], minSeverity: "HIGH", action: "BLOCK" },
       ],
@@ -30,9 +28,7 @@ describe("pack-impact-simulator", () => {
     expect(report.flips.blockToPass).toBe(1);
     expect(report.flips.totalFlips).toBe(2);
     expect(report.netBlockRateDelta).toBe(0);
-    expect(report.topNewlyTriggeredRules).toEqual([
-      { ruleId: "rule-sqli-block", triggerCount: 1 },
-    ]);
+    expect(report.topNewlyTriggeredRules).toEqual([{ ruleId: "rule-sqli-block", triggerCount: 1 }]);
   });
 
   it("handles empty scan history and identical policy packs with zero flips", () => {

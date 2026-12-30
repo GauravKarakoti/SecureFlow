@@ -178,8 +178,12 @@ describe("validateRequest multi-source Zod helper (#2546)", () => {
       expect(body.error).toBe("BAD_REQUEST");
       expect(Array.isArray(body.details)).toBe(true);
       expect(body.details.some((d: any) => d.location === "params")).toBe(true);
-      expect(body.details.some((d: any) => d.location === "query" && d.code === "unrecognized_keys")).toBe(true);
-      expect(body.details.some((d: any) => d.location === "body" && d.code === "unrecognized_keys")).toBe(true);
+      expect(
+        body.details.some((d: any) => d.location === "query" && d.code === "unrecognized_keys"),
+      ).toBe(true);
+      expect(
+        body.details.some((d: any) => d.location === "body" && d.code === "unrecognized_keys"),
+      ).toBe(true);
     }
   });
 
