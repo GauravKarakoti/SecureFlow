@@ -23,6 +23,8 @@ export const AUDIT_EXPORT_COLUMNS = [
   "decision",
   "metadata",
   "timestamp",
+  "previousHash",
+  "entryHash",
 ] as const;
 
 export const AUDIT_EXPORT_BATCH_SIZE = 500;
@@ -194,6 +196,8 @@ export function toAuditExportRow(log: {
   decision: string | null;
   metadata?: unknown;
   timestamp: Date | string;
+  previousHash?: string | null;
+  entryHash?: string | null;
 }): Record<(typeof AUDIT_EXPORT_COLUMNS)[number], unknown> {
   return {
     id: log.id,
@@ -204,6 +208,8 @@ export function toAuditExportRow(log: {
     decision: log.decision ?? "INFO",
     metadata: log.metadata ?? null,
     timestamp: new Date(log.timestamp).toISOString(),
+    previousHash: log.previousHash ?? "",
+    entryHash: log.entryHash ?? "",
   };
 }
 
@@ -231,6 +237,8 @@ async function fetchAuditExportBatch(
       decision: true,
       metadata: true,
       timestamp: true,
+      previousHash: true,
+      entryHash: true,
     },
   });
 
