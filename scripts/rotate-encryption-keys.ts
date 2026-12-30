@@ -148,16 +148,25 @@ async function main() {
         2,
       ),
     );
-    if (result.totalFailed > 0) {
-      process.exit(1);
-    }
+    const exitCode = result.totalFailed > 0 ? 1 : 0;
+    process.exitCode = exitCode;
   } finally {
-    await prisma.$disconnect().catch(() => {});
+    await Promise.race([
+      prisma.$disconnect().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]);
   }
 }
 
 const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 const isMain = process.argv[1] && /rotate-encryption-keys(\.ts|\.js)?$/.test(process.argv[1]);
 if (!isTestEnv && isMain) {
-  void main();
+  main()
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      process.exit(process.exitCode ?? 0);
+    });
 }
