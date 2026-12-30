@@ -28,6 +28,13 @@ import {
   type DispatchConfig,
   type DispatchOptions,
 } from "@/lib/queue/outbound-dispatch";
+import {
+  decryptSensitiveFieldSync,
+  encryptSensitiveFieldSync,
+  isSensitiveEnvelopeEncryptionEnabled,
+} from "@/lib/security/sensitive-columns";
+import { isEnvelopeEncrypted } from "@/lib/security/envelope-encryption";
+import { decryptText as decryptAadLegacyText } from "@/lib/security/finding-encryption";
 
 export type ChatProvider = "slack" | "discord";
 
@@ -157,6 +164,13 @@ function getChatEncryptionKey(): Buffer {
  * Encrypts a webhook URL at rest with AES-256-GCM.
  */
 export function encryptWebhookUrl(plaintext: string): string {
+  if (isSensitiveEnvelopeEncryptionEnabled()) {
+    const encrypted = encryptSensitiveFieldSync(plaintext);
+    if (encrypted && isEnvelopeEncrypted(encrypted)) {
+      return encrypted;
+    }
+  }
+
   const key = getChatEncryptionKey();
   const iv = crypto.randomBytes(IV_LEN);
   const cipher = crypto.createCipheriv(CIPHER_ALGO, key, iv);
@@ -171,6 +185,13 @@ export function encryptWebhookUrl(plaintext: string): string {
  */
 export function decryptWebhookUrl(stored: string): string {
   if (!stored || typeof stored !== "string") return "";
+  if (isEnvelopeEncrypted(stored)) {
+    try {
+      return decryptSensitiveFieldSync(stored) ?? "";
+    } catch {
+      return "";
+    }
+  }
   if (!stored.startsWith(ENC_PREFIX)) {
     return stored;
   }
@@ -190,7 +211,11 @@ export function decryptWebhookUrl(stored: string): string {
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return decrypted.toString("utf8");
   } catch {
-    return "";
+    try {
+      return decryptAadLegacyText(stored) ?? "";
+    } catch {
+      return "";
+    }
   }
 }
 
