@@ -11,6 +11,7 @@ import {
   InstallationConfirmationError,
   normalizeInstallationTargetId,
 } from "@/lib/privacy/installation-erasure";
+import { runWithTenantContext } from "@/lib/db/tenant-rls";
 
 export const dynamic = "force-dynamic";
 
@@ -74,12 +75,14 @@ async function postHandler(
   }
 
   try {
-    const receipt = await eraseInstallationData({
-      installationId,
-      actorUserId: session.user.id,
-      confirmation: body.confirmation,
-      repositoryIds: body.repositoryIds,
-    });
+    const receipt = await runWithTenantContext(installationId, () =>
+      eraseInstallationData({
+        installationId,
+        actorUserId: session.user.id,
+        confirmation: body.confirmation,
+        repositoryIds: body.repositoryIds,
+      }),
+    );
 
     return NextResponse.json(
       { erased: true, receipt },

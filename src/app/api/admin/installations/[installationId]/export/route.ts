@@ -10,6 +10,7 @@ import {
   InstallationConfirmationError,
   normalizeInstallationTargetId,
 } from "@/lib/privacy/installation-erasure";
+import { runWithTenantContext } from "@/lib/db/tenant-rls";
 
 export const dynamic = "force-dynamic";
 
@@ -73,12 +74,14 @@ async function postHandler(
   }
 
   try {
-    const archive = await exportInstallationArchive({
-      installationId,
-      actorUserId: session.user.id,
-      confirmation: body.confirmation,
-      repositoryIds: body.repositoryIds,
-    });
+    const archive = await runWithTenantContext(installationId, () =>
+      exportInstallationArchive({
+        installationId,
+        actorUserId: session.user.id,
+        confirmation: body.confirmation,
+        repositoryIds: body.repositoryIds,
+      }),
+    );
 
     const safeFileId = installationId.replace(/[^A-Za-z0-9._-]/g, "_");
     const stamp = archive.exportedAt.slice(0, 10);

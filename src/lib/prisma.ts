@@ -11,6 +11,9 @@ import {
   type PgPoolConfig,
 } from "@/lib/db/pool-config";
 import { decryptFinding, decryptFindings, encryptFinding } from "@/lib/security/finding-encryption";
+import { withTenantRlsExtension } from "@/lib/db/tenant-rls";
+
+export { withTenantRlsExtension };
 import { prepareChainedAuditCreate, prepareChainedAuditCreateMany } from "@/lib/audit/hash-utils";
 import { env } from "./env";
 
@@ -1023,7 +1026,7 @@ const prismaClientSingleton = () => {
     });
   }
 
-  return withFindingEncryption(client);
+  return withFindingEncryption(withTenantRlsExtension(client));
 };
 
 declare const globalThis: {

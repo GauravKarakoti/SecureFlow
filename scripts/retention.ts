@@ -13,6 +13,7 @@
  */
 
 import prisma from "../src/lib/prisma";
+import { withAdminBypassTransaction } from "../src/lib/db/tenant-rls";
 import { runRetention, formatReport, type PurgeOptions } from "../src/lib/retention/purge";
 import {
   RETENTION_RULES,
@@ -133,7 +134,9 @@ export async function runRetentionCli(
   }
 
   try {
-    const report = await runRetention(prismaClient as never, options);
+    const report = await withAdminBypassTransaction(prismaClient, "retention-cli", (tx) =>
+      runRetention(tx as never, options),
+    );
     console.log(formatReport(report));
 
     if (report.dryRun && report.totalAffected > 0) {
