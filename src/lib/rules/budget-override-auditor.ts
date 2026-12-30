@@ -59,9 +59,7 @@ export function evaluateRuleExecutionBudget(
   }
 
   slowRules.sort((a, b) => b.elapsedMs - a.elapsedMs || a.ruleName.localeCompare(b.ruleName));
-  hardBreachRules.sort(
-    (a, b) => b.elapsedMs - a.elapsedMs || a.ruleName.localeCompare(b.ruleName),
-  );
+  hardBreachRules.sort((a, b) => b.elapsedMs - a.elapsedMs || a.ruleName.localeCompare(b.ruleName));
 
   return {
     totalDurationMs: Number(totalDurationMs.toFixed(2)),
@@ -88,9 +86,7 @@ export function auditRuleDisableConflicts(input: {
     (input.disabledRuleIds ?? []).map((id) => id.trim().toUpperCase()).filter(Boolean),
   );
   const known = input.knownRuleIds
-    ? input.knownRuleIds instanceof Set
-      ? new Set(Array.from(input.knownRuleIds).map((id) => id.trim().toUpperCase()))
-      : new Set(input.knownRuleIds.map((id) => id.trim().toUpperCase()))
+    ? new Set(Array.from(input.knownRuleIds, (id) => id.trim().toUpperCase()))
     : null;
 
   const conflicts: RuleOverrideConflict[] = [];

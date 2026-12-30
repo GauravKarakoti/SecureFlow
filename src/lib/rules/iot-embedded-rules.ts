@@ -22,6 +22,7 @@ import { isPlaceholder, maskSecretValue } from "@/lib/armor/secret-detector";
 import { maskFindingText, REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 import type { Severity } from "@/lib/severity";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { isRemovedFileChange, type RuleFileChange } from "./rule-contracts";
 
 export const IOT_EMBEDDED_RULE_IDS = {
   WIFI_CREDENTIALS: "SEC_IOT_WIFI_CREDENTIALS",
@@ -191,7 +192,7 @@ function isIgnorableIotValue(
  * device tokens, and `secrets.yaml` entries (#3073).
  */
 export function runIotEmbeddedRules(
-  fileChanges: readonly FileChange[],
+  fileChanges: readonly RuleFileChange[],
   options: IotEmbeddedRuleOptions = {},
 ): ScanFinding[] {
   const filter = createRuleDisableFilter(
@@ -211,7 +212,7 @@ export function runIotEmbeddedRules(
   const seenKeys = new Set<string>();
 
   for (const file of fileChanges) {
-    if (file.status === "removed") continue;
+    if (isRemovedFileChange(file)) continue;
     if (isSecretsHeaderTemplateOrExample(file.filename)) continue;
 
     const lines = extractLines(file);

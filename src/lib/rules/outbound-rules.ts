@@ -15,6 +15,7 @@ import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { getFindingLocationKey } from "./rule-contracts";
 
 export const OUTBOUND_RULE_IDS = {
   RAW_IP_ADDRESS: "SEC_OUTBOUND_RAW_IP",
@@ -302,10 +303,7 @@ export function scanFileWithOutboundRules(
   return findings;
 }
 
-import {
-  analyzeOutboundHardeningPatch,
-  runOutboundHardeningRules,
-} from "./outbound-hardening";
+import { analyzeOutboundHardeningPatch, runOutboundHardeningRules } from "./outbound-hardening";
 
 export { analyzeOutboundHardeningPatch, runOutboundHardeningRules };
 
@@ -322,11 +320,9 @@ export function runOutboundSecurityRules(
   for (const file of files) {
     findings.push(...scanFileWithOutboundRules(file, options));
   }
-  const covered = new Set(
-    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
-  );
+  const covered = new Set(findings.map(getFindingLocationKey));
   const hardening = runOutboundHardeningRules(files, options.repositoryId).filter(
-    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+    (f) => !covered.has(getFindingLocationKey(f)),
   );
   findings.push(...hardening);
   return findings;

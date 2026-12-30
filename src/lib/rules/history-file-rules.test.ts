@@ -20,10 +20,30 @@ describe("Committed shell & editor history file rules (#3076)", () => {
 
   it("flags clean history files with HIGH severity and recommends .gitignore for every supported file type", () => {
     const historyFiles = [
-      { filename: ".bash_history", content: "ls -la\ngit status\ncargo test\n", status: "added" as const },
-      { filename: ".zsh_history", content: ": 1700000100:0;npm test\n: 1700000105:0;git diff\n", status: "added" as const },
-      { filename: ".python_history", content: "import sys\nprint(sys.version)\n", status: "added" as const },
-      { filename: ".viminfo", content: "# viminfo file\n:q!\n", status: "added" as const },
+      {
+        filename: ".bash_history",
+        patch: "",
+        content: "ls -la\ngit status\ncargo test\n",
+        status: "added" as const,
+      },
+      {
+        filename: ".zsh_history",
+        patch: "",
+        content: ": 1700000100:0;npm test\n: 1700000105:0;git diff\n",
+        status: "added" as const,
+      },
+      {
+        filename: ".python_history",
+        patch: "",
+        content: "import sys\nprint(sys.version)\n",
+        status: "added" as const,
+      },
+      {
+        filename: ".viminfo",
+        patch: "",
+        content: "# viminfo file\n:q!\n",
+        status: "added" as const,
+      },
     ];
 
     for (const file of historyFiles) {
@@ -44,6 +64,7 @@ describe("Committed shell & editor history file rules (#3076)", () => {
     const findings = inspectHistoryFiles([
       {
         filename: ".bash_history",
+        patch: "",
         status: "added",
         content: [
           "cd /srv/app",
@@ -98,6 +119,7 @@ describe("Committed shell & editor history file rules (#3076)", () => {
     const pyFindings = inspectHistoryFiles([
       {
         filename: ".python_history",
+        patch: "",
         status: "added",
         content: `import os\napi_key = "${pyKey}"\n`,
       },
@@ -112,6 +134,7 @@ describe("Committed shell & editor history file rules (#3076)", () => {
     const vimFindings = inspectHistoryFiles([
       {
         filename: ".viminfo",
+        patch: "",
         status: "added",
         content: `# History of ':' commands\n: !mysql -u root --password=${vimPass}\n`,
       },
@@ -129,6 +152,7 @@ describe("Committed shell & editor history file rules (#3076)", () => {
       runHistoryFileSecurityRules([
         {
           filename: ".bash_history",
+          patch: "",
           status: "removed",
           content: "ghp_ShouldNotFlagRemovedFile1234567890ab",
         },
@@ -136,13 +160,13 @@ describe("Committed shell & editor history file rules (#3076)", () => {
     ).toEqual([]);
 
     expect(
-      runHistoryFileSecurityRules([{ filename: ".bash_history", content: "ls\n" }], {
+      runHistoryFileSecurityRules([{ filename: ".bash_history", patch: "", content: "ls\n" }], {
         enabled: false,
       }),
     ).toEqual([]);
 
     expect(
-      runHistoryFileSecurityRules([{ filename: ".bash_history", content: "ls\n" }], {
+      runHistoryFileSecurityRules([{ filename: ".bash_history", patch: "", content: "ls\n" }], {
         disabledRules: [HISTORY_FILE_RULE_IDS.HISTORY_FILE_COMMITTED],
       }),
     ).toEqual([]);

@@ -14,6 +14,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
     const findings = runIotEmbeddedRules([
       {
         filename: "firmware/esp32_sensor.ino",
+        patch: "",
         status: "added",
         content: [
           "#include <WiFi.h>",
@@ -47,6 +48,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
     const findings = runIotEmbeddedRules([
       {
         filename: "src/mqtt_bridge.cpp",
+        patch: "",
         status: "added",
         content: [
           `const char* MQTT_URL = "mqtts://telemetry:${mqttPass}@broker.example.com:8883";`,
@@ -82,6 +84,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
     const findings = runIotEmbeddedRules([
       {
         filename: "homeassistant/secrets.yaml",
+        patch: "",
         status: "added",
         content: [
           "# Home Assistant secrets",
@@ -111,6 +114,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
     const safeFindings = runIotEmbeddedRules([
       {
         filename: "firmware/safe_sketch.ino",
+        patch: "",
         content: [
           '#include "arduino_secrets.h"',
           "WiFi.begin(SECRET_SSID, SECRET_PASS);",
@@ -121,6 +125,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
       },
       {
         filename: "esphome/living_room.yaml",
+        patch: "",
         content: [
           "wifi:",
           "  ssid: !secret wifi_ssid",
@@ -132,6 +137,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
       },
       {
         filename: "arduino_secrets.example.h",
+        patch: "",
         content: 'const char* WIFI_PASS = "REPLACE_WITH_WIFI_PASSWORD";\n',
       },
     ]);
@@ -143,6 +149,7 @@ describe("Embedded, Arduino/ESP32, MQTT & Home Assistant secrets.yaml rules (#30
     const sample = [
       {
         filename: "sketch.ino",
+        patch: "",
         content: 'const char* WIFI_PASS = "SecretWifiPassword99!";\n',
       },
     ];

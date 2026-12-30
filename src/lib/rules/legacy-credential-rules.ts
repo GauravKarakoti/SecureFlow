@@ -20,6 +20,7 @@ import { isPlaceholder } from "@/lib/armor/secret-detector";
 import { maskFindingText, REDACTION_PLACEHOLDER } from "@/lib/armor/secret-masking";
 import type { Severity } from "@/lib/severity";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { isRemovedFileChange, type RuleFileChange } from "./rule-contracts";
 
 export const LEGACY_CREDENTIAL_RULE_IDS = {
   MAIL_CREDENTIALS: "SEC_LEGACY_MAIL_CREDENTIALS",
@@ -114,7 +115,7 @@ function extractLinesToScan(file: FileChange): NumberedLine[] {
       const parsed = addedLines(parseUnifiedPatch(patch));
       if (parsed.length > 0) {
         return parsed.slice(0, MAX_SCAN_LINES).map((line) => ({
-          number: line.lineNumber,
+          number: line.number,
           content:
             line.content.length > MAX_LINE_CHARS
               ? line.content.slice(0, MAX_LINE_CHARS)
@@ -169,7 +170,7 @@ function isCommentLine(trimmedLine: string): boolean {
  * for hardcoded credentials in smtplib, nodemailer, LDAP, FTP/SFTP URLs, rsync, and curl (#3075).
  */
 export function inspectLegacyCredentials(
-  fileChanges: readonly FileChange[],
+  fileChanges: readonly RuleFileChange[],
   options: LegacyCredentialRuleOptions = {},
 ): ScanFinding[] {
   const filter = createRuleDisableFilter(
@@ -189,7 +190,7 @@ export function inspectLegacyCredentials(
   const seenKeys = new Set<string>();
 
   for (const file of fileChanges) {
-    if (file.status === "removed") continue;
+    if (isRemovedFileChange(file)) continue;
     const lines = extractLinesToScan(file);
     if (lines.length === 0) continue;
 
@@ -473,7 +474,7 @@ export function inspectLegacyCredentials(
  * Synchronous rule runner compatible with `RULE_RUNNER_REGISTRY`.
  */
 export function runLegacyCredentialRules(
-  fileChanges: readonly FileChange[],
+  fileChanges: readonly RuleFileChange[],
   options: LegacyCredentialRuleOptions = {},
 ): ScanFinding[] {
   return inspectLegacyCredentials(fileChanges, options);

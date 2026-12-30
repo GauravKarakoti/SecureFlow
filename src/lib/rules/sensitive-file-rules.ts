@@ -17,6 +17,7 @@
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { getFindingFileLocation, type RuleFileChange } from "./rule-contracts";
 
 export const SENSITIVE_FILE_RULE_IDS = {
   SENSITIVE_FILE_NAME: "SEC_SENSITIVE_FILE_NAME",
@@ -277,7 +278,7 @@ export { classifySensitiveArtifactPath, runSensitiveFileHardeningRules };
  * Runs sensitive filename checks across all changed files (#2092).
  */
 export function runSensitiveFileRules(
-  files: FileChange[],
+  files: readonly RuleFileChange[],
   options: SensitiveFileRuleOptions = {},
 ): ScanFinding[] {
   const disableFilter = createRuleDisableFilter(options, "sensitiveFile");
@@ -286,9 +287,9 @@ export function runSensitiveFileRules(
   for (const file of files) {
     findings.push(...checkFileForSensitiveName(file, options));
   }
-  const coveredFiles = new Set(findings.map((f) => f.fileLocation ?? f.file ?? ""));
+  const coveredFiles = new Set(findings.map(getFindingFileLocation));
   const hardening = runSensitiveFileHardeningRules(files, options.repositoryId).filter(
-    (f) => !coveredFiles.has(f.fileLocation ?? ""),
+    (f) => !coveredFiles.has(getFindingFileLocation(f)),
   );
   findings.push(...hardening);
   return findings;
