@@ -2,7 +2,8 @@
  * Deterministic sensitive-file and secret-artifact path classifier (#2739).
  */
 import { computeDynamicFingerprint } from "@/lib/armor/fingerprint";
-import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
+import type { ScanFinding } from "@/lib/armor/scanner";
+import { isRemovedFileChange, type RuleFileChange } from "./rule-contracts";
 
 export type SensitiveArtifactCategory =
   | "env-file"
@@ -18,8 +19,7 @@ export interface SensitiveFileClassification {
   description: string;
 }
 
-const SAFE_EXAMPLE_RE =
-  /\.(?:example|sample|template|dist|schema)(?:\.[^.]+)?$/i;
+const SAFE_EXAMPLE_RE = /\.(?:example|sample|template|dist|schema)(?:\.[^.]+)?$/i;
 
 const RULES: Array<{
   pattern: RegExp;
@@ -42,8 +42,7 @@ const RULES: Array<{
       category: "private-key-or-cert",
       cwe: "CWE-312",
       severity: "CRITICAL",
-      description:
-        "Private key or certificate keystore file committed to version control.",
+      description: "Private key or certificate keystore file committed to version control.",
     },
   },
   {
@@ -53,8 +52,7 @@ const RULES: Array<{
       category: "cloud-or-k8s-config",
       cwe: "CWE-538",
       severity: "CRITICAL",
-      description:
-        "Cloud or Kubernetes credential configuration file committed to repository.",
+      description: "Cloud or Kubernetes credential configuration file committed to repository.",
     },
   },
   {
@@ -63,8 +61,7 @@ const RULES: Array<{
       category: "package-registry-auth",
       cwe: "CWE-538",
       severity: "HIGH",
-      description:
-        "Package/container registry authentication file committed to repository.",
+      description: "Package/container registry authentication file committed to repository.",
     },
   },
   {
@@ -96,14 +93,14 @@ export function classifySensitiveArtifactPath(
 }
 
 export function runSensitiveFileHardeningRules(
-  files: FileChange[],
+  files: readonly RuleFileChange[],
   repositoryId = "repo",
 ): ScanFinding[] {
   const findings: ScanFinding[] = [];
   const seen = new Set<string>();
 
   for (const file of files) {
-    if (file.status === "removed") continue;
+    if (isRemovedFileChange(file)) continue;
     const match = classifySensitiveArtifactPath(file.filename);
     if (!match || seen.has(file.filename)) continue;
     seen.add(file.filename);

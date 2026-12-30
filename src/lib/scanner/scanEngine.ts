@@ -209,6 +209,7 @@ import {
   resolveWebSocketRuleOptions,
   resolveAndroidManifestRuleOptions,
   resolveDependencyConfusionRuleOptions,
+  formatGateExpressionErrorsNotice,
   resolveActivePresetIds,
   resolveDedupProximityLines,
 } from "./gate-config";
@@ -2784,6 +2785,37 @@ async function processScanJobInternal(
   });
   enrichedFindings.splice(0, enrichedFindings.length, ...scoredOrderedFindings);
 
+  const breakglassConfig = resolveBreakglassConfig(repositoryGateConfig);
+  const { owner, repo } = splitRepositoryFullName(repositoryFullName);
+  const hasExpressions = (repositoryGateConfig.expressions?.length ?? 0) > 0;
+
+  let prLabels: string[] = Array.isArray((data as { prLabels?: unknown }).prLabels)
+    ? ((data as { prLabels?: unknown[] }).prLabels ?? []).map((l) => String(l))
+    : [];
+  let prAuthor =
+    typeof (data as { prAuthor?: unknown }).prAuthor === "string"
+      ? String((data as { prAuthor?: unknown }).prAuthor)
+      : "";
+  const prBranch =
+    (typeof (data as { headRef?: unknown }).headRef === "string" &&
+      String((data as { headRef?: unknown }).headRef)) ||
+    baseRef ||
+    "";
+
+  if ((hasExpressions || breakglassConfig.enabled) && octokit?.rest?.issues?.get) {
+    try {
+      const issueRes = await octokit.rest.issues.get({ owner, repo, issue_number: prNumber });
+      if (issueRes?.data?.labels && prLabels.length === 0) {
+        prLabels = issueRes.data.labels.map((l: any) => (typeof l === "string" ? l : l.name || ""));
+      }
+      if (!prAuthor && typeof issueRes?.data?.user?.login === "string") {
+        prAuthor = issueRes.data.user.login;
+      }
+    } catch {
+      // Fall back to already known metadata when issues.get is unavailable
+    }
+  }
+
   const monorepoEvaluations: MonorepoPackageEvaluation<EnrichedScanFinding>[] = monorepoResolution
     ? evaluateMonorepoPackageGates(monorepoResolution, enrichedFindings, (pkgGate) =>
         applyYamlBlockingSeverity(
@@ -2793,35 +2825,32 @@ async function processScanJobInternal(
       )
     : [];
 
+  const gateEvalDetails =
+    monorepoEvaluations.length > 0
+      ? null
+      : iq.evaluateFindingsWithDetails(enrichedFindings, repositoryGateConfig, {
+          author: prAuthor,
+          labels: prLabels,
+          branch: prBranch,
+        });
+
   let decision =
     monorepoEvaluations.length > 0
       ? aggregatePackageDecisions(monorepoEvaluations)
-      : iq.evaluateFindings(enrichedFindings, repositoryGateConfig);
+      : gateEvalDetails!.decision;
 
   // #2094: Evaluate break-glass emergency override label
   let overrideResult: OverrideEvaluationResult = { isOverridden: false, status: "NO_OVERRIDE" };
-  const breakglassConfig = resolveBreakglassConfig(repositoryGateConfig);
-  const { owner, repo } = splitRepositoryFullName(repositoryFullName);
 
   if (breakglassConfig.enabled) {
     try {
-      // Fetch labels and comments for PR from GitHub API if available
-      let prLabels: string[] = [];
+      // Fetch comments for PR from GitHub API if available (labels were fetched above)
       let prComments: Array<{
         author: string;
         body: string;
         createdAt: string | Date;
         authorAssociation?: string;
       }> = [];
-
-      if (octokit?.rest?.issues?.get) {
-        const issueRes = await octokit.rest.issues.get({ owner, repo, issue_number: prNumber });
-        if (issueRes?.data?.labels) {
-          prLabels = issueRes.data.labels.map((l: any) =>
-            typeof l === "string" ? l : l.name || "",
-          );
-        }
-      }
 
       if (octokit?.rest?.issues?.listComments) {
         const commentsRes = await octokit.rest.issues.listComments({
@@ -2893,10 +2922,14 @@ async function processScanJobInternal(
 
       const ruleConfigWarnings = repositoryGateConfig.ruleConfigWarnings ?? [];
       const ruleWarningNotice = formatRuleConfigWarningsNotice(ruleConfigWarnings);
+      const gateExprErrorNotice = formatGateExpressionErrorsNotice(
+        repositoryGateConfig.expressionErrors,
+      );
 
       const checkNoticeParts: string[] = [];
       if (gateSummary) checkNoticeParts.push(gateSummary);
       if (ruleWarningNotice) checkNoticeParts.push(ruleWarningNotice);
+      if (gateExprErrorNotice) checkNoticeParts.push(gateExprErrorNotice);
       if (reusedFromCache) {
         checkNoticeParts.push(
           "♻️ Cached scan result reused (identical diff and active policy set).",
@@ -2965,6 +2998,10 @@ async function processScanJobInternal(
             })
           : [];
 
+      const gateExplanationFields = gateEvalDetails?.explanation
+        ? { gateExplanation: gateEvalDetails.explanation }
+        : {};
+
       if (monorepoEvaluations.length > 0) {
         for (const pkgEval of monorepoEvaluations) {
           const pkgNoticeParts: string[] = [
@@ -3000,6 +3037,7 @@ async function processScanJobInternal(
             isOverridden: overrideResult.isOverridden,
             overrideReason: overrideResult.reason,
             overrideActor: overrideResult.actor,
+            ...gateExplanationFields,
             ...(pkgActions.length > 0 ? { actions: pkgActions } : {}),
             ...(repositoryId ? { repositoryId } : {}),
           };
@@ -3035,6 +3073,7 @@ async function processScanJobInternal(
           isOverridden: overrideResult.isOverridden,
           overrideReason: overrideResult.reason,
           overrideActor: overrideResult.actor,
+          ...gateExplanationFields,
           ...(requestedActions.length > 0 ? { actions: requestedActions } : {}),
           ...(repositoryId ? { repositoryId } : {}),
         };

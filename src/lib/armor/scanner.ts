@@ -148,6 +148,7 @@ export type ScanFinding = {
   verificationRawResponse?: string;
   policyName?: string;
   category?: string;
+  complianceTags?: string[];
   helpUrl?: string;
   guidance?: string;
   /** Primary detection engine that surfaced this finding (#2926). */

@@ -26,6 +26,7 @@ import {
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { Severity } from "@/lib/severity";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { isRemovedFileChange, type RuleFileChange } from "./rule-contracts";
 
 export const DATA_SCIENCE_RULE_IDS = {
   KAGGLE_CREDENTIALS: "SEC_DS_KAGGLE_CREDENTIALS",
@@ -256,7 +257,7 @@ function isIgnorableValue(
  * experiment tracking keys, and populated `.Renviron` secrets (#3074).
  */
 export function runDataScienceCredentialRules(
-  fileChanges: readonly FileChange[],
+  fileChanges: readonly RuleFileChange[],
   options: DataScienceRuleOptions = {},
 ): ScanFinding[] {
   const filter = createRuleDisableFilter(
@@ -276,7 +277,7 @@ export function runDataScienceCredentialRules(
   const seenKeys = new Set<string>();
 
   for (const file of fileChanges) {
-    if (file.status === "removed") continue;
+    if (isRemovedFileChange(file)) continue;
     const lines = extractLines(file);
     if (lines.length === 0) continue;
 

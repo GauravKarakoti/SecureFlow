@@ -139,6 +139,7 @@ describe("Apple .p8, Google OAuth & Firebase Admin Credential File Rules (#3068)
       },
       {
         filename: "certs/binary.p8",
+        patch: "",
         content: "-----BEGIN PRIVATE KEY-----\n\u0000\u0001\u0002\n-----END PRIVATE KEY-----",
       },
     ]);

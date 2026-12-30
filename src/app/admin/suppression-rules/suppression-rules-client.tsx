@@ -13,6 +13,7 @@ import {
   Clock,
   AlertCircle,
   CheckCircle2,
+  RefreshCw,
 } from "lucide-react";
 import {
   createSuppressionRuleAction,
@@ -20,6 +21,7 @@ import {
   deleteSuppressionRuleAction,
   renewSuppressionRuleAction,
 } from "./actions";
+import type { DismissalPatternSuggestion } from "@/lib/triage/pattern-suggestions";
 import {
   Dialog,
   DialogContent,
@@ -40,15 +42,18 @@ interface RepositoryOption {
 interface SuppressionRulesClientProps {
   initialRules: SuppressionRuleWithStats[];
   repositories: RepositoryOption[];
+  initialSuggestions?: DismissalPatternSuggestion[];
   canManage?: boolean;
 }
 
 export default function SuppressionRulesClient({
   initialRules,
   repositories,
+  initialSuggestions = [],
   canManage = true,
 }: SuppressionRulesClientProps) {
   const [rules, setRules] = useState<SuppressionRuleWithStats[]>(initialRules);
+  const [suggestions, setSuggestions] = useState<DismissalPatternSuggestion[]>(initialSuggestions);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<SuppressionRuleWithStats | null>(null);
   const [renewingRule, setRenewingRule] = useState<SuppressionRuleWithStats | null>(null);
@@ -263,6 +268,188 @@ export default function SuppressionRulesClient({
           </div>
         </div>
       </div>
+
+      {/* Suggested Pattern Rules from Repeated Dismissals (#3264) */}
+      {suggestions.length > 0 && (
+        <section
+          data-testid="pattern-suggestions-section"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-foreground">
+                Suggested Rules from Repeated Dismissals ({suggestions.length})
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Confirm a scoped, expiring rule or reject a signature to stop future suggestions.
+              </p>
+            </div>
+            {canManage && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  setError(null);
+                  setSuccess(null);
+                  startTransition(async () => {
+                    try {
+                      const res = await fetch("/api/triage/pattern-suggestions", {
+                        cache: "no-store",
+                      });
+                      const data = (await res.json().catch(() => ({}))) as {
+                        suggestions?: DismissalPatternSuggestion[];
+                        error?: string;
+                      };
+                      if (!res.ok) {
+                        setError(data.error || "Failed to refresh pattern suggestions.");
+                        return;
+                      }
+                      if (Array.isArray(data.suggestions)) {
+                        setSuggestions(data.suggestions);
+                        setSuccess("Refreshed pattern suggestions.");
+                      }
+                    } catch {
+                      setError("Failed to refresh pattern suggestions.");
+                    }
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Refresh Suggestions
+              </button>
+            )}
+          </div>
+          <div className="space-y-3">
+            {suggestions.map((suggestion) => (
+              <div
+                key={suggestion.signature}
+                data-testid={`pattern-suggestion-${suggestion.signature}`}
+                className="rounded-lg border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                    <span>{suggestion.ruleKey}</span>
+                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-muted">
+                      {suggestion.pathPattern}
+                    </span>
+                    <span className="text-xs text-amber-600 dark:text-amber-300">
+                      {suggestion.dismissalCount} similar dismissals ({suggestion.highestSeverity})
+                    </span>
+                  </div>
+                  <div className="text-xs font-mono text-muted-foreground truncate max-w-2xl">
+                    Shape: {suggestion.codeShape} · Signature: {suggestion.signature} · Expires:{" "}
+                    {suggestion.suggestedExpiresAt.slice(0, 10)}
+                  </div>
+                </div>
+                {canManage && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => {
+                        setError(null);
+                        setSuccess(null);
+                        startTransition(async () => {
+                          try {
+                            const response = await fetch("/api/triage/pattern-suggestions", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "confirm",
+                                signature: suggestion.signature,
+                                ruleKey: suggestion.ruleKey,
+                                matchCategory: suggestion.matchCategory,
+                                matchPolicy: suggestion.matchPolicy,
+                                pathGlob: suggestion.pathPattern,
+                                mode: suggestion.recommendedMode,
+                                targetSeverity: suggestion.suggestedTargetSeverity,
+                                scope: suggestion.suggestedScope,
+                                repositoryIds: suggestion.repositoryIds,
+                                highestSeverity: suggestion.highestSeverity,
+                                reason: `Maintainer confirmed pattern from ${suggestion.dismissalCount} similar dismissals`,
+                                expiresAt: suggestion.suggestedExpiresAt,
+                              }),
+                            });
+                            const res = (await response.json().catch(() => ({}))) as {
+                              ok?: boolean;
+                              rule?: SuppressionRule;
+                              error?: string;
+                            };
+                            if (!response.ok) {
+                              setError(res.error || "Failed to confirm pattern suggestion.");
+                              return;
+                            }
+                            if (res.rule) {
+                              setRules((prev) => [
+                                { ...res.rule!, thirtyDaySuppressionCount: 0 },
+                                ...prev,
+                              ]);
+                            }
+                            setSuggestions((prev) =>
+                              prev.filter((s) => s.signature !== suggestion.signature),
+                            );
+                            setSuccess(
+                              `Confirmed ${suggestion.recommendedMode.toLowerCase()} rule.`,
+                            );
+                          } catch {
+                            setError("Failed to confirm pattern suggestion.");
+                          }
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition"
+                    >
+                      {suggestion.recommendedMode === "DOWNGRADE"
+                        ? `Confirm Downgrade (${suggestion.suggestedTargetSeverity})`
+                        : "Confirm Suppression"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => {
+                        setError(null);
+                        setSuccess(null);
+                        startTransition(async () => {
+                          try {
+                            const response = await fetch("/api/triage/pattern-suggestions", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "reject",
+                                signature: suggestion.signature,
+                                ruleKey: suggestion.ruleKey,
+                                pathPattern: suggestion.pathPattern,
+                                repositoryIds: suggestion.repositoryIds,
+                              }),
+                            });
+                            const res = (await response.json().catch(() => ({}))) as {
+                              ok?: boolean;
+                              error?: string;
+                            };
+                            if (!response.ok) {
+                              setError(res.error || "Failed to reject pattern suggestion.");
+                              return;
+                            }
+                            setSuggestions((prev) =>
+                              prev.filter((s) => s.signature !== suggestion.signature),
+                            );
+                            setSuccess(`Rejected pattern ${suggestion.signature}.`);
+                          } catch {
+                            setError("Failed to reject pattern suggestion.");
+                          }
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Actions header */}
       <div className="flex items-center justify-between">

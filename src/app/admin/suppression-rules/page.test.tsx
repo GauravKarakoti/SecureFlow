@@ -158,4 +158,103 @@ describe("Suppression rule expiry controls", () => {
       expiresAt,
     );
   });
+
+  it("uses /api/triage/pattern-suggestions for confirm, reject, and refresh actions", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const suggestion = {
+      signature: "dpsig_0123456789abcdef",
+      ruleKey: "SEC_TEST_RULE",
+      matchCategory: "MISCONFIG",
+      matchPolicy: "SEC_TEST_RULE",
+      codeShape: "const <VAR> = <STR>;",
+      codeShapeHash: "hash123",
+      pathPattern: "tests/**/*.ts",
+      dismissalCount: 4,
+      highestSeverity: "MEDIUM",
+      recommendedMode: "SUPPRESS" as const,
+      suggestedTargetSeverity: null,
+      suggestedScope: "SELECTED" as const,
+      repositoryIds: ["repo-1"],
+      suggestedExpiresAt: "2099-07-01T00:00:00.000Z",
+      sampleFindingIds: ["f-1", "f-2", "f-3", "f-4"],
+    };
+
+    const secondSuggestion = {
+      ...suggestion,
+      signature: "dpsig_fedcba9876543210",
+      ruleKey: "SEC_OTHER_RULE",
+    };
+
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ suggestions: [suggestion, secondSuggestion] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            mode: "SUPPRESS",
+            rule: {
+              ...expiredRule,
+              id: "rule-from-suggestion",
+              name: "Confirmed suggestion rule",
+              expiresAt: new Date("2099-07-01T00:00:00.000Z"),
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, rejected: secondSuggestion.signature }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    render(
+      <SuppressionRulesClient
+        initialRules={[]}
+        repositories={[{ id: "repo-1", fullName: "org/repo-a" }]}
+        initialSuggestions={[suggestion]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Refresh Suggestions" }));
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/triage/pattern-suggestions",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(await screen.findByText("SEC_OTHER_RULE")).toBeInTheDocument();
+
+    const confirmButtons = screen.getAllByRole("button", { name: "Confirm Suppression" });
+    await user.click(confirmButtons[0]!);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/triage/pattern-suggestions",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    expect(await screen.findByText("Confirmed suggestion rule")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "/api/triage/pattern-suggestions",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    vi.unstubAllGlobals();
+  });
 });

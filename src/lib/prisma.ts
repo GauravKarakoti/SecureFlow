@@ -14,6 +14,11 @@ import { decryptFinding, decryptFindings, encryptFinding } from "@/lib/security/
 import { withTenantRlsExtension } from "@/lib/db/tenant-rls";
 
 export { withTenantRlsExtension };
+import {
+  decryptSensitiveFieldSync,
+  encryptSensitiveFieldSync,
+  isSensitiveEnvelopeEncryptionEnabled,
+} from "@/lib/security/sensitive-columns";
 import { prepareChainedAuditCreate, prepareChainedAuditCreateMany } from "@/lib/audit/hash-utils";
 import { env } from "./env";
 
@@ -870,9 +875,76 @@ export function handlePrismaQueryEvent(
   }
 }
 
+function transformRecordSensitiveFields(
+  record: any,
+  fields: readonly string[],
+  mode: "encrypt" | "decrypt",
+): any {
+  if (!record || typeof record !== "object") return record;
+  if (mode === "encrypt" && !isSensitiveEnvelopeEncryptionEnabled()) return record;
+
+  let next: Record<string, unknown> | null = null;
+  for (const field of fields) {
+    const val = record[field];
+    if (typeof val !== "string" || val === "") continue;
+    const transformed =
+      mode === "encrypt" ? encryptSensitiveFieldSync(val) : decryptSensitiveFieldSync(val);
+    if (transformed !== val) {
+      const target: Record<string, unknown> = next ?? { ...(record as Record<string, unknown>) };
+      target[field] = transformed;
+      next = target;
+    }
+  }
+  return next ?? record;
+}
+
+function buildSensitiveModelQueryHooks(fields: readonly string[]) {
+  return {
+    async findUnique({ args, query }: any) {
+      return transformRecordSensitiveFields(await query(args), fields, "decrypt");
+    },
+    async findFirst({ args, query }: any) {
+      return transformRecordSensitiveFields(await query(args), fields, "decrypt");
+    },
+    async findMany({ args, query }: any) {
+      const res = await query(args);
+      return Array.isArray(res)
+        ? res.map((row: any) => transformRecordSensitiveFields(row, fields, "decrypt"))
+        : res;
+    },
+    async create({ args, query }: any) {
+      if (args?.data) {
+        args.data = transformRecordSensitiveFields(args.data, fields, "encrypt");
+      }
+      return transformRecordSensitiveFields(await query(args), fields, "decrypt");
+    },
+    async createMany({ args, query }: any) {
+      if (Array.isArray(args?.data)) {
+        args.data = args.data.map((d: any) => transformRecordSensitiveFields(d, fields, "encrypt"));
+      }
+      return query(args);
+    },
+    async update({ args, query }: any) {
+      if (args?.data) {
+        args.data = transformRecordSensitiveFields(args.data, fields, "encrypt");
+      }
+      return transformRecordSensitiveFields(await query(args), fields, "decrypt");
+    },
+    async upsert({ args, query }: any) {
+      if (args?.create) {
+        args.create = transformRecordSensitiveFields(args.create, fields, "encrypt");
+      }
+      if (args?.update) {
+        args.update = transformRecordSensitiveFields(args.update, fields, "encrypt");
+      }
+      return transformRecordSensitiveFields(await query(args), fields, "decrypt");
+    },
+  };
+}
+
 /**
- * Extends the Prisma Client to transparently encrypt sensitive finding fields
- * on write and decrypt on read (#2016).
+ * Extends the Prisma Client to transparently encrypt sensitive finding snippets,
+ * installation/OAuth tokens, and notification webhooks on write and decrypt on read (#2016, #3259).
  */
 export function withFindingEncryption(client: any): any {
   if (!client || typeof client.$extends !== "function") {
@@ -881,6 +953,9 @@ export function withFindingEncryption(client: any): any {
 
   return client.$extends({
     query: {
+      account: buildSensitiveModelQueryHooks(["access_token", "refresh_token", "id_token"]),
+      user: buildSensitiveModelQueryHooks(["slackWebhookUrl", "chatWebhookUrl", "teamsWebhookUrl"]),
+      outboundWebhook: buildSensitiveModelQueryHooks(["secret"]),
       finding: {
         async findUnique({ args, query }: any) {
           const res = await query(args);

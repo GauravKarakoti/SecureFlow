@@ -22,6 +22,10 @@ import {
   isWebhookDeliveryRecoveryEnabled,
   startWebhookDeliveryRecoveryScheduler,
 } from "../src/lib/webhooks/delivery-recovery";
+import {
+  isAuditCheckpointSchedulerEnabled,
+  startAuditCheckpointScheduler,
+} from "../src/lib/audit/checkpoint-job";
 import express, { type Express } from "express";
 import type { Server } from "http";
 
@@ -106,6 +110,13 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     console.log("🔁 GitHub Webhook Delivery Outage Recovery Scheduler started");
   }
 
+  const stopAuditCheckpointScheduler = isAuditCheckpointSchedulerEnabled()
+    ? startAuditCheckpointScheduler()
+    : null;
+  if (stopAuditCheckpointScheduler) {
+    console.log("🔐 Audit Log Signed Checkpoint Scheduler started");
+  }
+
   const recoveryIntervalMs = (() => {
     const raw = Number(process.env.SCAN_JOB_RECOVERY_INTERVAL_MS);
     return Number.isFinite(raw) && raw > 0 ? raw : 60_000;
@@ -171,6 +182,7 @@ export function startWorkerServer(options: StartWorkerOptions = {}): StartWorker
     () => shutdownTracing(),
     ...(stopIpAllowlistScheduler ? [() => stopIpAllowlistScheduler()] : []),
     ...(stopWebhookRecoveryScheduler ? [() => stopWebhookRecoveryScheduler()] : []),
+    ...(stopAuditCheckpointScheduler ? [() => stopAuditCheckpointScheduler()] : []),
   ];
 
   if (options.setupSignals !== false) {

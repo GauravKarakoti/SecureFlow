@@ -27,9 +27,39 @@ import {
   type RuleConfigWarning,
 } from "@/lib/rules/disable-resolver";
 import { DEFAULT_MAX_LINE_LENGTH, MIN_MAX_LINE_LENGTH } from "./long-line-guard";
+import {
+  locateExpressionStringsInJson,
+  parseGateExpression,
+  type GateExpressionAst,
+} from "./gate-expression";
 
 export { type PolicyScopeRule, type IacExceptionConfig, type RuleConfigWarning };
 export { resolveRuleFamilyOptions };
+
+/** Action taken when a gate expression matches a finding or PR (#3261). */
+export type GateExpressionAction = "BLOCK" | "REVIEW" | "ALLOW";
+
+/** A configured CEL-style gate expression rule in `.secureflow.json` (#3261). */
+export interface GateExpressionRule {
+  id?: string;
+  name?: string;
+  action: GateExpressionAction;
+  expression: string;
+  description?: string;
+  ast?: GateExpressionAst;
+}
+
+/** Validation error reported when loading an invalid gate expression (#3261). */
+export interface GateExpressionError {
+  id?: string;
+  name?: string;
+  expression: string;
+  /** 1-based line number in `.secureflow.json`. */
+  line: number;
+  /** 1-based column number in `.secureflow.json`. */
+  column: number;
+  message: string;
+}
 
 export const SECUREFLOW_CONFIG_FILE = ".secureflow.json";
 
@@ -499,6 +529,10 @@ export interface GateConfig {
   mailArchiveRulesEnabled?: boolean;
   /** Warnings for unknown rule IDs or keys detected when parsing config (#2915). */
   ruleConfigWarnings?: RuleConfigWarning[];
+  /** Optional sandboxed CEL-style gate expression rules (#3261). */
+  expressions?: GateExpressionRule[];
+  /** Validation errors reported when parsing invalid gate expressions (#3261). */
+  expressionErrors?: GateExpressionError[];
   /** Toggle deterministic Jupyter Notebook (.ipynb) secret rules (#2833). Default true. */
   notebookRulesEnabled?: boolean;
   /** Toggle deterministic API collection & HAR security rules (#2836). Default true. */
@@ -593,6 +627,8 @@ export interface GateConfig {
         includePrivateRepos?: boolean;
       };
   presets?: string[] | Record<string, boolean>;
+  /** Minimum similar dismissals required before suggesting a pattern suppression/downgrade (#3264). */
+  dismissalSuggestionThreshold?: number;
   /** Opt-in deterministic codemod autofix settings per repository and per rule (#3263). */
   autofix?: AutofixConfig;
 }
@@ -1639,6 +1675,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
   const noUnicodeAllowPatterns =
     !gate.unicodeAllowPatterns || gate.unicodeAllowPatterns.length === 0;
   const noDisabledRules = !gate.disabledRules || gate.disabledRules.length === 0;
+  // #3261: a config with gate expressions (or invalid expression errors) is not the default gate.
+  const noExpressions = !gate.expressions || gate.expressions.length === 0;
+  const noExpressionErrors = !gate.expressionErrors || gate.expressionErrors.length === 0;
 
   return (
     sameMode &&
@@ -1674,7 +1713,9 @@ export function isDefaultGate(gate?: GateConfig | null): boolean {
     samePathTraversal &&
     sameJwt &&
     noUnicodeAllowPatterns &&
-    noDisabledRules
+    noDisabledRules &&
+    noExpressions &&
+    noExpressionErrors
   );
 }
 
@@ -1725,7 +1766,161 @@ export function formatGateSummaryLine(gate?: GateConfig | null): string | null {
     parts.push(`${policyScopeCount} policy scope${policyScopeCount === 1 ? "" : "s"} active`);
   }
 
+  // #3261: tell the reader that gate expression rules are active.
+  const expressionCount = gate.expressions?.length ?? 0;
+  if (expressionCount > 0) {
+    parts.push(`${expressionCount} expression rule${expressionCount === 1 ? "" : "s"} active`);
+  }
+
   return `Gate: ${parts.join(", ")} (from base branch)`;
+}
+
+function normalizeGateExpressionAction(raw: unknown): GateExpressionAction | null {
+  if (typeof raw !== "string") return null;
+  const upper = raw.trim().toUpperCase().replace(/\s+/g, "_");
+  if (upper === "BLOCK" || upper === "BLOCKED") return "BLOCK";
+  if (upper === "REVIEW" || upper === "REVIEW_REQUIRED") return "REVIEW";
+  if (upper === "ALLOW" || upper === "PASS" || upper === "IGNORE" || upper === "SKIP") {
+    return "ALLOW";
+  }
+  return null;
+}
+
+/**
+ * Formats invalid `.secureflow.json` gate expression errors for Check Run notices (#3261).
+ */
+export function formatGateExpressionErrorsNotice(
+  errors?: readonly GateExpressionError[],
+): string | undefined {
+  if (!errors || errors.length === 0) return undefined;
+  const lines = errors.map((err) => {
+    const label = err.name || err.id;
+    const prefix = label ? `\`${label}\` ` : "";
+    return `- ${prefix}(line ${err.line}, column ${err.column}): ${err.message}`;
+  });
+  return `⚠️ Invalid gate expression(s) in \`${SECUREFLOW_CONFIG_FILE}\`:\n${lines.join("\n")}`;
+}
+
+function parseGateExpressionRules(
+  rawEntries: unknown,
+  rawJson: string,
+): { expressions: GateExpressionRule[]; errors: GateExpressionError[] } {
+  const expressions: GateExpressionRule[] = [];
+  const errors: GateExpressionError[] = [];
+
+  if (rawEntries === undefined || rawEntries === null) {
+    return { expressions, errors };
+  }
+
+  if (!Array.isArray(rawEntries)) {
+    console.warn(`[GateConfig] 'gate.expressions' in ${SECUREFLOW_CONFIG_FILE} must be an array.`);
+    errors.push({
+      expression: "",
+      line: 1,
+      column: 1,
+      message: "'gate.expressions' must be an array",
+    });
+    return { expressions, errors };
+  }
+
+  const occurrences = locateExpressionStringsInJson(rawJson);
+  const usedOccurrenceIndices = new Set<number>();
+
+  const findLocation = (exprValue: string): { line: number; column: number } => {
+    for (let idx = 0; idx < occurrences.length; idx++) {
+      if (!usedOccurrenceIndices.has(idx) && occurrences[idx]!.value === exprValue) {
+        usedOccurrenceIndices.add(idx);
+        return { line: occurrences[idx]!.line, column: occurrences[idx]!.column };
+      }
+    }
+    return { line: 1, column: 1 };
+  };
+
+  for (let i = 0; i < rawEntries.length; i++) {
+    const item = rawEntries[i];
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      console.warn(`[GateConfig] gate.expressions[${i}] must be an object; skipping.`);
+      errors.push({
+        expression: "",
+        line: 1,
+        column: 1,
+        message: `gate.expressions[${i}] must be an object`,
+      });
+      continue;
+    }
+
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : undefined;
+    const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : undefined;
+    const description =
+      typeof obj.description === "string" && obj.description.trim()
+        ? obj.description.trim()
+        : undefined;
+
+    const rawExpr = obj.expression ?? obj.condition ?? obj.when ?? obj.expr;
+    if (typeof rawExpr !== "string") {
+      console.warn(
+        `[GateConfig] gate.expressions[${i}] is missing a string 'expression' field; skipping.`,
+      );
+      errors.push({
+        ...(id ? { id } : {}),
+        ...(name ? { name } : {}),
+        expression: "",
+        line: 1,
+        column: 1,
+        message: `gate.expressions[${i}] is missing a string 'expression' field`,
+      });
+      continue;
+    }
+
+    const loc = findLocation(rawExpr);
+    const parsedExpr = parseGateExpression(rawExpr, {
+      baseLine: loc.line,
+      baseColumn: loc.column,
+    });
+    if (!parsedExpr.ok) {
+      console.warn(
+        `[GateConfig] Invalid gate expression at line ${parsedExpr.error.line}, column ${parsedExpr.error.column}: ${parsedExpr.error.message}`,
+      );
+      errors.push({
+        ...(id ? { id } : {}),
+        ...(name ? { name } : {}),
+        expression: rawExpr,
+        line: parsedExpr.error.line,
+        column: parsedExpr.error.column,
+        message: parsedExpr.error.message,
+      });
+      continue;
+    }
+
+    const action = normalizeGateExpressionAction(
+      obj.action ?? obj.effect ?? obj.verdict ?? "BLOCK",
+    );
+    if (!action) {
+      const msg = `Invalid gate expression action '${String(obj.action)}'; expected BLOCK, REVIEW, or ALLOW`;
+      console.warn(`[GateConfig] ${msg} (line ${loc.line}, column ${loc.column})`);
+      errors.push({
+        ...(id ? { id } : {}),
+        ...(name ? { name } : {}),
+        expression: rawExpr,
+        line: loc.line,
+        column: loc.column,
+        message: msg,
+      });
+      continue;
+    }
+
+    expressions.push({
+      ...(id ? { id } : {}),
+      ...(name ? { name } : {}),
+      action,
+      expression: rawExpr,
+      ...(description ? { description } : {}),
+      ast: parsedExpr.ast,
+    });
+  }
+
+  return { expressions, errors };
 }
 
 function isNotFound(error: unknown): boolean {
@@ -1950,6 +2145,14 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
 
   const paths = parsePathRules(gateObj.paths);
+  const rawExpressions =
+    gateObj.expressions ??
+    (Array.isArray(gateObj.rules) ? gateObj.rules : undefined) ??
+    root.expressions;
+  const { expressions: gateExpressions, errors: gateExpressionErrors } = parseGateExpressionRules(
+    rawExpressions,
+    rawJson,
+  );
   const rawPolicyScopes = root.policyScopes ?? gateObj.policyScopes;
   const { scopes: policyScopes } = parsePolicyScopes(rawPolicyScopes);
 
@@ -3060,6 +3263,30 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawTriageObj =
+    root.triage && typeof root.triage === "object" && !Array.isArray(root.triage)
+      ? (root.triage as Record<string, unknown>)
+      : undefined;
+  const rawSuggestionThreshold =
+    rawTriageObj?.suggestionThreshold ??
+    rawTriageObj?.dismissalSuggestionThreshold ??
+    root.dismissalSuggestionThreshold ??
+    gateObj.dismissalSuggestionThreshold;
+  let dismissalSuggestionThreshold: number | undefined;
+  if (rawSuggestionThreshold !== undefined) {
+    const parsedThreshold =
+      typeof rawSuggestionThreshold === "number"
+        ? Math.floor(rawSuggestionThreshold)
+        : Number(rawSuggestionThreshold);
+    if (Number.isFinite(parsedThreshold) && parsedThreshold >= 2 && parsedThreshold <= 100) {
+      dismissalSuggestionThreshold = parsedThreshold;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid dismissalSuggestionThreshold '${String(rawSuggestionThreshold)}'; ignoring.`,
+      );
+    }
+  }
+
   const rawAutofix = root.autofix ?? gateObj.autofix;
   let autofix: AutofixConfig | undefined;
   if (rawAutofix && typeof rawAutofix === "object" && !Array.isArray(rawAutofix)) {
@@ -3192,6 +3419,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
       : {}),
     ...(mailArchiveRulesEnabled !== undefined ? { mailArchiveRulesEnabled } : {}),
     ...(ruleConfigWarnings !== undefined ? { ruleConfigWarnings } : {}),
+    ...(gateExpressions.length > 0 ? { expressions: gateExpressions } : {}),
+    ...(gateExpressionErrors.length > 0 ? { expressionErrors: gateExpressionErrors } : {}),
     ...(notebookRulesEnabled !== undefined ? { notebookRulesEnabled } : {}),
     ...(apiCollectionHarRulesEnabled !== undefined ? { apiCollectionHarRulesEnabled } : {}),
     ...(piiRulesEnabled !== undefined ? { piiRulesEnabled } : {}),
@@ -3221,8 +3450,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
     ...(postMerge !== undefined ? { postMerge } : {}),
+    ...(dismissalSuggestionThreshold !== undefined ? { dismissalSuggestionThreshold } : {}),
     ...(autofix !== undefined ? { autofix } : {}),
   };
+}
+
+/** Resolves the dismissal pattern suggestion threshold configured in `.secureflow.json` or env (default 3). */
+export function resolveDismissalSuggestionThreshold(config?: GateConfig | null): number {
+  if (
+    typeof config?.dismissalSuggestionThreshold === "number" &&
+    Number.isFinite(config.dismissalSuggestionThreshold) &&
+    config.dismissalSuggestionThreshold >= 2
+  ) {
+    return Math.floor(config.dismissalSuggestionThreshold);
+  }
+  const envVal = Number(process.env.SECUREFLOW_DISMISSAL_SUGGESTION_THRESHOLD);
+  return Number.isFinite(envVal) && envVal >= 2 ? Math.floor(envVal) : 3;
 }
 
 export const DEFAULT_AUTOFIX_LABELS: readonly string[] = ["security", "secureflow-autofix"];

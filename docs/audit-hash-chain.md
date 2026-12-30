@@ -24,3 +24,7 @@ The Prisma schema migration (`prisma/migrations/20261113075052/migration.sql`) a
   - Seal a purely unchained table in chronological order: `npm run audit:backfill -- --apply`
   - Re-anchor a mixed table (legacy unchained rows + newer chained rows) into a single unbroken chain from genesis: `npm run audit:backfill -- --apply --rechain-all`
   - Re-verify the sealed chain: `npm run audit:verify`
+
+## External Signed Checkpoints & Offline Verification
+
+To defend against an attacker with direct database write access rewriting the entire chain, see [Signed Audit Checkpoints & Offline Verification](./audit-signed-checkpoints.md) (`npm run audit:checkpoint` and `npm run audit:verify-export`).
