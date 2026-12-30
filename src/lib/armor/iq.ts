@@ -10,7 +10,11 @@ import type {
   GateLevel,
   GatePathRule,
 } from "@/lib/scanner/gate-config";
-import { DEFAULT_GATE_CONFIG, DEFAULT_RISK_GATE_BLOCK_SCORE, DEFAULT_RISK_GATE_REVIEW_SCORE } from "@/lib/scanner/gate-config";
+import {
+  DEFAULT_GATE_CONFIG,
+  DEFAULT_RISK_GATE_BLOCK_SCORE,
+  DEFAULT_RISK_GATE_REVIEW_SCORE,
+} from "@/lib/scanner/gate-config";
 import {
   evaluateGateExpressionAst,
   GateExpressionTimeoutError,

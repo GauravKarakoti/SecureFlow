@@ -77,7 +77,6 @@ export function evaluateSlaEscalation(input: {
     slaMinutes,
     remainingMinutes,
     targetChannel,
-    shouldPageOnCall:
-      input.escalationLevel === "SEV1" || slaStatus === "BREACHED_ESCALATE",
+    shouldPageOnCall: input.escalationLevel === "SEV1" || slaStatus === "BREACHED_ESCALATE",
   };
 }

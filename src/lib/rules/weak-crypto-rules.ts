@@ -671,9 +671,6 @@ export function runWeakCryptoRules(
 import { analyzeCryptoHardening } from "./crypto-hardening";
 export { analyzeCryptoHardening } from "./crypto-hardening";
 
-export function runCryptoHardeningRules(
-  files: FileChange[],
-  repositoryId?: string,
-): ScanFinding[] {
+export function runCryptoHardeningRules(files: FileChange[], repositoryId?: string): ScanFinding[] {
   return analyzeCryptoHardening(files, repositoryId);
 }

@@ -13,7 +13,11 @@
     }
   },
   "permissions": ["storage", "activeTab"],
-  "host_permissions": ["https://github.com/*/*", "https://www.secureflow.cv/*", "https://www.secure-flow-six.vercel.app/*"],
+  "host_permissions": [
+    "https://github.com/*/*",
+    "https://www.secureflow.cv/*",
+    "https://www.secure-flow-six.vercel.app/*"
+  ],
   "optional_host_permissions": ["https://*/*", "http://localhost/*"],
   "background": {
     "scripts": ["background.js"],

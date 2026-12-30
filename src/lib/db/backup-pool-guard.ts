@@ -15,10 +15,7 @@ export interface BackupManifest {
 }
 
 export type ManifestFailureCode =
-  | "EMPTY_MANIFEST"
-  | "MISSING_METADATA"
-  | "SCHEMA_VERSION_MISMATCH"
-  | "CHUNK_CHECKSUM_MISMATCH";
+  "EMPTY_MANIFEST" | "MISSING_METADATA" | "SCHEMA_VERSION_MISMATCH" | "CHUNK_CHECKSUM_MISMATCH";
 
 export interface BackupManifestVerificationResult {
   valid: boolean;
@@ -58,10 +55,7 @@ export function verifyBackupManifestIntegrity(
     failureCodes.push("MISSING_METADATA");
   }
 
-  if (
-    options.expectedSchemaVersion &&
-    manifest.schemaVersion !== options.expectedSchemaVersion
-  ) {
+  if (options.expectedSchemaVersion && manifest.schemaVersion !== options.expectedSchemaVersion) {
     failureCodes.push("SCHEMA_VERSION_MISMATCH");
   }
 
@@ -77,9 +71,7 @@ export function verifyBackupManifestIntegrity(
 
   let verifiedChunks = 0;
   for (const chunk of manifest.chunks) {
-    const actualSha256 = createHash("sha256")
-      .update(chunk.actualContent)
-      .digest("hex");
+    const actualSha256 = createHash("sha256").update(chunk.actualContent).digest("hex");
     if (actualSha256.toLowerCase() !== chunk.expectedSha256.trim().toLowerCase()) {
       corruptedChunkIds.push(chunk.chunkId);
     } else {
@@ -151,8 +143,7 @@ export function verifyBackupManifestWithRootHash(
 } {
   const base = verifyBackupManifestIntegrity(manifest, options);
   const computedRootDigest = computeBackupManifestRootDigest(manifest);
-  const rootDigestMatches =
-    computedRootDigest === expectedRootDigest.trim().toLowerCase();
+  const rootDigestMatches = computedRootDigest === expectedRootDigest.trim().toLowerCase();
   return {
     ...base,
     valid: base.valid && rootDigestMatches,

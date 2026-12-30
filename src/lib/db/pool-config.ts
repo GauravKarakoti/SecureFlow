@@ -31,10 +31,7 @@
  */
 
 /** Pool size used when `DB_POOL_MAX` is unset or unusable. */
-import {
-  evaluatePoolSaturationGuard,
-  type PoolSaturationEvaluation,
-} from "./backup-pool-guard";
+import { evaluatePoolSaturationGuard, type PoolSaturationEvaluation } from "./backup-pool-guard";
 import {
   evaluatePoolAdmission,
   type PoolAdmissionDecision,

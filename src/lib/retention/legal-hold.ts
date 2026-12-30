@@ -7,10 +7,7 @@
  */
 
 export type ComplianceFloorFramework = "SOC2" | "HIPAA" | "PCI_DSS" | "ISO27001";
-import {
-  resolveActiveHoldTargets,
-  type ScopedLegalHold,
-} from "./hold-purge-guard";
+import { resolveActiveHoldTargets, type ScopedLegalHold } from "./hold-purge-guard";
 
 export const FRAMEWORK_MIN_RETENTION_DAYS: Record<ComplianceFloorFramework, number> = {
   SOC2: 365,

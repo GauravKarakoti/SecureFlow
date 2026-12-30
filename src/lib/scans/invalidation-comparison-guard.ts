@@ -1,8 +1,5 @@
 export type EpochInvalidationReason =
-  | "RULE_VERSION_CHANGED"
-  | "POLICY_HASH_CHANGED"
-  | "SHA_MISMATCH"
-  | "TARGET_BRANCH_CHANGED";
+  "RULE_VERSION_CHANGED" | "POLICY_HASH_CHANGED" | "SHA_MISMATCH" | "TARGET_BRANCH_CHANGED";
 
 export interface ScanEpochTuple {
   commitSha: string;

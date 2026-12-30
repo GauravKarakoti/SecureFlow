@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
   },
 
   // Trace Prisma client artifacts into the standalone output
-   outputFileTracingIncludes: {
+  outputFileTracingIncludes: {
     "/*": [
       "./node_modules/.prisma/client/**/*",
       // Read at runtime; tracing is disabled at the call site in offline-advisory-matcher.

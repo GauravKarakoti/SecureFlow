@@ -64,8 +64,7 @@ export function scoreAggregatedIocConfidence(
     totalWeight += weight;
   }
 
-  const weightedConfidence =
-    totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
+  const weightedConfidence = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
 
   let verdict: "BLOCK" | "REVIEW" | "IGNORE" = "IGNORE";
   if (weightedConfidence >= 75) verdict = "BLOCK";

@@ -32,7 +32,13 @@ import {
 } from "./rotation-urgency";
 import { MAX_ROTATION_NOTE_LENGTH } from "./secret-rotation.shared";
 
-export { MIN_ROTATION_NOTE_LENGTH, MAX_ROTATION_NOTE_LENGTH, getRotationState, type RotationState, type RotationStateInput} from "./secret-rotation.shared"
+export {
+  MIN_ROTATION_NOTE_LENGTH,
+  MAX_ROTATION_NOTE_LENGTH,
+  getRotationState,
+  type RotationState,
+  type RotationStateInput,
+} from "./secret-rotation.shared";
 
 /**
  * Remove secret-like values from a free-text note. Applied before the note is

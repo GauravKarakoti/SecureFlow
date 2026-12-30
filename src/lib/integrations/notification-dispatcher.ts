@@ -24,10 +24,7 @@ import {
   type ProviderCircuitBreaker,
   validateProviderPayload,
 } from "./provider-circuit-breaker";
-import {
-  guardChatProviderPayload,
-  type ChatProviderKind,
-} from "./circuit-payload-guard";
+import { guardChatProviderPayload, type ChatProviderKind } from "./circuit-payload-guard";
 
 export const NOTIFICATION_DEDUPE_TTL_SECONDS = 86_400; // 24 hours
 export const NOTIFICATION_DEDUPE_PREFIX = "notification:scan:blocked:";

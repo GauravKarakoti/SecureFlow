@@ -5,12 +5,7 @@ import {
 } from "./urgency-rewrite-verifier";
 
 export type SecretProviderCategory =
-  | "CLOUD_IAM"
-  | "PAYMENT_KEY"
-  | "SIGNING_KEY"
-  | "CI_CD_TOKEN"
-  | "READ_ONLY_TOKEN"
-  | "GENERIC";
+  "CLOUD_IAM" | "PAYMENT_KEY" | "SIGNING_KEY" | "CI_CD_TOKEN" | "READ_ONLY_TOKEN" | "GENERIC";
 
 export type RotationUrgencyTier = "IMMEDIATE" | "URGENT" | "STANDARD" | "ROTATED";
 

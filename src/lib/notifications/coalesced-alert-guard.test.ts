@@ -21,7 +21,7 @@ describe("coalesced-alert-guard", () => {
       ],
       channels,
       coalescer,
-      t0
+      t0,
     );
     expect(first.dispatched).toHaveLength(1);
 
@@ -38,7 +38,7 @@ describe("coalesced-alert-guard", () => {
       ],
       channels,
       coalescer,
-      t0 + 10_000
+      t0 + 10_000,
     );
     expect(dup.dispatched).toHaveLength(0);
     expect(dup.coalescedCount).toBe(1);
@@ -56,7 +56,7 @@ describe("coalesced-alert-guard", () => {
       ],
       channels,
       coalescer,
-      t0 + 20_000
+      t0 + 20_000,
     );
     expect(escalated.dispatched).toHaveLength(1);
     expect(escalated.dispatched[0].coalesceReason).toBe("SEVERITY_ESCALATED");

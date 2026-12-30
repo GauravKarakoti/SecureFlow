@@ -64,7 +64,7 @@ describe("drift-promotion-guard", () => {
         candidateFindings: candidate,
       },
       [{ reviewerId: "alice", approvedAtMs: now - 1000 }],
-      { requiredApprovals: 2, nowMs: now }
+      { requiredApprovals: 2, nowMs: now },
     );
     expect(blockedCrit.quorum.allowed).toBe(false);
     expect(blockedCrit.quorum.reasons).toEqual(["PROMOTION_BLOCKED_CRITICAL", "QUORUM_NOT_MET"]);
@@ -80,7 +80,7 @@ describe("drift-promotion-guard", () => {
         { reviewerId: "alice", approvedAtMs: now - 1000 },
         { reviewerId: "bob", approvedAtMs: now - 500 },
       ],
-      { requiredApprovals: 2, nowMs: now }
+      { requiredApprovals: 2, nowMs: now },
     );
     expect(approved.quorum.allowed).toBe(true);
     expect(approved.approved).toBe(true);

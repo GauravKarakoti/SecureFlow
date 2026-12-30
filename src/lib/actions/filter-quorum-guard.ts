@@ -21,9 +21,7 @@ export interface BoundedSavedViewFilters {
 }
 
 export type TriageQuorumRejectionCode =
-  | "SELF_APPROVAL_FORBIDDEN"
-  | "INSUFFICIENT_APPROVER_ROLE"
-  | "MISSING_ACTORS";
+  "SELF_APPROVAL_FORBIDDEN" | "INSUFFICIENT_APPROVER_ROLE" | "MISSING_ACTORS";
 
 export interface TriageApprovalQuorumInput {
   requesterId: string;
@@ -41,20 +39,8 @@ export interface TriageApprovalQuorumResult {
 
 const ALLOWED_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]);
 const ALLOWED_CONFIDENCE = new Set(["HIGH", "MEDIUM", "LOW"]);
-const ALLOWED_STATUSES = new Set([
-  "OPEN",
-  "DISMISSED",
-  "RESOLVED",
-  "FALSE_POSITIVE",
-  "IGNORED",
-]);
-const ALLOWED_SORTS = new Set([
-  "newest",
-  "oldest",
-  "severity",
-  "severity_desc",
-  "severity_asc",
-]);
+const ALLOWED_STATUSES = new Set(["OPEN", "DISMISSED", "RESOLVED", "FALSE_POSITIVE", "IGNORED"]);
+const ALLOWED_SORTS = new Set(["newest", "oldest", "severity", "severity_desc", "severity_asc"]);
 const QUORUM_SENSITIVE_SEVERITIES = new Set(["CRITICAL", "HIGH"]);
 const QUORUM_DISMISS_STATUSES = new Set(["DISMISSED", "FALSE_POSITIVE", "IGNORED"]);
 const ELIGIBLE_APPROVER_ROLES = new Set(["OWNER", "ADMIN", "TRIAGER"]);

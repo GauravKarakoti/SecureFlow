@@ -37,7 +37,10 @@ const SEV_RANK: Record<IncidentEscalationLevel, number> = {
   SEV1: 4,
 };
 
-function maxSeverity(a: IncidentEscalationLevel, b: IncidentEscalationLevel): IncidentEscalationLevel {
+function maxSeverity(
+  a: IncidentEscalationLevel,
+  b: IncidentEscalationLevel,
+): IncidentEscalationLevel {
   return SEV_RANK[a] >= SEV_RANK[b] ? a : b;
 }
 
@@ -57,10 +60,7 @@ export function correlateCrossRepoIncidents(
   const multiRepoThreshold = Math.max(2, options.multiRepoUpgradeThreshold ?? 3);
   const prodTierThreshold = Math.max(1, options.prodTierUpgradeThreshold ?? 2);
 
-  const clustersMap = new Map<
-    string,
-    { repos: Set<string>; tiers: Set<string>; count: number }
-  >();
+  const clustersMap = new Map<string, { repos: Set<string>; tiers: Set<string>; count: number }>();
 
   for (const f of findings) {
     const key = (f.indicatorKey?.trim() || f.type.trim() || "UNKNOWN").toUpperCase();
@@ -83,7 +83,11 @@ export function correlateCrossRepoIncidents(
       affectedProdTiers: Array.from(data.tiers).sort(),
       findingCount: data.count,
     }))
-    .sort((a, b) => b.affectedRepos.length - a.affectedRepos.length || a.indicatorKey.localeCompare(b.indicatorKey));
+    .sort(
+      (a, b) =>
+        b.affectedRepos.length - a.affectedRepos.length ||
+        a.indicatorKey.localeCompare(b.indicatorKey),
+    );
 
   let upgradedEscalationLevel = baseAssessment.escalationLevel;
   const upgradeReasons: string[] = [];

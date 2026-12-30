@@ -1,7 +1,8 @@
 export interface IfMatchEvaluationResult {
   satisfied: boolean;
   statusCode: 200 | 412 | 428;
-  reason: "MATCHED" | "WILDCARD_MATCH" | "MISSING_IF_MATCH" | "WEAK_ETAG_REJECTED" | "ETAG_MISMATCH";
+  reason:
+    "MATCHED" | "WILDCARD_MATCH" | "MISSING_IF_MATCH" | "WEAK_ETAG_REJECTED" | "ETAG_MISMATCH";
 }
 
 const DEFAULT_AUTH_VARY_HEADERS = ["Accept-Encoding", "Authorization", "Cookie"] as const;
@@ -36,7 +37,10 @@ export function evaluateIfMatchPrecondition(input: {
   }
 
   const currentNorm = stripQuotes(input.currentStrongEtag.replace(/^W\//i, ""));
-  const candidates = raw.split(",").map((t) => t.trim()).filter(Boolean);
+  const candidates = raw
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
   let sawWeak = false;
 
   for (const candidate of candidates) {

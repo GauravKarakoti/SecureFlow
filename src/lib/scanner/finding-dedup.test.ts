@@ -69,7 +69,7 @@ describe("finding-dedup (#2439)", () => {
       groupsMerged: 1,
     });
     expect(result.findings[0]?.severity).toBe("CRITICAL");
-    expect(result.findings[0]?.confidence).toBe('HIGH');
+    expect(result.findings[0]?.confidence).toBe("HIGH");
     expect(result.findings[0]?.remediation).toBe("Use parameterized queries");
     expect(result.findings[0]?.complianceTags).toEqual(["SOC2-CC6", "PCI-6.2"]);
   });
@@ -263,7 +263,7 @@ describe("finding-dedup (#2439)", () => {
         fileLocation: "db.ts",
         lineStart: 10,
         severity: "LOW",
-        confidence: 'HIGH',
+        confidence: "HIGH",
         codeSnippet: "a",
       });
       const highSevLowerConf = makeFinding({
@@ -271,7 +271,7 @@ describe("finding-dedup (#2439)", () => {
         fileLocation: "db.ts",
         lineStart: 12,
         severity: "HIGH",
-        confidence: 'MEDIUM',
+        confidence: "MEDIUM",
         codeSnippet: "b",
       });
       const highSevHigherConf = makeFinding({
@@ -279,7 +279,7 @@ describe("finding-dedup (#2439)", () => {
         fileLocation: "db.ts",
         lineStart: 13,
         severity: "HIGH",
-        confidence: 'HIGH',
+        confidence: "HIGH",
         explanation: "Use bound SQL parameters.",
         codeSnippet: "c",
       });
@@ -291,7 +291,7 @@ describe("finding-dedup (#2439)", () => {
       expect(res1.findings).toHaveLength(1);
       expect(res2.findings).toHaveLength(1);
       expect(res1.findings[0]?.severity).toBe("HIGH");
-      expect(res1.findings[0]?.confidence).toBe('HIGH');
+      expect(res1.findings[0]?.confidence).toBe("HIGH");
       expect(res1.findings[0]?.lineStart).toBe(13);
       expect(res2.findings[0]?.lineStart).toBe(13);
 
@@ -395,7 +395,7 @@ describe("finding-dedup (#2439)", () => {
     expect(out.findings[0]?.cwe).toBe(resolvedCwe);
     expect(out.findings[0]?.explanation).toBe("Keep primary explanation");
     expect(out.findings[0]?.remediation).toBe("Use prepared statements");
-    expect(out.findings[0]?.confidence).toBe('LOW');
+    expect(out.findings[0]?.confidence).toBe("LOW");
     expect(out.findings[0]?.complianceTags).toBeUndefined();
   });
 });

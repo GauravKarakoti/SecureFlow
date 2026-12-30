@@ -9,11 +9,7 @@ export interface BreakglassPolicyInput {
 }
 
 export type BreakglassAuditCode =
-  | "VALID"
-  | "MISSING_TICKET_ID"
-  | "INSUFFICIENT_REASON"
-  | "EXPIRED"
-  | "TTL_EXCEEDS_MAX";
+  "VALID" | "MISSING_TICKET_ID" | "INSUFFICIENT_REASON" | "EXPIRED" | "TTL_EXCEEDS_MAX";
 
 export interface BreakglassAuditResult {
   valid: boolean;

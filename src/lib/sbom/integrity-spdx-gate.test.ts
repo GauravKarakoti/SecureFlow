@@ -1,13 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  auditLockfileSha512Coverage,
-  validateSriIntegrityHash,
-} from "./integrity-spdx-gate";
-import {
-  auditPackageLockSha512Coverage,
-  verifyPackageLockIntegrity,
-} from "./lockfile-integrity";
+import { auditLockfileSha512Coverage, validateSriIntegrityHash } from "./integrity-spdx-gate";
+import { auditPackageLockSha512Coverage, verifyPackageLockIntegrity } from "./lockfile-integrity";
 import { gateSbomReleasePolicy, PERMISSIVE_ONLY_POLICY } from "./spdx-license-policy";
 
 function makeSha512Sri(seed: string): string {
@@ -22,7 +16,9 @@ describe("lockfile SHA-512 integrity-hash auditor & copyleft SPDX license-compat
     expect(valid.meetsSha512Policy).toBe(true);
     expect(valid.isWeak).toBe(false);
 
-    const weak = validateSriIntegrityHash(`sha1-${createHash("sha1").update("x").digest("base64")}`);
+    const weak = validateSriIntegrityHash(
+      `sha1-${createHash("sha1").update("x").digest("base64")}`,
+    );
     expect(weak.validFormat).toBe(true);
     expect(weak.isWeak).toBe(true);
     expect(weak.meetsSha512Policy).toBe(false);

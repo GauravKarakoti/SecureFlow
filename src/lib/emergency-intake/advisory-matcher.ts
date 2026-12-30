@@ -1,10 +1,7 @@
 /**
  * P0 zero-day advisory parser & affected-SBOM blast-radius matcher (#2869).
  */
-import {
-  redactIntakePiiAndSecrets,
-  type IntakeRedactionResult,
-} from "./intake-confidence-guard";
+import { redactIntakePiiAndSecrets, type IntakeRedactionResult } from "./intake-confidence-guard";
 
 export interface EmergencyAdvisory {
   advisoryId: string;
@@ -33,7 +30,11 @@ export interface BlastRadiusImpact {
 }
 
 export function parseSemverTuple(version: string): [number, number, number] | null {
-  const clean = version.trim().replace(/^[v^~]/, "").split("-")[0] ?? "";
+  const clean =
+    version
+      .trim()
+      .replace(/^[v^~]/, "")
+      .split("-")[0] ?? "";
   const match = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(clean);
   if (!match) return null;
   return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
@@ -76,7 +77,8 @@ export function parseP0AdvisoryPayload(raw: unknown): EmergencyAdvisory | null {
   const obj = raw as Record<string, unknown>;
   const advisoryId = typeof obj.advisoryId === "string" ? obj.advisoryId.trim() : "";
   const ecosystem = typeof obj.ecosystem === "string" ? obj.ecosystem.trim().toLowerCase() : "";
-  const packageName = typeof obj.packageName === "string" ? obj.packageName.trim().toLowerCase() : "";
+  const packageName =
+    typeof obj.packageName === "string" ? obj.packageName.trim().toLowerCase() : "";
   const affectedRange = typeof obj.affectedRange === "string" ? obj.affectedRange.trim() : "";
 
   if (!advisoryId || !ecosystem || !packageName || !affectedRange) {
@@ -128,9 +130,7 @@ export function matchAdvisoryBlastRadius(
   }
 
   return impacts.sort(
-    (a, b) =>
-      b.exposureScore - a.exposureScore ||
-      a.repositoryName.localeCompare(b.repositoryName),
+    (a, b) => b.exposureScore - a.exposureScore || a.repositoryName.localeCompare(b.repositoryName),
   );
 }
 

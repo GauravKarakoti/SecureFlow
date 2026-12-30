@@ -43,9 +43,7 @@ const THRESHOLD_MIN_RANK: Record<CliFailOnThreshold, number> = {
   none: 99,
 };
 
-export function normalizeFailOnThreshold(
-  raw: string | null | undefined,
-): CliFailOnThreshold {
+export function normalizeFailOnThreshold(raw: string | null | undefined): CliFailOnThreshold {
   const norm = (raw ?? "high").trim().toLowerCase();
   if (
     norm === "critical" ||
@@ -110,11 +108,7 @@ export function buildCliSarifReport(input: {
     }
     const sev = String(f.severity ?? "MEDIUM").toUpperCase();
     const level =
-      sev === "CRITICAL" || sev === "HIGH"
-        ? "error"
-        : sev === "MEDIUM"
-          ? "warning"
-          : "note";
+      sev === "CRITICAL" || sev === "HIGH" ? "error" : sev === "MEDIUM" ? "warning" : "note";
     const uri = (f.fileLocation ?? f.file ?? "unknown").replace(/\\/g, "/");
     const startLine = Math.max(1, Math.floor(f.lineStart ?? f.line ?? 1));
     const fp = f.dynamicFingerprint ?? f.fingerprint;

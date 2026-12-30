@@ -168,9 +168,7 @@ export function verifyPackageLockIntegrity(content: string): LockfileIntegrityRe
 /**
  * Audits all resolved packages in a `package-lock.json` string for SHA-512 SRI coverage.
  */
-export function auditPackageLockSha512Coverage(
-  content: string,
-): LockfileEntryIntegrityAudit {
+export function auditPackageLockSha512Coverage(content: string): LockfileEntryIntegrityAudit {
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(content) as Record<string, unknown>;

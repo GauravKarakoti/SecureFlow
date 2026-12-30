@@ -67,7 +67,10 @@ function doesGlobShadow(broaderRaw: string, narrowerRaw: string): boolean {
   return false;
 }
 
-function samePolicyAndCategory(a: SuppressionRuleAuditCandidate, b: SuppressionRuleAuditCandidate): boolean {
+function samePolicyAndCategory(
+  a: SuppressionRuleAuditCandidate,
+  b: SuppressionRuleAuditCandidate,
+): boolean {
   const polA = (a.matchPolicy ?? "*").trim().toLowerCase();
   const polB = (b.matchPolicy ?? "*").trim().toLowerCase();
   const catA = (a.matchCategory ?? "*").trim().toLowerCase();

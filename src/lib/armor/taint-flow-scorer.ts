@@ -52,13 +52,7 @@ export function scoreTaintFinding(finding: ScanFinding): TaintFlowScore {
 
   const score = Math.min(100, Math.max(0, raw));
   const priorityTier: TaintFlowScore["priorityTier"] =
-    score >= 85
-      ? "P0_CRITICAL"
-      : score >= 65
-        ? "P1_HIGH"
-        : score >= 40
-          ? "P2_MEDIUM"
-          : "P3_LOW";
+    score >= 85 ? "P0_CRITICAL" : score >= 65 ? "P1_HIGH" : score >= 40 ? "P2_MEDIUM" : "P3_LOW";
 
   return {
     score,
@@ -74,9 +68,7 @@ export function scoreTaintFinding(finding: ScanFinding): TaintFlowScore {
   };
 }
 
-export function rankTaintFindings(
-  findings: readonly ScanFinding[],
-): ScoredTaintFinding[] {
+export function rankTaintFindings(findings: readonly ScanFinding[]): ScoredTaintFinding[] {
   return findings
     .map((f) => ({
       ...f,

@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.3",
+  "fingerprintVersion": "1.0.4",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -2093,13 +2093,6 @@
       "virtualPath": "src/utils/loader.ts",
       "findings": [
         {
-          "type": "obfuscation-encoded-eval",
-          "lineStart": null,
-          "matchedSignatures": [],
-          "fingerprint": "e84fc057029ffacf4c67b3e1c5816c58bc8e1408fd9e1b5a4ce3ebc6e7b933ec",
-          "dynamicFingerprint": null
-        },
-        {
           "type": "Obfuscation / Decode-and-Execute",
           "lineStart": 1,
           "matchedSignatures": [
@@ -2164,13 +2157,6 @@
       "source": "inline:unicode",
       "virtualPath": "src/auth/check.ts",
       "findings": [
-        {
-          "type": "unicode-bidi-override",
-          "lineStart": null,
-          "matchedSignatures": [],
-          "fingerprint": "4e3846a2ad4a22f466bfe0b962a6f7b6003aec80f72346da169be11df25cb866",
-          "dynamicFingerprint": null
-        },
         {
           "type": "Trojan Source (Bidi Override)",
           "lineStart": 1,

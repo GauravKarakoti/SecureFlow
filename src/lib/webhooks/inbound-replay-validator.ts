@@ -5,10 +5,7 @@
 import type { WebhookReplayNonceWindow } from "./rotation-replay-guard";
 
 export type InboundRejectionCode =
-  | "PAYLOAD_TOO_LARGE"
-  | "MISSING_DELIVERY_ID"
-  | "STALE_TIMESTAMP"
-  | "REPLAY_DETECTED";
+  "PAYLOAD_TOO_LARGE" | "MISSING_DELIVERY_ID" | "STALE_TIMESTAMP" | "REPLAY_DETECTED";
 
 export interface InboundEnvelopeValidationInput {
   payloadBytes: number;
@@ -64,7 +61,11 @@ export function validateInboundWebhookEnvelope(
   }
 
   let skewSeconds: number | null = null;
-  if (input.timestampHeader !== undefined && input.timestampHeader !== null && input.timestampHeader !== "") {
+  if (
+    input.timestampHeader !== undefined &&
+    input.timestampHeader !== null &&
+    input.timestampHeader !== ""
+  ) {
     const tsMs = parseTimestampMs(input.timestampHeader);
     const nowMs = input.nowMs ?? Date.now();
     const maxSkew = input.maxSkewSeconds ?? 300;

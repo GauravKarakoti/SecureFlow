@@ -54,9 +54,7 @@ export function evaluateShadowBlastRadius(
   const warnToBlockRate = Number((report.flips.warnToBlock / report.totalScans).toFixed(4));
 
   const rawScore =
-    Math.max(0, report.netBlockRateDelta) * 140 +
-    passToBlockRate * 120 +
-    warnToBlockRate * 60;
+    Math.max(0, report.netBlockRateDelta) * 140 + passToBlockRate * 120 + warnToBlockRate * 60;
   const blastRadiusScore = Math.min(100, Math.round(rawScore));
   const topTriggeringRuleId = report.topNewlyTriggeredRules[0]?.ruleId ?? null;
 
@@ -78,12 +76,18 @@ export function evaluateShadowBlastRadius(
   }
 
   let verdict: ShadowBlastVerdict = "SAFE";
-  if (reasons.length >= 2 || report.netBlockRateDelta > maxNetBlockRateDelta * 1.5 || passToBlockRate > maxPassToBlockRate * 1.5) {
+  if (
+    reasons.length >= 2 ||
+    report.netBlockRateDelta > maxNetBlockRateDelta * 1.5 ||
+    passToBlockRate > maxPassToBlockRate * 1.5
+  ) {
     verdict = "BLOCK_ROLLOUT";
   } else if (reasons.length === 1 || blastRadiusScore >= 35) {
     verdict = "CAUTION";
     if (reasons.length === 0) {
-      reasons.push(`Moderate blast radius score (${blastRadiusScore}/100); monitor shadow telemetry before enforcing.`);
+      reasons.push(
+        `Moderate blast radius score (${blastRadiusScore}/100); monitor shadow telemetry before enforcing.`,
+      );
     }
   } else {
     reasons.push("Shadow rollout simulation stays within block-rate & PASS->BLOCK budgets.");
@@ -100,10 +104,7 @@ export function evaluateShadowBlastRadius(
 
 export type PolicyEffectivenessStatus = "noisy" | "inactive" | "healthy";
 export type PolicyRolloutRecommendation =
-  | "PROMOTE_TO_BLOCK"
-  | "KEEP_SHADOW"
-  | "TUNE_NOISY_RULE"
-  | "MONITOR_INACTIVE";
+  "PROMOTE_TO_BLOCK" | "KEEP_SHADOW" | "TUNE_NOISY_RULE" | "MONITOR_INACTIVE";
 
 export interface PolicyFpEffectivenessInput {
   totalFindings: number;

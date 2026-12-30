@@ -6,10 +6,7 @@ import {
   type PurgeCandidateRecord,
   type RetainedCandidate,
 } from "./legal-hold";
-import {
-  signPurgeReceiptHmac,
-  verifyPurgeReceiptHmac,
-} from "./hold-purge-guard";
+import { signPurgeReceiptHmac, verifyPurgeReceiptHmac } from "./hold-purge-guard";
 
 export interface CryptographicPurgeReceipt {
   schemaVersion: "1.0.0";
@@ -24,8 +21,9 @@ export interface CryptographicPurgeReceipt {
   frameworks: string[];
 }
 
-export interface StagedPurgePlan<T extends PurgeCandidateRecord = PurgeCandidateRecord>
-  extends LegalHoldPartitionResult<T> {
+export interface StagedPurgePlan<
+  T extends PurgeCandidateRecord = PurgeCandidateRecord,
+> extends LegalHoldPartitionResult<T> {
   heldByLegalHold: Array<RetainedCandidate<T>>;
   otherRetained: Array<RetainedCandidate<T>>;
   receipt: CryptographicPurgeReceipt;
@@ -113,8 +111,9 @@ export function verifyPurgeReceipt(receipt: CryptographicPurgeReceipt): boolean 
   return expected === receipt.receiptHash && receipt.purgedCount === receipt.purgedRecordIds.length;
 }
 
-export interface SignedStagedPurgePlan<T extends PurgeCandidateRecord = PurgeCandidateRecord>
-  extends StagedPurgePlan<T> {
+export interface SignedStagedPurgePlan<
+  T extends PurgeCandidateRecord = PurgeCandidateRecord,
+> extends StagedPurgePlan<T> {
   signature: string;
 }
 

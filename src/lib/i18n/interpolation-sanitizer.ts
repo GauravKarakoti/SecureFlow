@@ -118,11 +118,7 @@ export function auditAllLocalesAgainstBase(
     missingKeys.sort();
     extraKeys.sort();
 
-    if (
-      missingKeys.length > 0 ||
-      extraKeys.length > 0 ||
-      placeholderMismatches.length > 0
-    ) {
+    if (missingKeys.length > 0 || extraKeys.length > 0 || placeholderMismatches.length > 0) {
       locales.push({
         locale,
         missingKeys,

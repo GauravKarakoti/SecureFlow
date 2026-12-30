@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  auditRuleDisableConflicts,
-  evaluateRuleExecutionBudget,
-} from "./budget-override-auditor";
+import { auditRuleDisableConflicts, evaluateRuleExecutionBudget } from "./budget-override-auditor";
 import { runDeterministicRulesWithGuard } from "./rule-guard";
 import { auditRuleConfigOverrides } from "./disable-resolver";
 

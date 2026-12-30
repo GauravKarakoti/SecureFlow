@@ -111,7 +111,9 @@ export function withErrorHandler<Args extends unknown[], Result>(
         typeof (result as { headers: { set: unknown } }).headers.set === "function"
       ) {
         applySecurityHeaders(
-          result as { headers: { get?(n: string): string | null; set(n: string, v: string): void } },
+          result as {
+            headers: { get?(n: string): string | null; set(n: string, v: string): void };
+          },
           { profile: "api" },
         );
       }

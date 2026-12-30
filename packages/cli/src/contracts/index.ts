@@ -5740,7 +5740,7 @@ export const DETERMINISTIC_RULE_REGISTRY: readonly RuleRegistryEntry[] = [
       "rules.dockerAuth: false",
       "dockerAuthRulesEnabled: false",
     ],
-        description:
+    description:
       "Parses Docker config.json and Kubernetes .dockerconfigjson auths entries, decodes base64 credentials, reports the registry host with masked credentials, and ignores helper-only (credsStore/credHelpers) files.",
   },
   // ── XML External Entity (XXE) Rules (`src/lib/rules/xxe-rules.ts`) ──────────

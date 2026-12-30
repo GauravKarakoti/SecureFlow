@@ -383,7 +383,7 @@ export function setMailTransport(transport: MailTransport | null): void {
 
 export async function sendEmailWithFailoverAndBounceGuard(
   payload: EmailPayload,
-  options?: Partial<FailoverRouterOptions>
+  options?: Partial<FailoverRouterOptions>,
 ): Promise<FailoverSendResult> {
   const primary = options?.primary ?? getMailTransport();
   const secondary =

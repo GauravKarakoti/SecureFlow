@@ -46,9 +46,7 @@ export type ValidationResult<TBody, TQuery, TParams> =
 /**
  * Convert `URLSearchParams` to a flat record preserving repeated keys as string arrays.
  */
-export function searchParamsToRecord(
-  params: URLSearchParams,
-): Record<string, string | string[]> {
+export function searchParamsToRecord(params: URLSearchParams): Record<string, string | string[]> {
   const record: Record<string, string | string[]> = {};
   for (const key of params.keys()) {
     if (Object.prototype.hasOwnProperty.call(record, key)) continue;
@@ -73,9 +71,7 @@ export function formatZodIssues(
       return {
         location,
         field: `${prefix}${joinedKeys}` || "_root",
-        message: scrubSensitiveData(
-          `Unknown field(s) not allowed in ${location}: ${joinedKeys}`,
-        ),
+        message: scrubSensitiveData(`Unknown field(s) not allowed in ${location}: ${joinedKeys}`),
         code: "unrecognized_keys",
       };
     }
@@ -100,9 +96,7 @@ export function validationErrorResponse(
 ): NextResponse<ValidationErrorResponse> {
   const resolvedMessage =
     message ??
-    (details.length > 0
-      ? details.map((d) => d.message).join("; ")
-      : "Request validation failed");
+    (details.length > 0 ? details.map((d) => d.message).join("; ") : "Request validation failed");
   return NextResponse.json<ValidationErrorResponse>(
     {
       success: false,
@@ -184,11 +178,7 @@ async function readJsonBody(
  * Validate `params`, `query`, and JSON `body` against shared Zod schemas,
  * returning parsed data or a standardized HTTP 400 error with field details (#2546).
  */
-export async function validateRequest<
-  TBody = undefined,
-  TQuery = undefined,
-  TParams = undefined,
->(
+export async function validateRequest<TBody = undefined, TQuery = undefined, TParams = undefined>(
   req: NextRequest | Request,
   schemas: RequestValidationSchemas<TBody, TQuery, TParams>,
   context?: { params?: unknown | Promise<unknown> },

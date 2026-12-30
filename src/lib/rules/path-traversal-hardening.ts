@@ -7,9 +7,12 @@ export interface PathTraversalHardeningFinding extends ScanFinding {
 }
 
 const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rb)$/i;
-const USER_PATH_RE = /\b(?:req\.(?:query|body|params)|entry\.(?:path|fileName)|header\.name|filename|filePath|targetPath)\b/i;
-const FS_SINK_RE = /\b(?:fs\.(?:readFile|readFileSync|writeFile|writeFileSync|createReadStream|createWriteStream|unlink)|path\.(?:join|resolve))\s*\(/;
-const ZIP_SLIP_RE = /\b(?:unzipper|adm-zip|AdmZip|tar\.extract|yauzl)\b|\.(?:extractAllTo|extractEntryTo)\s*\(/i;
+const USER_PATH_RE =
+  /\b(?:req\.(?:query|body|params)|entry\.(?:path|fileName)|header\.name|filename|filePath|targetPath)\b/i;
+const FS_SINK_RE =
+  /\b(?:fs\.(?:readFile|readFileSync|writeFile|writeFileSync|createReadStream|createWriteStream|unlink)|path\.(?:join|resolve))\s*\(/;
+const ZIP_SLIP_RE =
+  /\b(?:unzipper|adm-zip|AdmZip|tar\.extract|yauzl)\b|\.(?:extractAllTo|extractEntryTo)\s*\(/i;
 const GUARD_RE = /\b(?:startsWith\s*\([^)]*path\.sep|path\.basename\s*\()/;
 
 export function analyzePathTraversalHardening(
@@ -42,7 +45,8 @@ export function analyzePathTraversalHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["PATH_TRAVERSAL_UNBOUNDED_JOIN"],
-          remediation: "Canonicalize with path.resolve(baseDir, input) and verify resolved.startsWith(path.resolve(baseDir) + path.sep).",
+          remediation:
+            "Canonicalize with path.resolve(baseDir, input) and verify resolved.startsWith(path.resolve(baseDir) + path.sep).",
         });
       }
 
@@ -62,7 +66,8 @@ export function analyzePathTraversalHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["PATH_TRAVERSAL_ZIP_SLIP"],
-          remediation: "Validate each archive entry target path stays strictly inside the extraction root before writing.",
+          remediation:
+            "Validate each archive entry target path stays strictly inside the extraction root before writing.",
         });
       }
     }

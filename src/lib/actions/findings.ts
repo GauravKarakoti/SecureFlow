@@ -236,7 +236,9 @@ export async function getUserFindings(
         const ownedSet = new Set(ownedRepos.map((r: { id: string }) => r.id));
         const hasAssignedForeignRepo = Array.from(assignedRepoIds).some((id) => !ownedSet.has(id));
         if (hasAssignedForeignRepo) {
-          context.accessibleRepositoryIds = Array.from(new Set([...ownedSet, ...assignedRepoIds])) as string[];
+          context.accessibleRepositoryIds = Array.from(
+            new Set([...ownedSet, ...assignedRepoIds]),
+          ) as string[];
         }
       } catch {
         // Ignore in partial test mocks

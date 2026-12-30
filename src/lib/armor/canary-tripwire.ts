@@ -60,7 +60,7 @@ function containsEncodedCanary(text: string, canary: string): boolean {
 export function inspectOutputForCanaryLeak(
   output: string,
   canary: string,
-  redactionMarker = "[REDACTED_CANARY]"
+  redactionMarker = "[REDACTED_CANARY]",
 ): CanaryInspectionResult {
   if (!output || !canary) {
     return { leaked: false, sanitizedText: output ?? "", redactedCount: 0 };

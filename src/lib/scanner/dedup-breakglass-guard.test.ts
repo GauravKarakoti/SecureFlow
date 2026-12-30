@@ -42,7 +42,7 @@ describe("dedup-breakglass-guard", () => {
         grantedAtMs: t0,
         expiresAtMs: t0 + 3600_000,
         nowMs: t0 + 1000,
-      }).code
+      }).code,
     ).toBe("MISSING_TICKET_ID");
 
     expect(
@@ -52,7 +52,7 @@ describe("dedup-breakglass-guard", () => {
         grantedAtMs: t0,
         expiresAtMs: t0 + 3600_000,
         nowMs: t0 + 1000,
-      }).code
+      }).code,
     ).toBe("INSUFFICIENT_REASON");
 
     expect(
@@ -62,7 +62,7 @@ describe("dedup-breakglass-guard", () => {
         grantedAtMs: t0,
         expiresAtMs: t0 + 10 * 3600_000,
         nowMs: t0 + 1000,
-      }).code
+      }).code,
     ).toBe("TTL_EXCEEDS_MAX");
 
     expect(
@@ -72,7 +72,7 @@ describe("dedup-breakglass-guard", () => {
         grantedAtMs: t0,
         expiresAtMs: t0 + 3600_000,
         nowMs: t0 + 3600_001,
-      }).code
+      }).code,
     ).toBe("EXPIRED");
 
     expect(
@@ -82,7 +82,7 @@ describe("dedup-breakglass-guard", () => {
         grantedAtMs: t0,
         expiresAtMs: t0 + 3600_000,
         nowMs: t0 + 60_000,
-      })
+      }),
     ).toEqual({ valid: true, code: "VALID", remainingMs: 3540_000 });
   });
 });

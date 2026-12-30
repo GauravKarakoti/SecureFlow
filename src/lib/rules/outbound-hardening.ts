@@ -60,9 +60,7 @@ export function analyzeOutboundHardeningLine(
   return matches;
 }
 
-export function analyzeOutboundHardeningPatch(
-  patch: string,
-): OutboundHardeningMatch[] {
+export function analyzeOutboundHardeningPatch(patch: string): OutboundHardeningMatch[] {
   const hunks = parseUnifiedPatch(patch);
   const added = addedLines(hunks);
   const results: OutboundHardeningMatch[] = [];

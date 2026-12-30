@@ -17,19 +17,10 @@ import {
   type BaselinePromotionEvaluation,
   type BaselinePromotionPolicy,
 } from "./promotion-guard";
-import {
-  classifyBaselineLineDrift,
-  type LineDriftResult,
-} from "./drift-promotion-guard";
+import { classifyBaselineLineDrift, type LineDriftResult } from "./drift-promotion-guard";
 
-export {
-  isolateBaselineRegressions,
-  resolveFindingIdentityKey,
-};
-export type {
-  RegressionIsolationResult,
-  SnapshotFinding,
-};
+export { isolateBaselineRegressions, resolveFindingIdentityKey };
+export type { RegressionIsolationResult, SnapshotFinding };
 
 export type BaselineSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 

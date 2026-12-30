@@ -1,8 +1,5 @@
 export type CodenameRejectionReason =
-  | "INVALID_LENGTH"
-  | "INVALID_CHARACTERS"
-  | "RESERVED_HANDLE_BLOCKED"
-  | "CODENAME_TAKEN";
+  "INVALID_LENGTH" | "INVALID_CHARACTERS" | "RESERVED_HANDLE_BLOCKED" | "CODENAME_TAKEN";
 
 export interface CodenameGuardResult {
   valid: boolean;
@@ -95,9 +92,7 @@ export function evaluateCodenameWithHomoglyphGuard(
   const existingSet =
     existingKeys instanceof Set
       ? existingKeys
-      : new Set(
-          Array.from(existingKeys, (k) => k.toLowerCase().replace(/[^a-z0-9]/g, "")),
-        );
+      : new Set(Array.from(existingKeys, (k) => k.toLowerCase().replace(/[^a-z0-9]/g, "")));
 
   const canonical = trimmed
     .split(" ")

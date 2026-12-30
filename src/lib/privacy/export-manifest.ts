@@ -63,9 +63,7 @@ export function buildPrivacyExportManifest(
     };
   });
 
-  const archiveSha256 = sha256Hex(
-    sections.map((s) => `${s.section}:${s.sha256}`).join("|"),
-  );
+  const archiveSha256 = sha256Hex(sections.map((s) => `${s.section}:${s.sha256}`).join("|"));
 
   return {
     algorithm: "sha256",

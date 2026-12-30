@@ -90,9 +90,7 @@ export function analyzePrototypePollutionLine(
   return matches;
 }
 
-export function analyzePrototypePollutionPatch(
-  patch: string,
-): PrototypePollutionHardeningMatch[] {
+export function analyzePrototypePollutionPatch(patch: string): PrototypePollutionHardeningMatch[] {
   const hunks = parseUnifiedPatch(patch);
   const added = addedLines(hunks);
   const fullAddedText = added.map((l) => l.content).join("\n");

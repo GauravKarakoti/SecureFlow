@@ -4,7 +4,7 @@ export type DigestDeliveryDecision = "SEND_NOW" | "DEFER_TO_WINDOW" | "CRITICAL_
 
 export interface QuietHoursConfig {
   startHourLocal: number; // e.g., 22
-  endHourLocal: number;   // e.g., 7
+  endHourLocal: number; // e.g., 7
   quietWeekdays?: readonly number[]; // 0=Sun..6=Sat
 }
 
