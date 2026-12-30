@@ -593,6 +593,8 @@ export interface GateConfig {
         includePrivateRepos?: boolean;
       };
   presets?: string[] | Record<string, boolean>;
+  /** Minimum similar dismissals required before suggesting a pattern suppression/downgrade (#3264). */
+  dismissalSuggestionThreshold?: number;
   /** Opt-in deterministic codemod autofix settings per repository and per rule (#3263). */
   autofix?: AutofixConfig;
 }
@@ -3060,6 +3062,30 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     }
   }
 
+  const rawTriageObj =
+    root.triage && typeof root.triage === "object" && !Array.isArray(root.triage)
+      ? (root.triage as Record<string, unknown>)
+      : undefined;
+  const rawSuggestionThreshold =
+    rawTriageObj?.suggestionThreshold ??
+    rawTriageObj?.dismissalSuggestionThreshold ??
+    root.dismissalSuggestionThreshold ??
+    gateObj.dismissalSuggestionThreshold;
+  let dismissalSuggestionThreshold: number | undefined;
+  if (rawSuggestionThreshold !== undefined) {
+    const parsedThreshold =
+      typeof rawSuggestionThreshold === "number"
+        ? Math.floor(rawSuggestionThreshold)
+        : Number(rawSuggestionThreshold);
+    if (Number.isFinite(parsedThreshold) && parsedThreshold >= 2 && parsedThreshold <= 100) {
+      dismissalSuggestionThreshold = parsedThreshold;
+    } else {
+      console.warn(
+        `[GateConfig] Invalid dismissalSuggestionThreshold '${String(rawSuggestionThreshold)}'; ignoring.`,
+      );
+    }
+  }
+
   const rawAutofix = root.autofix ?? gateObj.autofix;
   let autofix: AutofixConfig | undefined;
   if (rawAutofix && typeof rawAutofix === "object" && !Array.isArray(rawAutofix)) {
@@ -3221,8 +3247,22 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     ...(presets !== undefined ? { presets } : {}),
     ...(postMergeScan !== undefined ? { postMergeScan } : {}),
     ...(postMerge !== undefined ? { postMerge } : {}),
+    ...(dismissalSuggestionThreshold !== undefined ? { dismissalSuggestionThreshold } : {}),
     ...(autofix !== undefined ? { autofix } : {}),
   };
+}
+
+/** Resolves the dismissal pattern suggestion threshold configured in `.secureflow.json` or env (default 3). */
+export function resolveDismissalSuggestionThreshold(config?: GateConfig | null): number {
+  if (
+    typeof config?.dismissalSuggestionThreshold === "number" &&
+    Number.isFinite(config.dismissalSuggestionThreshold) &&
+    config.dismissalSuggestionThreshold >= 2
+  ) {
+    return Math.floor(config.dismissalSuggestionThreshold);
+  }
+  const envVal = Number(process.env.SECUREFLOW_DISMISSAL_SUGGESTION_THRESHOLD);
+  return Number.isFinite(envVal) && envVal >= 2 ? Math.floor(envVal) : 3;
 }
 
 export const DEFAULT_AUTOFIX_LABELS: readonly string[] = ["security", "secureflow-autofix"];
