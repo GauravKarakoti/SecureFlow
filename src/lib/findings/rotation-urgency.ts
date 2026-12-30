@@ -3,6 +3,11 @@ import {
   computeSecretRotationUrgencyDecay,
   type SecretDecayUrgencyResult,
 } from "./urgency-rewrite-verifier";
+import {
+  detectFindingFlappingState,
+  type FindingTransitionPoint,
+  type FlappingStateEvaluation,
+} from "./flapping-lineage-guard";
 
 export type SecretProviderCategory =
   | "CLOUD_IAM"
@@ -143,4 +148,40 @@ export function computeSecretRotationUrgencyWithDecay(
     slaBudgetHours: input.slaBudgetHours,
   });
   return { ...base, decay };
+}
+
+/**
+ * Evaluates secret rotation urgency while preserving the earliest historical
+ * detection timestamp across flapping appearances/disappearances in commit diffs.
+ */
+export function reconcileFlappingSecretExposure(input: {
+  id: string;
+  providerCategory: SecretProviderCategory | string;
+  transitions: readonly FindingTransitionPoint[];
+  rotationConfirmedAt?: Date | string | null;
+  isPublicRepo?: boolean;
+  note?: string | null;
+  now?: Date;
+}): {
+  urgency: SecretRotationUrgencyScore;
+  flapping: FlappingStateEvaluation;
+} {
+  const now = input.now ?? new Date();
+  const flapping = detectFindingFlappingState(input.transitions, { nowMs: now.getTime() });
+  const firstSeenAt =
+    flapping.preservedFirstDetectedAtMs !== null
+      ? new Date(flapping.preservedFirstDetectedAtMs)
+      : now;
+
+  const urgency = scoreSecretRotationUrgency({
+    id: input.id,
+    providerCategory: input.providerCategory,
+    firstSeenAt,
+    isPublicRepo: input.isPublicRepo,
+    rotationConfirmedAt: input.rotationConfirmedAt,
+    note: input.note,
+    now,
+  });
+
+  return { urgency, flapping };
 }
