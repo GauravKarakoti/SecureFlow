@@ -37,6 +37,12 @@ import {
   type PoolAdmissionDecision,
   type QueryPriority,
 } from "./pool-backup-integrity";
+import {
+  auditPgBouncerConnectionUri,
+  inspectSqlForPoolStateLeakage,
+  type PoolUriAuditResult,
+  type SqlPoolLeakageIssue,
+} from "./rls-pool-session-guard";
 
 export const DEFAULT_POOL_MAX = 10;
 
@@ -254,4 +260,36 @@ export function evaluatePoolAdmissionByPriority(
     },
     priority,
   );
+}
+
+/**
+ * Resolves runtime Postgres pool settings and audits the connection URI for
+ * PgBouncer transaction-mode safety flags and remote TLS enforcement.
+ */
+export function validatePooledRuntimeConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedPoolConfig & { uriAudit: PoolUriAuditResult | null } {
+  const resolved = resolvePoolConfig(env);
+  const uriAudit = resolved.config.connectionString
+    ? auditPgBouncerConnectionUri(resolved.config.connectionString, "app-tx-pool")
+    : null;
+  if (uriAudit && uriAudit.issues.length > 0) {
+    for (const issue of uriAudit.issues) {
+      resolved.warnings.push(issue.message);
+    }
+  }
+  return {
+    ...resolved,
+    uriAudit,
+  };
+}
+
+/**
+ * Audits a sequence of SQL statements for pooled transaction state-leakage hazards.
+ */
+export function auditPooledSqlStatements(sqlStatements: readonly string[]): {
+  safe: boolean;
+  issues: SqlPoolLeakageIssue[];
+} {
+  return inspectSqlForPoolStateLeakage(sqlStatements);
 }
