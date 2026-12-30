@@ -17,6 +17,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
     const findings = inspectLegacyCredentials([
       {
         filename: "scripts/nightly-sync.sh",
+        patch: "",
         status: "added",
         content: [
           "#!/usr/bin/env bash",
@@ -56,6 +57,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
     const findings = inspectLegacyCredentials([
       {
         filename: "jobs/notify_and_sync.py",
+        patch: "",
         status: "added",
         content: [
           "import smtplib, ldap, subprocess",
@@ -95,6 +97,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
     const findings = inspectLegacyCredentials([
       {
         filename: "src/legacy-mailer.ts",
+        patch: "",
         status: "added",
         content: [
           "import nodemailer from 'nodemailer';",
@@ -135,6 +138,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
     const safeFindings = runLegacyCredentialRules([
       {
         filename: "scripts/safe-shell.sh",
+        patch: "",
         content: [
           "#!/usr/bin/env bash",
           'ldapsearch -x -H ldap://dir.example.com -D "$LDAP_BIND_DN" -w "$LDAP_BIND_PASSWORD"',
@@ -149,6 +153,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
       },
       {
         filename: "jobs/safe_python.py",
+        patch: "",
         content: [
           "import os, smtplib, ldap, subprocess",
           "server = smtplib.SMTP('smtp.example.com', 587)",
@@ -161,6 +166,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
       },
       {
         filename: "src/safe-node.ts",
+        patch: "",
         content: [
           "const transporter = nodemailer.createTransport({",
           "  host: process.env.SMTP_HOST,",
@@ -181,6 +187,7 @@ describe("Legacy mail, LDAP, FTP/SFTP, rsync, and curl credential rules (#3075)"
     const sample = [
       {
         filename: "deploy.sh",
+        patch: "",
         content: "curl -u admin:HardcodedCurlSecret123! https://example.com\n",
       },
     ];

@@ -1870,6 +1870,68 @@ paths:
         "503":
           description: Queue and DLQ dispatch unavailable
 
+  /api/integrations/slack/actions:
+    get:
+      summary: Slack interactive triage configuration status
+      description: |
+        Returns the Slack Block Kit interactive callback endpoint URL and whether
+        `SLACK_SIGNING_SECRET` is configured for verifying interactive triage actions.
+      operationId: getSlackInteractiveActionStatus
+      tags:
+        - Webhooks
+      responses:
+        "200":
+          description: Interactive Slack action configuration status
+        "401":
+          description: Unauthorized
+    post:
+      summary: Slack interactive triage actions webhook
+      description: |
+        Receives signed Slack Block Kit interactive payloads (`block_actions`) for
+        finding triage actions (dismiss as false positive, self-assign, create GitHub issue).
+        Verifies `X-Slack-Signature`, timestamp replay window, installation membership,
+        and RBAC permissions before updating the Slack message and recording Vault Logs.
+      operationId: handleSlackInteractiveAction
+      tags:
+        - Webhooks
+      parameters:
+        - name: X-Slack-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Slack-Request-Timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                payload:
+                  type: string
+                  description: JSON-encoded Slack block_actions payload
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Action applied and updated Slack message returned
+        "400":
+          description: Malformed Slack interaction payload
+        "401":
+          description: Invalid Slack signature, expired timestamp, or replayed request
+        "403":
+          description: Unmapped Slack user or insufficient repository RBAC permissions
+        "404":
+          description: Repository or target findings not found
+        "500":
+          description: Slack signing secret not configured
+
   /api/webhooks/github:
     post:
       summary: GitHub webhook receiver

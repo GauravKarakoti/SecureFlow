@@ -119,7 +119,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "Extended Cloud Provider Credential Rules",
     moduleFile: "cloud-provider-rules.ts",
     run: (files, ctx) =>
-      runCloudProviderRules(files, {
+      runCloudProviderRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -128,7 +128,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "CORS & Cookie Security Rules",
     moduleFile: "cors-cookie-rules.ts",
     run: (files, ctx) =>
-      runCorsCookieSecurityRules(files, {
+      runCorsCookieSecurityRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -164,7 +164,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "Error Stack Trace & Debug Mode Rules",
     moduleFile: "error-stack-debug-rules.ts",
     run: (files, ctx) =>
-      runErrorStackDebugRules(files, {
+      runErrorStackDebugRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -182,7 +182,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "JWT Misuse Detection Rules",
     moduleFile: "jwt-rules.ts",
     run: (files, ctx) =>
-      runJwtSecurityRules(files, {
+      runJwtSecurityRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -209,7 +209,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "Open Redirect Rules",
     moduleFile: "open-redirect-rules.ts",
     run: (files, ctx) =>
-      runOpenRedirectRules(files, {
+      runOpenRedirectRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -227,7 +227,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "Path Traversal & Zip Slip Rules",
     moduleFile: "path-traversal-rules.ts",
     run: (files, ctx) =>
-      runPathTraversalRules(files, {
+      runPathTraversalRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -263,7 +263,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "ReDoS Regular Expression Rules",
     moduleFile: "redos-rules.ts",
     run: (files, ctx) =>
-      runRedosSecurityRules(files, {
+      runRedosSecurityRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -290,7 +290,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "SSRF Rules",
     moduleFile: "ssrf-rules.ts",
     run: (files, ctx) =>
-      runSsrfSecurityRules(files, {
+      runSsrfSecurityRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },
@@ -308,7 +308,7 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     name: "Weak Cryptography & Randomness Rules",
     moduleFile: "weak-crypto-rules.ts",
     run: (files, ctx) =>
-      runWeakCryptoRules(files, {
+      runWeakCryptoRules([...files], {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

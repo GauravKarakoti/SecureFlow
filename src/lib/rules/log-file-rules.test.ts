@@ -108,7 +108,7 @@ describe("Committed Log & Debug File Secret Scanner (#2998)", () => {
     const largeContent = header + fillerLine.repeat(400) + fillerLine;
 
     const result = inspectLogFiles(
-      [{ filename: "logs/huge-production.log", content: largeContent }],
+      [{ filename: "logs/huge-production.log", patch: "", content: largeContent }],
       {
         maxLogBytes: 2048,
         maxSampleLines: 40,
