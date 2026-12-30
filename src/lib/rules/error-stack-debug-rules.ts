@@ -25,6 +25,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { getFindingLocationKey } from "./rule-contracts";
 
 export const ERROR_STACK_DEBUG_RULE_IDS = {
   STACK_TRACE_EXPOSURE: "SEC_ERROR_STACK_EXPOSURE",
@@ -503,10 +504,7 @@ export function scanFileWithErrorStackDebugRules(
     });
 }
 
-import {
-  analyzeErrorStackPatch,
-  runErrorStackHardeningRules,
-} from "./error-stack-hardening";
+import { analyzeErrorStackPatch, runErrorStackHardeningRules } from "./error-stack-hardening";
 
 export { analyzeErrorStackPatch, runErrorStackHardeningRules };
 
@@ -525,11 +523,9 @@ export function runErrorStackDebugRules(
     findings.push(...scanFileWithErrorStackDebugRules(file, options));
   }
 
-  const covered = new Set(
-    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
-  );
+  const covered = new Set(findings.map(getFindingLocationKey));
   const hardening = runErrorStackHardeningRules(files, options.repositoryId).filter(
-    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+    (f) => !covered.has(getFindingLocationKey(f)),
   );
   findings.push(...hardening);
 

@@ -12,6 +12,7 @@ import {
 } from "./fingerprint";
 import { normalizeFindingTypeLabel } from "@/lib/finding-taxonomy";
 import { normalizeSeverity, type Severity, type StoredSeverity } from "@/lib/severity";
+import type { RiskSignalContribution } from "@/lib/scanner/finding-risk-score";
 import { applyPolicySeverityOverrides } from "@/lib/policies/severity-override";
 import { tagShadowFindings } from "@/lib/policies/enforcement-mode";
 import {
@@ -147,6 +148,7 @@ export type ScanFinding = {
   verificationRawResponse?: string;
   policyName?: string;
   category?: string;
+  complianceTags?: string[];
   helpUrl?: string;
   guidance?: string;
   /** Primary detection engine that surfaced this finding (#2926). */
@@ -161,6 +163,12 @@ export type ScanFinding = {
   isShadow?: boolean;
   shadowPolicyId?: string;
   shadowPolicyName?: string;
+  /** Contextual 0–100 risk score and contributing signals alongside original severity (#3265). */
+  riskScore?: number;
+  riskSignals?: RiskSignalContribution[];
+  /** Opt-in read-only provider verification status (#3267). */
+  livenessStatus?: "active" | "inactive" | "unknown";
+  livenessCheckedAt?: string;
 };
 
 export interface FileChange {
@@ -904,7 +912,7 @@ export class ArmorIQScanner {
         repositoryId,
         customPlaceholders: combinedPlaceholders,
       });
-            for (const sl of logInspection.skippedLogs) {
+      for (const sl of logInspection.skippedLogs) {
         addSkippedFile(sl.filename, sl.notice);
         logger.warn(`[Scanner] ${sl.notice}`);
       }

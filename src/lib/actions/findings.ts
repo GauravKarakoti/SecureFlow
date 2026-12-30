@@ -36,6 +36,10 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import { getRotationState, type RotationState } from "@/lib/findings/secret-rotation";
 import { OWASP_CATEGORY_IDS, resolveFindingCategories, resolveOwaspCategory } from "@/lib/owasp";
 import { resolveGroupRepositoryScope } from "@/lib/repositories/groups";
+import {
+  resolveFindingRiskAssessment,
+  type RiskSignalContribution,
+} from "@/lib/scanner/finding-risk-score";
 
 /**
  * Server actions for the Security Findings dashboard (#561).
@@ -63,6 +67,9 @@ export interface FindingRow {
   id: string;
   type: string;
   severity: string;
+  /** Contextual 0–100 risk score and contributing signals (#3265). */
+  riskScore?: number;
+  riskSignals?: RiskSignalContribution[];
   confidence?: ConfidenceLevel;
   confidenceReason?: string | null;
   fileLocation: string;
@@ -476,6 +483,22 @@ export async function getUserFindings(
         return {
           presetId: preset?.presetId ?? null,
           presetName: preset?.presetName ?? null,
+        };
+      })(),
+      ...(() => {
+        const risk = resolveFindingRiskAssessment({
+          type: finding.type,
+          severity: finding.severity,
+          fileLocation: finding.fileLocation,
+          lineStart: finding.lineStart,
+          codeSnippet: finding.codeSnippet,
+          explanation: finding.explanation,
+          complianceTags: finding.complianceTags,
+          isShadow: finding.isShadow,
+        });
+        return {
+          riskScore: risk.score,
+          riskSignals: risk.signals,
         };
       })(),
     };

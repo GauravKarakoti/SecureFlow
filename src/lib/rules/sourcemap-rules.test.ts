@@ -75,7 +75,9 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
       ],
     });
 
-    const result = inspectSourceMaps([{ filename: "build/vendor.js.map", content: indexedMap }]);
+    const result = inspectSourceMaps([
+      { filename: "build/vendor.js.map", patch: "", content: indexedMap },
+    ]);
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0]!.description).toContain("src/auth/token.ts");
     expect(JSON.stringify(result.findings)).not.toContain(syntheticJwt);
@@ -106,7 +108,7 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
     });
 
     const cleanRes = inspectSourceMaps([
-      { filename: "dist/clean.js.map", content: cleanWithContent },
+      { filename: "dist/clean.js.map", patch: "", content: cleanWithContent },
     ]);
     expect(
       cleanRes.findings.filter((f) =>
@@ -116,7 +118,9 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
     expect(cleanRes.findings.every((f) => f.severity === "LOW")).toBe(true);
 
     for (const raw of [withoutContent, withNullContent]) {
-      const noContentRes = inspectSourceMaps([{ filename: "dist/no-src.js.map", content: raw }]);
+      const noContentRes = inspectSourceMaps([
+        { filename: "dist/no-src.js.map", patch: "", content: raw },
+      ]);
       expect(noContentRes.findings.length).toBeLessThanOrEqual(1);
       expect(noContentRes.findings.every((f) => f.severity === "LOW")).toBe(true);
       expect(noContentRes.findings[0]?.matchedSignatures).toContain(
@@ -133,9 +137,12 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
       mappings: "AAAA",
     });
 
-    const result = inspectSourceMaps([{ filename: "dist/huge.js.map", content: oversizedMap }], {
-      maxMapBytes: 1024,
-    });
+    const result = inspectSourceMaps(
+      [{ filename: "dist/huge.js.map", patch: "", content: oversizedMap }],
+      {
+        maxMapBytes: 1024,
+      },
+    );
 
     expect(result.findings).toEqual([]);
     expect(result.skippedMaps).toHaveLength(1);
@@ -146,9 +153,13 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
 
   it("skips malformed map files safely without crashing", () => {
     const result = inspectSourceMaps([
-      { filename: "dist/broken.js.map", content: "{ invalid json" },
-      { filename: "dist/array.js.map", content: "[]" },
-      { filename: "dist/not-a-map.js.map", content: JSON.stringify({ foo: "bar" }) },
+      { filename: "dist/broken.js.map", patch: "", content: "{ invalid json" },
+      { filename: "dist/array.js.map", patch: "", content: "[]" },
+      {
+        filename: "dist/not-a-map.js.map",
+        patch: "",
+        content: JSON.stringify({ foo: "bar" }),
+      },
     ]);
 
     expect(result.findings).toEqual([]);
@@ -165,12 +176,12 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
     });
 
     expect(
-      runSourceMapSecurityRules([{ filename: "dist/app.js.map", content: mapJson }], {
+      runSourceMapSecurityRules([{ filename: "dist/app.js.map", patch: "", content: mapJson }], {
         enabled: false,
       }),
     ).toEqual([]);
     const withoutSecretRule = runSourceMapSecurityRules(
-      [{ filename: "dist/app.js.map", content: mapJson }],
+      [{ filename: "dist/app.js.map", patch: "", content: mapJson }],
       {
         disabledRules: [SOURCEMAP_RULE_IDS.SOURCES_CONTENT_SECRET],
       },
@@ -181,7 +192,7 @@ describe("Source Map (sourcesContent) Inspection Rules (#2996)", () => {
       ),
     ).toEqual([]);
     expect(
-      runSourceMapSecurityRules([{ filename: "dist/app.js.map", content: mapJson }], {
+      runSourceMapSecurityRules([{ filename: "dist/app.js.map", patch: "", content: mapJson }], {
         disabledRules: [
           SOURCEMAP_RULE_IDS.SOURCES_CONTENT_SECRET,
           SOURCEMAP_RULE_IDS.SOURCES_CONTENT_DISCLOSURE,

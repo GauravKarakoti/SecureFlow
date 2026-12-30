@@ -8,6 +8,13 @@
 
 import { createHmac, createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { agentRegistry, ARMORIQ_AGENT_IDS } from "./agent-registry";
+import {
+  signIntentEnvelope,
+  verifyIntentEnvelope,
+  type EnvelopeSigningCredentials,
+  type EnvelopeVerificationCredentials,
+  type SignedIntentEnvelope,
+} from "./intent-nonce-guard";
 
 export interface ExecutionPlan {
   goal: string;
@@ -24,6 +31,7 @@ export interface SignedIntent {
   intentHash: string;
   signature: string;
   intentToken: string;
+  envelope?: SignedIntentEnvelope;
   complianceMetadata: {
     frameworks: string[];
     tamperEvident: boolean;
@@ -234,6 +242,40 @@ export function verifySignedIntent(
   return { valid: true };
 }
 
+/**
+ * Declares and cryptographically signs an ArmorIQ intent alongside a structured
+ * Ed25519 or HMAC-SHA256 replay-nonce envelope.
+ */
+export function declareAndSignIntentEnvelope(
+  agentId: string,
+  plan: ExecutionPlan,
+  options: {
+    hmacKey?: string;
+    envelopeCredentials?: EnvelopeSigningCredentials;
+    ttlMs?: number;
+  } = {},
+): SignedIntent {
+  const base = declareAndSignIntent(agentId, plan, options.hmacKey);
+  const resolvedCreds: EnvelopeSigningCredentials = options.envelopeCredentials ?? {
+    alg: "HS256",
+    hmacSecret: resolveSigningKey(options.hmacKey),
+  };
+  const envelope = signIntentEnvelope(
+    {
+      intentId: base.intentId,
+      agentId: base.agentId,
+      intentHash: base.intentHash,
+      issuedAtMs: base.timestamp,
+      ttlMs: options.ttlMs,
+    },
+    resolvedCreds,
+  );
+  return {
+    ...base,
+    envelope,
+  };
+}
+
 import {
   createIntentReplayCache,
   evaluateIntentPolicyGuards,
@@ -247,13 +289,27 @@ export function verifySignedIntentWithPolicy(
   signedIntent: SignedIntent,
   options: {
     signingKey?: string;
+    envelopeCredentials?: EnvelopeVerificationCredentials;
     nowMs?: number;
     maxAgeMs?: number;
+    maxClockSkewMs?: number;
     parentPlan?: ExecutionPlan;
     replayCache?: IntentReplayCache;
   } = {},
 ): { valid: boolean; reason?: string } {
   const sigCheck = verifySignedIntent(signedIntent, options.signingKey);
   if (!sigCheck.valid) return sigCheck;
+  if (signedIntent.envelope && options.envelopeCredentials) {
+    const envCheck = verifyIntentEnvelope(signedIntent.envelope, options.envelopeCredentials, {
+      nowMs: options.nowMs,
+      maxClockSkewMs: options.maxClockSkewMs,
+      expectedIntentId: signedIntent.intentId,
+      expectedAgentId: signedIntent.agentId,
+      expectedIntentHash: signedIntent.intentHash,
+    });
+    if (!envCheck.valid) {
+      return { valid: false, reason: envCheck.reason };
+    }
+  }
   return evaluateIntentPolicyGuards(signedIntent, options);
 }

@@ -213,6 +213,12 @@ export default function SettingsClient({
   const [webhookUrl, setWebhookUrl] = useState(initialWebhookUrl || "");
   const [isPending, startTransition] = useTransition();
   const [isSlackTesting, startSlackTest] = useTransition();
+  const [slackInteractiveStatus, setSlackInteractiveStatus] = useState<{
+    checked: boolean;
+    enabled: boolean;
+    endpoint: string;
+  } | null>(null);
+  const [isCheckingSlackInteractive, startCheckingSlackInteractive] = useTransition();
 
   // --- Teams state ---
   const [teamsWebhookUrl, setTeamsWebhookUrl] = useState(initialTeamsWebhookUrl || "");
@@ -280,6 +286,38 @@ export default function SettingsClient({
         }
       } catch (e: any) {
         toast.error(e.message || "Failed to send Slack test notification.");
+      }
+    });
+  };
+
+  const handleCheckSlackInteractiveActions = () => {
+    startCheckingSlackInteractive(async () => {
+      try {
+        const res = await fetch("/api/integrations/slack/actions", { cache: "no-store" });
+        const data = (await res.json().catch(() => ({}))) as {
+          interactiveActionsEnabled?: boolean;
+          endpoint?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          toast.error(data.error || "Failed to verify Slack interactive action endpoint.");
+          return;
+        }
+        const enabled = Boolean(data.interactiveActionsEnabled);
+        setSlackInteractiveStatus({
+          checked: true,
+          enabled,
+          endpoint: data.endpoint || "/api/integrations/slack/actions",
+        });
+        if (enabled) {
+          toast.success("Slack interactive triage actions are enabled and ready.");
+        } else {
+          toast.error(
+            "SLACK_SIGNING_SECRET is not configured; Slack interactive buttons will be rejected until set.",
+          );
+        }
+      } catch {
+        toast.error("Failed to verify Slack interactive action endpoint.");
       }
     });
   };
@@ -989,6 +1027,45 @@ export default function SettingsClient({
               <Send className="w-4 h-4" />
               {isSlackTesting ? "Sending..." : "Send Test Message / Test Webhook"}
             </Button>
+            <Button
+              variant="outline"
+              onClick={handleCheckSlackInteractiveActions}
+              disabled={!canManageWebhooks || isCheckingSlackInteractive}
+              data-testid="check-slack-interactive-btn"
+            >
+              {isCheckingSlackInteractive ? "Checking..." : "Check Interactive Actions"}
+            </Button>
+          </div>
+
+          <div className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-medium text-foreground">
+                Slack Interactive Triage Actions Request URL
+              </span>
+              {slackInteractiveStatus?.checked && (
+                <Badge
+                  variant="outline"
+                  className={
+                    slackInteractiveStatus.enabled
+                      ? "border-emerald-500/30 text-emerald-400 bg-emerald-500/10"
+                      : "border-amber-500/30 text-amber-400 bg-amber-500/10"
+                  }
+                >
+                  {slackInteractiveStatus.enabled
+                    ? "Signing Secret Ready"
+                    : "Signing Secret Missing"}
+                </Badge>
+              )}
+            </div>
+            <code className="block rounded bg-background/70 px-2.5 py-1.5 font-mono text-[11px] text-foreground break-all border border-border/50">
+              {appOrigin
+                ? `${appOrigin}/api/integrations/slack/actions`
+                : "/api/integrations/slack/actions"}
+            </code>
+            <p className="text-muted-foreground">
+              Configure this endpoint under Slack App &rarr; Interactivity &amp; Shortcuts to enable
+              one-click Dismiss as FP, Assign to Me, and Create Issue buttons from Slack alerts.
+            </p>
           </div>
         </CardContent>
       </Card>

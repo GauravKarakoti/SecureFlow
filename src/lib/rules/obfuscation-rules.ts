@@ -17,6 +17,7 @@ import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { getFindingLocationKey } from "./rule-contracts";
 
 export const OBFUSCATION_RULE_IDS = {
   DECODE_AND_EXECUTE: "SEC_OBFUSC_DECODE_EXECUTE",
@@ -287,10 +288,7 @@ export function scanFileWithObfuscationRules(
   return findings;
 }
 
-import {
-  analyzeObfuscationHardening,
-  runObfuscationHardeningRules,
-} from "./obfuscation-hardening";
+import { analyzeObfuscationHardening, runObfuscationHardeningRules } from "./obfuscation-hardening";
 
 export { analyzeObfuscationHardening, runObfuscationHardeningRules };
 
@@ -307,13 +305,11 @@ export function runObfuscationSecurityRules(
   for (const file of files) {
     findings.push(...scanFileWithObfuscationRules(file, options));
   }
-  const covered = new Set(
-    findings.map((f) => `${f.file ?? f.fileLocation ?? ""}:${f.line ?? f.lineNumber ?? 0}`),
-  );
+  const covered = new Set(findings.map(getFindingLocationKey));
   const hardening = runObfuscationHardeningRules(files, {
     enabled: options.enabled,
     repositoryId: options.repositoryId,
-  }).filter((f) => !covered.has(`${f.file ?? ""}:${f.line ?? 0}`));
+  }).filter((f) => !covered.has(getFindingLocationKey(f)));
   findings.push(...hardening);
   return findings;
 }

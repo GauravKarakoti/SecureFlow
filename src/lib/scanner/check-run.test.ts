@@ -1202,4 +1202,21 @@ describe("Check Run details_url and summary footer (#2720)", () => {
       else process.env.NEXT_PUBLIC_APP_URL = prev;
     }
   });
+
+  it("forwards requested_actions on postScanCheckRun when actions are supplied (#3273)", async () => {
+    const o = mk(555);
+    await postScanCheckRun(o, {
+      ...base,
+      decision: "BLOCKED",
+      actions: [
+        {
+          label: "Dismiss findings",
+          description: "Dismiss open PR findings",
+          identifier: "dismiss_findings",
+        },
+      ],
+    });
+    expect(o.rest.checks.create.mock.calls[0][0].actions).toHaveLength(1);
+    expect(o.rest.checks.create.mock.calls[0][0].actions[0].identifier).toBe("dismiss_findings");
+  });
 });

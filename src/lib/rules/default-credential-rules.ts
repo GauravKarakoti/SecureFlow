@@ -23,6 +23,7 @@ import { runDeterministicPrecheck } from "@/lib/armor/precheck";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { getFindingLocationKey } from "./rule-contracts";
 
 export const DEFAULT_CREDENTIAL_RULE_IDS = {
   DEFAULT_CREDENTIAL_PAIR: "SEC_DEFAULT_CREDENTIAL_PAIR",
@@ -747,11 +748,9 @@ export function runDefaultCredentialRules(
     });
   }
 
-  const covered = new Set(
-    findings.map((f) => `${f.fileLocation ?? f.file ?? ""}:${f.lineStart ?? f.line ?? 0}`),
-  );
+  const covered = new Set(findings.map(getFindingLocationKey));
   const hardening = runDefaultCredentialHardeningRules(files, repositoryId).filter(
-    (f) => !covered.has(`${f.fileLocation ?? ""}:${f.lineStart ?? 0}`),
+    (f) => !covered.has(getFindingLocationKey(f)),
   );
   findings.push(...hardening);
 

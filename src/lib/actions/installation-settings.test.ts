@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   getInstallationSettings,
   updateInstallationSettings,
+  updateSecretLivenessVerification,
   getRepositoryEffectiveSettings,
 } from "./installation-settings";
 
@@ -241,6 +242,57 @@ describe("Installation Settings Server Actions (#2010)", () => {
       expect(res.settings?.filterBlocking).toBe(true);
       expect(res.settings?.minBlockingConfidence).toBe("HIGH");
       expect(res.settings?.lockedSettings).toEqual(["filterBlocking"]);
+    });
+
+    it("requires explicit acknowledgement to enable opt-in secret liveness verification and writes an audit entry (#3267)", async () => {
+      mockAuth.mockResolvedValue({
+        user: { id: "admin-1", roles: ["ADMIN"] },
+      });
+
+      const rejected = await updateSecretLivenessVerification({
+        installationId: "inst-42",
+        enabled: true,
+        acknowledgementText: "short",
+      });
+      expect(rejected.ok).toBe(false);
+      expect(mockPrisma.installationSettings.upsert).not.toHaveBeenCalled();
+
+      const ackDate = new Date("2026-12-29T12:00:00.000Z");
+      mockPrisma.installationSettings.upsert.mockResolvedValue({
+        installationId: "inst-42",
+        gateBlockOn: null,
+        gateReviewOn: null,
+        minCommentConfidence: null,
+        includeDefaults: null,
+        skipDrafts: null,
+        skipAuthors: [],
+        lockedSettings: [],
+        monthlyTokenBudget: null,
+        budgetExhaustedAction: "DETERMINISTIC_ONLY",
+        secretLivenessVerificationEnabled: true,
+        secretLivenessAcknowledgedBy: "admin-1",
+        secretLivenessAcknowledgedAt: ackDate,
+        secretLivenessAcknowledgedText: "ENABLE ACTIVE KEY VERIFICATION",
+      });
+      mockPrisma.auditLog.create.mockResolvedValue({ id: "audit-liveness-1" });
+
+      const enabledRes = await updateSecretLivenessVerification({
+        installationId: "inst-42",
+        enabled: true,
+        acknowledgementText: "ENABLE ACTIVE KEY VERIFICATION",
+      });
+      expect(enabledRes.ok).toBe(true);
+      expect(enabledRes.settings?.secretLivenessVerificationEnabled).toBe(true);
+      expect(enabledRes.settings?.secretLivenessAcknowledgedBy).toBe("admin-1");
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: "INSTALLATION_LIVENESS_VERIFICATION_UPDATED",
+            resource: "installation:inst-42",
+            decision: "ENABLED",
+          }),
+        }),
+      );
     });
   });
 });

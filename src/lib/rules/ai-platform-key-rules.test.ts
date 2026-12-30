@@ -79,8 +79,8 @@ describe("AI Platform API Key & Token Rules (#2993)", () => {
       expect(findings, c.platform).toHaveLength(1);
       expect(findings[0]!.matchedSignatures).toContain(c.ruleId);
       expect(findings[0]!.description).toContain(c.platform);
-      expect(findings[0]!.remediation.toLowerCase()).toContain("spend risk");
-      expect(findings[0]!.remediation.toLowerCase()).toContain("large bills");
+      expect(findings[0]!.remediation?.toLowerCase()).toContain("spend risk");
+      expect(findings[0]!.remediation?.toLowerCase()).toContain("large bills");
       expect(JSON.stringify(findings[0])).not.toContain(c.secret);
 
       // Verify secret-masking and logger redaction cover the key format
@@ -143,7 +143,9 @@ describe("AI Platform API Key & Token Rules (#2993)", () => {
       ],
     });
 
-    const nbResult = inspectNotebooks([{ filename: "notebooks/ai.ipynb", content: notebookJson }]);
+    const nbResult = inspectNotebooks([
+      { filename: "notebooks/ai.ipynb", patch: "", content: notebookJson },
+    ]);
     expect(nbResult.findings).toHaveLength(1);
     expect(JSON.stringify(nbResult.findings)).not.toContain(replicateToken);
   });

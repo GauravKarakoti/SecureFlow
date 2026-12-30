@@ -48,6 +48,12 @@ import { resolvePolicyGuidance } from "@/lib/policies/built-in";
 import { extractPresetFromComplianceTags } from "@/lib/policies/presets";
 import { decryptFinding } from "@/lib/security/finding-encryption";
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import AutofixCard, { type LatestAutofixEvent } from "@/components/findings/autofix-card";
+import { selectAutofixCodemod } from "@/lib/remediation/autofix-codemods";
+import {
+  formatRiskSignalDelta,
+  resolveFindingRiskAssessment,
+} from "@/lib/scanner/finding-risk-score";
 
 export const dynamic = "force-dynamic";
 
@@ -223,6 +229,8 @@ export default async function FindingDetailPage({
     (finding.scanResult as { id?: string | null }).id ??
     null;
 
+  const effectiveUser = await resolveUserWithOrgRole(session.user);
+  const canRemediate = can(effectiveUser, repo.id, "findings:remediate");
   const isAdmin = session.user.roles?.includes("ADMIN") ?? false;
 
   const theme = getSeverityTheme(finding.severity);
@@ -246,6 +254,41 @@ export default async function FindingDetailPage({
 
   const complianceTags = (finding as { complianceTags?: string[] }).complianceTags;
   const preset = extractPresetFromComplianceTags(complianceTags);
+  const autofixCodemodId = selectAutofixCodemod({
+    type: finding.type,
+    cwe: finding.cwe,
+    fileLocation: finding.fileLocation,
+    lineStart: finding.lineStart,
+    lineEnd: finding.lineEnd,
+    codeSnippet: safeCodeSnippet,
+    explanation: safeExplanation,
+    complianceTags,
+  });
+  const latestAutofixAudit = (auditLogs ?? []).find(
+    (entry: any) => entry.action === "AUTOFIX_PR_CREATED" || entry.action === "AUTOFIX_PR_FAILED",
+  ) as
+    | { action: string; timestamp: Date | string; metadata?: LatestAutofixEvent["metadata"] }
+    | undefined;
+  const initialAutofixEvent: LatestAutofixEvent | null = latestAutofixAudit
+    ? {
+        action: latestAutofixAudit.action,
+        timestamp:
+          latestAutofixAudit.timestamp instanceof Date
+            ? latestAutofixAudit.timestamp.toISOString()
+            : String(latestAutofixAudit.timestamp),
+        metadata: latestAutofixAudit.metadata ?? null,
+      }
+    : null;
+  const riskAssessment = resolveFindingRiskAssessment({
+    type: finding.type,
+    severity: finding.severity,
+    fileLocation: finding.fileLocation,
+    lineStart: finding.lineStart,
+    codeSnippet: safeCodeSnippet,
+    explanation: safeExplanation,
+    complianceTags,
+    isShadow: (finding as { isShadow?: boolean }).isShadow,
+  });
 
   return (
     <div className="container mx-auto py-8 px-4 max-w-5xl space-y-6">
@@ -310,6 +353,14 @@ export default async function FindingDetailPage({
                   {finding.type} Detected
                 </CardTitle>
                 <SeverityBadge severity={finding.severity} />
+                <Badge
+                  variant="outline"
+                  data-testid="finding-detail-risk-score"
+                  className="text-xs border-amber-500/30 bg-amber-500/10 text-amber-300 font-mono gap-1"
+                  title="Contextual risk score (0–100)"
+                >
+                  Risk {riskAssessment.score}/100
+                </Badge>
                 <ConfidenceBadge
                   confidence={(finding as { confidence?: string | null }).confidence}
                   reason={(finding as { confidenceReason?: string | null }).confidenceReason}
@@ -411,7 +462,24 @@ export default async function FindingDetailPage({
                   </a>
                 )}
               </div>
-              <div className="text-xs font-mono text-muted-foreground flex flex-wrap items-center gap-2">
+              <div
+                data-testid="finding-detail-risk-signals"
+                className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-muted-foreground"
+              >
+                <span className="text-amber-300/90 font-semibold">
+                  Risk signals ({riskAssessment.score}/100):
+                </span>
+                {riskAssessment.signals.map((sig) => (
+                  <span
+                    key={sig.id}
+                    title={sig.reason}
+                    className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10"
+                  >
+                    {sig.label} ({formatRiskSignalDelta(sig.delta)})
+                  </span>
+                ))}
+              </div>
+              <div className="text-xs font-mono text-muted-foreground flex flex-wrap items-center gap-2 mt-1.5">
                 <span>{repoName}</span>
                 <span>•</span>
                 <Link
@@ -560,6 +628,13 @@ export default async function FindingDetailPage({
 
               {/* Right Column: Suggested Fix / Remediation Guidance with Copy Button */}
               <div className="space-y-6">
+                <AutofixCard
+                  findingId={finding.id}
+                  codemodId={autofixCodemodId}
+                  canRemediate={canRemediate}
+                  initialEvent={initialAutofixEvent}
+                />
+
                 <RemediationGuidanceCard remediation={safeRemediation} />
 
                 <SecretHistoryRewriteCard

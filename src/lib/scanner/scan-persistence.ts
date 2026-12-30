@@ -41,6 +41,10 @@ import {
   getActiveKeyId,
   isFindingEncryptionEnabled,
 } from "@/lib/security/finding-encryption";
+import {
+  riskContextComplianceTags,
+  type RiskSignalContribution,
+} from "@/lib/scanner/finding-risk-score";
 import { deduplicateFindings } from "./finding-dedup";
 import {
   computeScanDurationMs,
@@ -96,6 +100,9 @@ export interface EnrichedScanFinding extends ScanFinding {
   tag?: string | null;
   /** Origin of the finding: PR diff, default-branch BASELINE (#2404), or POST_MERGE. */
   source?: "PR" | "BASELINE" | "POST_MERGE";
+  /** Contextual 0–100 risk score and contributing signals alongside original severity (#3265). */
+  riskScore?: number;
+  riskSignals?: RiskSignalContribution[];
   /** Optional compliance/category tags persisted alongside the finding. */
   complianceTags?: string[];
 }
@@ -215,6 +222,8 @@ export interface FindingCreateInput {
   complianceTags?: string[];
   encryptionKeyId?: string | null;
   promptVersion?: string;
+  livenessStatus?: string | null;
+  livenessCheckedAt?: Date | null;
 }
 
 /**
@@ -295,6 +304,7 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
       new Set([
         ...(isBaseline ? ["BASELINE"] : []),
         ...(Array.isArray(finding.complianceTags) ? finding.complianceTags : []),
+        ...riskContextComplianceTags(finding.riskSignals),
       ]),
     ),
     encryptionKeyId: encrypted.encryptionKeyId || null,
@@ -304,6 +314,10 @@ export function findingCreateInput(finding: EnrichedScanFinding): FindingCreateI
     ...(finding.isShadow ? { isShadow: true } : {}),
     ...(finding.shadowPolicyId ? { shadowPolicyId: finding.shadowPolicyId } : {}),
     ...(finding.shadowPolicyName ? { shadowPolicyName: finding.shadowPolicyName } : {}),
+    ...(finding.livenessStatus ? { livenessStatus: finding.livenessStatus } : {}),
+    ...(finding.livenessCheckedAt
+      ? { livenessCheckedAt: new Date(finding.livenessCheckedAt) }
+      : {}),
   };
 }
 

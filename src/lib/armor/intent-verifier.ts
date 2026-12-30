@@ -1,4 +1,5 @@
 import type { ExecutionPlan, SignedIntent } from "./intent-signing";
+import { buildReplayCompositeKey, isValidEnvelopeNonce } from "./intent-nonce-guard";
 
 export interface IntentReplayCache {
   checkAndRecord: (intentId: string, nowMs?: number) => { ok: boolean; reason?: "REPLAYED_INTENT" };
@@ -119,12 +120,21 @@ export function evaluateIntentPolicyGuards(
   }
 
   if (options.replayCache) {
-    const replay = options.replayCache.checkAndRecord(signedIntent.intentId, nowMs);
+    const envelopeNonce = signedIntent.envelope?.claims?.nonce;
+    if (signedIntent.envelope && !isValidEnvelopeNonce(envelopeNonce)) {
+      return {
+        valid: false,
+        reasonCode: "REPLAYED_INTENT",
+        reason: `Intent "${signedIntent.intentId}" carries a malformed envelope nonce`,
+      };
+    }
+    const replayKey = buildReplayCompositeKey(signedIntent.intentId, envelopeNonce);
+    const replay = options.replayCache.checkAndRecord(replayKey, nowMs);
     if (!replay.ok) {
       return {
         valid: false,
         reasonCode: "REPLAYED_INTENT",
-        reason: `Intent "${signedIntent.intentId}" has already been consumed`,
+        reason: `Intent "${signedIntent.intentId}" has already been replayed/consumed`,
       };
     }
   }

@@ -9,6 +9,7 @@
 import { compileIgnorePatterns } from "@/lib/armor/scanner";
 import { normalizeGatePath } from "@/lib/armor/iq";
 import { normalizeFindingTypeEnum } from "@/lib/finding-taxonomy";
+import { extractDowngradeSeverityFromRule } from "@/lib/triage/pattern-suggestions";
 import {
   evaluateInlinePragmaSuppressions,
   type EvaluateInlinePragmaResult,
@@ -166,13 +167,24 @@ export function evaluateSuppressionRules<T extends FindingMatchTarget>(
     }
 
     if (matchedRule) {
-      const suppressedFinding = {
-        ...finding,
-        suppressionStatus: "SUPPRESSED_BY_RULE",
-        suppressionRuleId: matchedRule.id,
-      };
-      suppressedFindings.push(suppressedFinding);
-      ruleMatches.push({ finding: suppressedFinding, rule: matchedRule });
+      const downgradeSeverity = extractDowngradeSeverityFromRule(matchedRule);
+      if (downgradeSeverity) {
+        const downgradedFinding = {
+          ...finding,
+          severity: downgradeSeverity,
+          suppressionRuleId: matchedRule.id,
+        };
+        activeFindings.push(downgradedFinding);
+        ruleMatches.push({ finding: downgradedFinding, rule: matchedRule });
+      } else {
+        const suppressedFinding = {
+          ...finding,
+          suppressionStatus: "SUPPRESSED_BY_RULE",
+          suppressionRuleId: matchedRule.id,
+        };
+        suppressedFindings.push(suppressedFinding);
+        ruleMatches.push({ finding: suppressedFinding, rule: matchedRule });
+      }
     } else {
       activeFindings.push(finding);
     }

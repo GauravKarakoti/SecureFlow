@@ -10,6 +10,7 @@ import {
   type DigestAlertEntry,
   type SeverityDigestSummary,
 } from "./digest-formatter";
+import { AlertCooldownCoalescer } from "./coalesced-alert-guard";
 
 export type AlertChannelType = "SLACK" | "DISCORD" | "TEAMS" | "TELEGRAM" | "EMAIL";
 
@@ -330,4 +331,36 @@ export function prepareDigestDispatches(
     }
   }
   return summaries;
+}
+
+export function routeAlertsWithCooldownCoalescer(
+  alerts: readonly SecurityAlertEvent[],
+  channels: readonly AlertChannelRule[],
+  coalescer: AlertCooldownCoalescer,
+  nowMs = Date.now(),
+): {
+  dispatched: Array<RoutedAlertDispatch & { coalesceReason: string }>;
+  coalescedCount: number;
+} {
+  const plan = routeSecurityAlerts(alerts, channels, { nowUtc: new Date(nowMs) });
+  const alertById = new Map(alerts.map((a) => [a.id, a]));
+  const dispatched: Array<RoutedAlertDispatch & { coalesceReason: string }> = [];
+  let coalescedCount = 0;
+
+  for (const d of plan.dispatches) {
+    const alert = alertById.get(d.alertId);
+    const decision = coalescer.evaluate(
+      d.channelId,
+      d.dedupKey,
+      alert?.severity ?? "MEDIUM",
+      nowMs,
+    );
+    if (decision.allowed) {
+      dispatched.push({ ...d, coalesceReason: decision.reason });
+    } else {
+      coalescedCount += 1;
+    }
+  }
+
+  return { dispatched, coalescedCount };
 }
