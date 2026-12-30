@@ -151,7 +151,7 @@ export function analyzeUnicodeHardening(
   const results: UnicodeHardeningMatch[] = [];
 
   for (const line of added) {
-    results.push(...analyzeUnicodeHardeningLine(line.content, line.newLine));
+    results.push(...analyzeUnicodeHardeningLine(line.content, line.number));
   }
 
   return results;
@@ -186,17 +186,14 @@ export function runUnicodeHardeningRules(
 
       findings.push({
         type,
-        severity: match.severity,
-        confidence: 0.96,
-        title:
-          match.kind === "bidi-override"
-            ? "Bidirectional override / Trojan Source character detected"
-            : "Mixed-script homoglyph identifier detected",
+        severity: match.severity.toUpperCase() as "CRITICAL" | "HIGH",
+        confidence: "HIGH",
         description: match.message,
-        file: file.filename,
-        line: match.lineNumber,
+        fileLocation: file.filename,
+        lineStart: match.lineNumber,
+        lineEnd: match.lineNumber,
         cwe: match.cwe,
-        recommendation:
+        remediation:
           match.kind === "bidi-override"
             ? "Remove all Unicode bidirectional control characters (U+202A-U+202E, U+2066-U+2069, U+200E-U+200F, U+061C) from source files."
             : "Replace non-Latin homoglyph characters inside mixed-script identifiers with standard ASCII characters.",

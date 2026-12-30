@@ -80,7 +80,13 @@ describe("lockfile SHA-512 integrity-hash auditor & copyleft SPDX license-compat
 
     const passGate = gateSbomReleasePolicy({
       dependencies: [
-        { name: "mit-lib", version: "1.0.0", license: "MIT" },
+        {
+          name: "mit-lib",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+          license: "MIT",
+        },
       ],
       lockfileContent: cleanLock,
       policy: PERMISSIVE_ONLY_POLICY,
@@ -91,7 +97,13 @@ describe("lockfile SHA-512 integrity-hash auditor & copyleft SPDX license-compat
 
     const blockedGate = gateSbomReleasePolicy({
       dependencies: [
-        { name: "copyleft-lib", version: "2.0.0", license: "GPL-3.0-only" },
+        {
+          name: "copyleft-lib",
+          version: "2.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+          license: "GPL-3.0-only",
+        },
       ],
       lockfileContent: cleanLock,
       policy: PERMISSIVE_ONLY_POLICY,

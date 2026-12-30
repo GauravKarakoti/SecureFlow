@@ -56,7 +56,7 @@ describe("backup-pool-guard", () => {
 
     const saturated = checkPoolSaturation(
       { activeConnections: 9, waitingCount: 4 },
-      { DB_POOL_MAX: "10" },
+      { NODE_ENV: "test", DB_POOL_MAX: "10" },
     );
     expect(saturated.state).toBe("SATURATED");
     expect(saturated.admitWork).toBe(false);

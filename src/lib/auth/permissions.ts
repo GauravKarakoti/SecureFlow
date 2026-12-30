@@ -156,6 +156,7 @@ export interface UserRoleLike {
   role?: string;
   organizationRole?: string | null;
   email?: string | null;
+  name?: string | null;
 }
 
 /**

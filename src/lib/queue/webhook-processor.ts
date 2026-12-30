@@ -2207,7 +2207,7 @@ async function runPullRequestScanInternal({
           conclusion: isPartialScan ? "neutral" : undefined,
           repositoryId: dbRepoId,
           pullRequestId: dbPrId,
-          ...(gateEvalDetails.explanation ? { gateExplanation: gateEvalDetails.explanation } : {}),
+          ...(gateEvalDetails?.explanation ? { gateExplanation: gateEvalDetails.explanation } : {}),
           ...(traceId ? { traceId } : {}),
         });
         const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;

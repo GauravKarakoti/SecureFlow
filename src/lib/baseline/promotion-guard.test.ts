@@ -5,7 +5,8 @@ import { evaluateBaselineDiff, type BaselineFindingLike } from "./baseline-diff"
 function finding(id: string, severity: BaselineFindingLike["severity"] = "MEDIUM"): BaselineFindingLike {
   return {
     fingerprint: `fp-${id}`,
-    title: `Finding ${id}`,
+    type: "SECURITY_FINDING",
+    description: `Finding ${id}`,
     severity,
     fileLocation: `src/file-${id}.ts`,
     lineStart: 10,

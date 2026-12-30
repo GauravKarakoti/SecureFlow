@@ -321,11 +321,11 @@ export async function assignFinding(input: AssignFindingInput): Promise<AssignFi
     await prisma.auditLog.create({
       data: sanitizeAuditLogInput({
         userId: actorId,
-        actor: actorLabel,
         action: "FINDING_ASSIGN",
         resource: `repository:${repositoryId}:finding:${fingerprint}`,
         decision: assigneeId ? "ASSIGNED" : "UNASSIGNED",
         metadata: {
+          actor: actorLabel,
           repositoryId,
           fingerprint,
           previousAssigneeId,

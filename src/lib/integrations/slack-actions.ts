@@ -996,6 +996,7 @@ export async function handleSlackInteractiveAction(
               allowInsecureHttp: false,
               allowPrivateNetworks: false,
               timeoutMs: 5000,
+              maxResponseBytes: 1024 * 1024
             },
           },
         ).catch(() => {});

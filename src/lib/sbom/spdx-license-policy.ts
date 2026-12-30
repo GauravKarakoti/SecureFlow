@@ -616,7 +616,7 @@ export function gateSbomReleasePolicy(input: {
     ? evaluateSbomDistributionCompatibility(input.dependencies, input.distributionModel)
     : null;
   const distBlockers = distCompatibility
-    ? distCompatibility.compatibilityEvaluations.filter((e) => e.verdict === "INCOMPATIBLE").length
+    ? distCompatibility.compatibilityEvaluations.filter((e) => e.verdict === "block").length
     : 0;
 
   const lockReport = input.lockfileContent

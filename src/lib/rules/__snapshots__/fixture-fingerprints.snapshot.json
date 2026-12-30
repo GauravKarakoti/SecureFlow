@@ -1,5 +1,5 @@
 {
-  "fingerprintVersion": "1.0.2",
+  "fingerprintVersion": "1.0.3",
   "dynamicSignatureVersion": "1.0.0",
   "migrationNote": "Initial baseline fingerprint snapshot (#2917).",
   "repositoryId": "fingerprint-stability-fixture",
@@ -2093,6 +2093,13 @@
       "virtualPath": "src/utils/loader.ts",
       "findings": [
         {
+          "type": "obfuscation-encoded-eval",
+          "lineStart": null,
+          "matchedSignatures": [],
+          "fingerprint": "e84fc057029ffacf4c67b3e1c5816c58bc8e1408fd9e1b5a4ce3ebc6e7b933ec",
+          "dynamicFingerprint": null
+        },
+        {
           "type": "Obfuscation / Decode-and-Execute",
           "lineStart": 1,
           "matchedSignatures": [
@@ -2157,6 +2164,13 @@
       "source": "inline:unicode",
       "virtualPath": "src/auth/check.ts",
       "findings": [
+        {
+          "type": "unicode-bidi-override",
+          "lineStart": null,
+          "matchedSignatures": [],
+          "fingerprint": "4e3846a2ad4a22f466bfe0b962a6f7b6003aec80f72346da169be11df25cb866",
+          "dynamicFingerprint": null
+        },
         {
           "type": "Trojan Source (Bidi Override)",
           "lineStart": 1,
@@ -2913,6 +2927,26 @@
       "source": "src/lib/rules/fixtures/package-typosquat.vulnerable.json",
       "virtualPath": "package.json",
       "findings": [
+        {
+          "type": "Vulnerability",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "CVE-2024-29041",
+            "DEPENDENCY_KNOWN_VULNERABILITY"
+          ],
+          "fingerprint": null,
+          "dynamicFingerprint": "6e3dc0caac3fe31a928d23b5284c66f4260f89e10ed386c061f56fdc5b62643e"
+        },
+        {
+          "type": "Vulnerability",
+          "lineStart": 1,
+          "matchedSignatures": [
+            "CVE-2024-43796",
+            "DEPENDENCY_KNOWN_VULNERABILITY"
+          ],
+          "fingerprint": null,
+          "dynamicFingerprint": "a519b50d4b156014937749767eb519faa2c84d786b1b474821fce34b593be936"
+        },
         {
           "type": "Vulnerability",
           "lineStart": 6,

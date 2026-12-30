@@ -476,7 +476,10 @@ export async function recoverFailedWebhookDeliveries(
     return baseResult("skipped_disabled");
   }
 
-  const redisClient = options.redisClient !== undefined ? options.redisClient : redis;
+  const redisClient: RedisClientLike | null =
+    options.redisClient !== undefined
+      ? options.redisClient
+      : (redis as unknown as RedisClientLike | null);
   const db: WebhookDeliveryRecoveryDbLike | null =
     options.db !== undefined ? options.db : (prisma as unknown as WebhookDeliveryRecoveryDbLike);
 

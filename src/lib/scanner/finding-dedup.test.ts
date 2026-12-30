@@ -16,13 +16,11 @@ function makeFinding(overrides: Partial<EnrichedScanFinding> = {}): EnrichedScan
   return {
     type: "Vulnerability",
     severity: "MEDIUM",
-    title: "SQL Injection",
     description: "Unsanitized SQL query",
     fileLocation: "./src/db/users.ts:42",
     codeSnippet: "db.query(`SELECT * FROM users WHERE id = ${id}`);",
     cwe: "CWE-89",
     confidence: "MEDIUM",
-    confidenceScore: 0.65,
     ...overrides,
   };
 }
@@ -44,13 +42,13 @@ describe("finding-dedup (#2439)", () => {
   it("merges duplicates retaining highest severity, confidence, and unioned tags", () => {
     const low = makeFinding({
       severity: "LOW",
-      confidenceScore: 0.4,
+      confidence: "MEDIUM",
       complianceTags: ["SOC2-CC6"],
       note: "sarif",
     });
     const high = makeFinding({
       severity: "CRITICAL",
-      confidenceScore: 0.95,
+      confidence: "HIGH",
       fileLocation: "src/db/users.ts:75",
       codeSnippet: "db.query(`SELECT * FROM users WHERE id = ${id}`);  ",
       complianceTags: ["PCI-6.2", "SOC2-CC6"],
@@ -58,7 +56,6 @@ describe("finding-dedup (#2439)", () => {
     });
     const distinct = makeFinding({
       cwe: "CWE-79",
-      title: "XSS",
       fileLocation: "src/ui/card.tsx:12",
       codeSnippet: "dangerouslySetInnerHTML={{ __html: bio }}",
     });
@@ -72,7 +69,7 @@ describe("finding-dedup (#2439)", () => {
       groupsMerged: 1,
     });
     expect(result.findings[0]?.severity).toBe("CRITICAL");
-    expect(result.findings[0]?.confidenceScore).toBe(0.95);
+    expect(result.findings[0]?.confidence).toBe('HIGH');
     expect(result.findings[0]?.remediation).toBe("Use parameterized queries");
     expect(result.findings[0]?.complianceTags).toEqual(["SOC2-CC6", "PCI-6.2"]);
   });
@@ -94,7 +91,6 @@ describe("finding-dedup (#2439)", () => {
       const modelFinding = makeFinding({
         type: "Open Redirect",
         severity: "CRITICAL",
-        title: "Redirect to external target",
         description: "User-controlled query string passed into HTTP redirect",
         explanation:
           "Attacker can supply an untrusted destination via req.query.next to perform phishing.",
@@ -104,14 +100,12 @@ describe("finding-dedup (#2439)", () => {
         codeSnippet: "const next = req.query.next;\nreturn res.redirect(next);",
         cwe: "CWE-601",
         confidence: "HIGH",
-        confidenceScore: 0.92,
         matchedSignatures: ["SIG-ZDAY-001"], // dynamic zero-day signature must still classify as model
       });
 
       const deterministicFinding = makeFinding({
         type: "Open Redirect",
         severity: "HIGH",
-        title: undefined,
         description: "[SEC_OPEN_REDIRECT] (CWE-601) Open Redirect detected on res.redirect(next).",
         fileLocation: "./src\\routes\\auth.ts",
         lineStart: 14,
@@ -191,7 +185,6 @@ describe("finding-dedup (#2439)", () => {
       const unknownCwe = makeFinding({
         cwe: undefined,
         type: "Misc Issue",
-        title: "Uncategorized smell",
         description: "General issue",
         fileLocation: "src/proxy-a.ts",
         lineStart: 11,
@@ -270,7 +263,7 @@ describe("finding-dedup (#2439)", () => {
         fileLocation: "db.ts",
         lineStart: 10,
         severity: "LOW",
-        confidenceScore: 0.99,
+        confidence: 'HIGH',
         codeSnippet: "a",
       });
       const highSevLowerConf = makeFinding({
@@ -278,7 +271,7 @@ describe("finding-dedup (#2439)", () => {
         fileLocation: "db.ts",
         lineStart: 12,
         severity: "HIGH",
-        confidenceScore: 0.5,
+        confidence: 'MEDIUM',
         codeSnippet: "b",
       });
       const highSevHigherConf = makeFinding({
@@ -286,7 +279,7 @@ describe("finding-dedup (#2439)", () => {
         fileLocation: "db.ts",
         lineStart: 13,
         severity: "HIGH",
-        confidenceScore: 0.9,
+        confidence: 'HIGH',
         explanation: "Use bound SQL parameters.",
         codeSnippet: "c",
       });
@@ -298,7 +291,7 @@ describe("finding-dedup (#2439)", () => {
       expect(res1.findings).toHaveLength(1);
       expect(res2.findings).toHaveLength(1);
       expect(res1.findings[0]?.severity).toBe("HIGH");
-      expect(res1.findings[0]?.confidenceScore).toBe(0.9);
+      expect(res1.findings[0]?.confidence).toBe('HIGH');
       expect(res1.findings[0]?.lineStart).toBe(13);
       expect(res2.findings[0]?.lineStart).toBe(13);
 
@@ -318,15 +311,14 @@ describe("finding-dedup (#2439)", () => {
     expect(extractCanonicalCwe({ cwe: "cwe-79" })).toBe("CWE-79");
     expect(
       extractCanonicalCwe({
-        title: "Unrelated style nit",
         description: "Rename foo",
         type: "Style",
       }),
     ).toBe("");
 
     // Falls back to typeKey and title when CWE is unavailable, and isolates by repositoryId
-    const typeOnlyA = makeFinding({ cwe: "", type: " Secret ", title: "Token" });
-    const typeOnlyB = makeFinding({ cwe: "", type: "SECRET", title: "Other" });
+    const typeOnlyA = makeFinding({ cwe: "", type: " Secret " });
+    const typeOnlyB = makeFinding({ cwe: "", type: "SECRET" });
     expect(computeCrossCommitKey(typeOnlyA, "repo-1")).toBe(
       computeCrossCommitKey(typeOnlyB, "repo-1"),
     );
@@ -334,15 +326,14 @@ describe("finding-dedup (#2439)", () => {
       computeCrossCommitKey(typeOnlyA, "repo-2"),
     );
 
-    const titleOnlyA = makeFinding({ cwe: "", type: "", title: " Custom Alert " });
-    const titleOnlyB = makeFinding({ cwe: "", type: "", title: "custom alert" });
+    const titleOnlyA = makeFinding({ cwe: "", type: "" });
+    const titleOnlyB = makeFinding({ cwe: "", type: "" });
     expect(computeCrossCommitKey(titleOnlyA)).toBe(computeCrossCommitKey(titleOnlyB));
   });
 
   it("breaks equal-severity ties by confidence tier/score and merges distinct vs identical notes", () => {
     const lowConf = makeFinding({
       severity: "HIGH",
-      confidenceScore: Number.NaN,
       confidence: "LOW",
       fingerprint: "fp-primary",
       note: "first-note",
@@ -350,7 +341,6 @@ describe("finding-dedup (#2439)", () => {
     });
     const highConf = makeFinding({
       severity: "HIGH",
-      confidenceScore: undefined,
       confidence: "HIGH",
       fingerprint: "fp-secondary",
       note: "second-note",
@@ -361,7 +351,6 @@ describe("finding-dedup (#2439)", () => {
     expect(merged.findings).toHaveLength(1);
     expect(merged.telemetry.groupsMerged).toBe(1);
     expect(merged.findings[0]?.confidence).toBe("HIGH");
-    expect(merged.findings[0]?.confidenceScore).toBe(0.9);
     expect(merged.findings[0]?.fingerprint).toBe("fp-primary");
     expect(merged.findings[0]?.explanation).toBe("Explained by secondary");
     expect(merged.findings[0]?.note).toBe("second-note; first-note");
@@ -376,7 +365,6 @@ describe("finding-dedup (#2439)", () => {
   it("resolves canonical CWE from description/title fallback and preserves winner when primary is higher", () => {
     const resolvedCwe = extractCanonicalCwe({
       cwe: null,
-      title: "Cross-Site Scripting",
       description: "Reflected XSS in query output",
       type: "Vulnerability",
     });
@@ -385,9 +373,7 @@ describe("finding-dedup (#2439)", () => {
     const primaryHigh = makeFinding({
       severity: "CRITICAL",
       cwe: undefined,
-      title: "Cross-Site Scripting",
       description: "Reflected XSS in query output",
-      confidenceScore: undefined,
       confidence: "LOW",
       remediation: undefined,
       explanation: "Keep primary explanation",
@@ -396,9 +382,8 @@ describe("finding-dedup (#2439)", () => {
     const secondaryLow = makeFinding({
       severity: "MEDIUM",
       cwe: resolvedCwe,
-      title: "Cross-Site Scripting",
       description: "Reflected XSS in query output",
-      confidenceScore: 0.2,
+      confidence: "LOW",
       remediation: "Use prepared statements",
       explanation: "Do not overwrite primary",
       complianceTags: undefined,
@@ -410,7 +395,7 @@ describe("finding-dedup (#2439)", () => {
     expect(out.findings[0]?.cwe).toBe(resolvedCwe);
     expect(out.findings[0]?.explanation).toBe("Keep primary explanation");
     expect(out.findings[0]?.remediation).toBe("Use prepared statements");
-    expect(out.findings[0]?.confidenceScore).toBe(0.3);
+    expect(out.findings[0]?.confidence).toBe('LOW');
     expect(out.findings[0]?.complianceTags).toBeUndefined();
   });
 });
