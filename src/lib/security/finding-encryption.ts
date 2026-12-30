@@ -23,6 +23,14 @@ import {
   type EnvelopeDecryptResult,
   type EnvelopeKeyRing,
 } from "./envelope-rotation-guard";
+import {
+  extractEnvelopeKeyVersion,
+  isEnvelopeEncrypted,
+  loadKeyWrappingProviderFromEnv,
+  EnvMasterKeyProvider,
+  decryptWithEnvelopeSync,
+  encryptWithEnvelopeSync,
+} from "./envelope-encryption";
 
 export const DEFAULT_KEY_ID = "v1";
 export const ENCRYPTION_PREFIX = "enc:";
@@ -211,11 +219,14 @@ export function validateFindingEncryptionConfig(
 }
 
 /**
- * Checks whether a text string is encrypted with SecureFlow's AES-256-GCM payload format.
+ * Checks whether a text string is encrypted with SecureFlow's AES-256-GCM or env:v2 envelope format.
  */
 export function isEncrypted(text: string | null | undefined): boolean {
   if (!text || typeof text !== "string") return false;
-  return text.startsWith(ENCRYPTION_PREFIX) && text.includes(`:${CIPHER_ALGORITHM}:`);
+  return (
+    isEnvelopeEncrypted(text) ||
+    (text.startsWith(ENCRYPTION_PREFIX) && text.includes(`:${CIPHER_ALGORITHM}:`))
+  );
 }
 
 export interface ParsedEncryptedPayload {
@@ -330,6 +341,22 @@ export function decryptText(
     return cipherText; // Return unencrypted text directly
   }
 
+  if (isEnvelopeEncrypted(cipherText)) {
+    try {
+      const provider = loadKeyWrappingProviderFromEnv();
+      if (!(provider instanceof EnvMasterKeyProvider)) {
+        const ver = extractEnvelopeKeyVersion(cipherText) ?? "unknown";
+        throw new DecryptionError(
+          `Cannot decrypt envelope key version "${ver}": master key provider not configured.`,
+        );
+      }
+      return decryptWithEnvelopeSync(cipherText, provider);
+    } catch (err) {
+      if (err instanceof DecryptionError) throw err;
+      throw new DecryptionError("Failed to decrypt envelope-protected payload.", err);
+    }
+  }
+
   const parsed = parseEncryptedPayload(cipherText);
   if (!parsed) {
     throw new DecryptionError("Malformed encrypted payload format.");
@@ -387,6 +414,35 @@ export function encryptFinding<
       ...finding,
       encryptionKeyId: finding.encryptionKeyId ?? null,
     };
+  }
+
+  const useEnvelope =
+    (process.env.ENVELOPE_ENCRYPTION_ENABLED === "true" ||
+      process.env.ENVELOPE_ENCRYPTION_ENABLED === "1") &&
+    !options?.keyId;
+  if (useEnvelope) {
+    const provider = loadKeyWrappingProviderFromEnv();
+    if (provider instanceof EnvMasterKeyProvider) {
+      const keyVersion = provider.getActiveKeyVersion();
+      return {
+        ...finding,
+        ...(finding.codeSnippet !== undefined &&
+        finding.codeSnippet !== null &&
+        finding.codeSnippet !== ""
+          ? {
+              codeSnippet: encryptWithEnvelopeSync(finding.codeSnippet, provider),
+            }
+          : {}),
+        ...(finding.explanation !== undefined &&
+        finding.explanation !== null &&
+        finding.explanation !== ""
+          ? {
+              explanation: encryptWithEnvelopeSync(finding.explanation, provider),
+            }
+          : {}),
+        encryptionKeyId: keyVersion,
+      };
+    }
   }
 
   const keyId = options?.keyId ?? getActiveKeyId();

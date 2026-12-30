@@ -84,6 +84,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check . || node -e \"console.error('\\n❌ Formatting check failed! Run: npm run format\\n'); process.exit(1)\"",
     "audit:verify": "tsx scripts/verify-audit-chain.ts",
+    "encryption:rotate": "tsx scripts/rotate-encryption-keys.ts",
     "changeset": "changeset",
     "changeset:version": "changeset version && node scripts/sync-jetbrains-version.mjs",
     "release:notes": "tsx scripts/generate-release-notes.ts",
