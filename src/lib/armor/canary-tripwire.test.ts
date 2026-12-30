@@ -49,17 +49,24 @@ describe("canary-tripwire", () => {
   });
 
   it("wires deterministic canary envelope into canary-boundary-sanitizer", () => {
-    const wrapped = wrapUntrustedDiffWithDeterministicCanary("diff --git a/a.ts", "scan-abc", secret);
+    const wrapped = wrapUntrustedDiffWithDeterministicCanary(
+      "diff --git a/a.ts",
+      "scan-abc",
+      secret,
+    );
     expect(wrapped.canaryToken.startsWith("SF_CANARY_")).toBe(true);
     expect(verifyModelOutputIntegrity(wrapped.canaryToken, wrapped.canaryToken).compromised).toBe(
-      true
+      true,
     );
   });
 
   it("wires maskAndVerifyModelOutput into secret-masking", () => {
     const canary = generateScanCanary("scan-mask", secret);
     const b64 = Buffer.from(canary, "utf8").toString("base64");
-    const res = maskAndVerifyModelOutput(`Found postgres://user:pass123@db.internal:5432/app ${b64}`, canary);
+    const res = maskAndVerifyModelOutput(
+      `Found postgres://user:pass123@db.internal:5432/app ${b64}`,
+      canary,
+    );
     expect(res.canaryLeaked).toBe(true);
     expect(res.matchType).toBe("encoded");
     expect(res.sanitizedText).not.toContain("pass123");

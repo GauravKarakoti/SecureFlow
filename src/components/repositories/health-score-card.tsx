@@ -22,10 +22,7 @@ const TIER_LABELS: Record<string, string> = {
   UNRANKED: "Unranked",
 };
 
-export function RepositoryHealthScoreCard({
-  input,
-  repositoryId,
-}: RepositoryHealthScoreCardProps) {
+export function RepositoryHealthScoreCard({ input, repositoryId }: RepositoryHealthScoreCardProps) {
   const [expanded, setExpanded] = useState(true);
   const model = useMemo(
     () => buildHealthScoreCardModel(input, repositoryId),
@@ -92,7 +89,12 @@ export function RepositoryHealthScoreCard({
         ) : (
           <>
             {expanded && (
-              <div id="health-score-factors-panel" className="space-y-2" role="list" aria-label="Score deduction factors">
+              <div
+                id="health-score-factors-panel"
+                className="space-y-2"
+                role="list"
+                aria-label="Score deduction factors"
+              >
                 {factors.map((factor) => (
                   <div
                     key={factor.id}
@@ -133,7 +135,10 @@ export function RepositoryHealthScoreCard({
                           {action.priority}
                         </Badge>
                         {action.targetHref ? (
-                          <Link href={action.targetHref} className="text-zinc-100 hover:underline font-semibold">
+                          <Link
+                            href={action.targetHref}
+                            className="text-zinc-100 hover:underline font-semibold"
+                          >
                             {action.title}
                           </Link>
                         ) : (

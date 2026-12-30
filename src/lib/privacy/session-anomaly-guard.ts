@@ -2,10 +2,7 @@
  * Concurrent-session cap & device-fingerprint anomaly revocation guard (#2815).
  */
 
-import {
-  planSessionAnomalyAction,
-  type SessionActionPlan,
-} from "./gdpr-session-verifier";
+import { planSessionAnomalyAction, type SessionActionPlan } from "./gdpr-session-verifier";
 import {
   evaluateSessionBindingAnomaly,
   type SessionBindingEvaluation,

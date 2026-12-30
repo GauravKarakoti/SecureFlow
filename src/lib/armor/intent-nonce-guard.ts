@@ -126,7 +126,9 @@ export function signIntentEnvelope(
 
   const header: IntentEnvelopeHeader = {
     alg: credentials.alg,
-    keyId: credentials.keyId?.trim() || (credentials.alg === "Ed25519" ? "ed25519-default" : "hmac-default"),
+    keyId:
+      credentials.keyId?.trim() ||
+      (credentials.alg === "Ed25519" ? "ed25519-default" : "hmac-default"),
     version: "armoriq-envelope-v1",
   };
   const claims: IntentEnvelopeClaims = {
@@ -188,10 +190,17 @@ export function verifyIntentEnvelope(
     !envelope.claims ||
     typeof envelope.signature !== "string"
   ) {
-    return { valid: false, reasonCode: "MALFORMED_ENVELOPE", reason: "Malformed signed intent envelope." };
+    return {
+      valid: false,
+      reasonCode: "MALFORMED_ENVELOPE",
+      reason: "Malformed signed intent envelope.",
+    };
   }
 
-  if (envelope.header.alg !== credentials.alg || envelope.header.version !== "armoriq-envelope-v1") {
+  if (
+    envelope.header.alg !== credentials.alg ||
+    envelope.header.version !== "armoriq-envelope-v1"
+  ) {
     return {
       valid: false,
       reasonCode: "ALGORITHM_MISMATCH",
@@ -214,7 +223,11 @@ export function verifyIntentEnvelope(
     !Number.isFinite(envelope.claims.expiresAtMs) ||
     envelope.claims.expiresAtMs < envelope.claims.issuedAtMs
   ) {
-    return { valid: false, reasonCode: "MALFORMED_ENVELOPE", reason: "Invalid envelope timestamps." };
+    return {
+      valid: false,
+      reasonCode: "MALFORMED_ENVELOPE",
+      reason: "Invalid envelope timestamps.",
+    };
   }
   if (envelope.claims.issuedAtMs > nowMs + maxClockSkewMs) {
     return {

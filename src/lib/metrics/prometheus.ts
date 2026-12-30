@@ -3,10 +3,7 @@ import {
   defaultMetricCardinalityLimiter,
   type MetricCardinalityLimiter,
 } from "./cardinality-drain-guard";
-import {
-  evaluateSliBurnRate,
-  type SliBurnRateEvaluation,
-} from "./cardinality-burn-guard";
+import { evaluateSliBurnRate, type SliBurnRateEvaluation } from "./cardinality-burn-guard";
 
 export const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
 

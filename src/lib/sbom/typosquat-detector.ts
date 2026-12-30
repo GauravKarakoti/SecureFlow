@@ -1,8 +1,5 @@
 import type { Dependency, SeverityLevel } from "@/types/sbom";
-import {
-  computeCycleSafeVulnerablePaths,
-  type DependencyGraph,
-} from "./dependency-graph";
+import { computeCycleSafeVulnerablePaths, type DependencyGraph } from "./dependency-graph";
 
 /**
  * Deterministic Typosquatting, Homoglyph & Dependency Confusion Detector (#2176).

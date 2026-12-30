@@ -21,9 +21,7 @@ const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
 
 export const redis =
   globalForRedis.queueRedis ||
-  (isBuildPhase ||
-  process.env.NEXT_PUBLIC_MOCK_DB === "true" ||
-  isInlineWebhookWorkerEnabled()
+  (isBuildPhase || process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()
     ? ({
         on: () => {},
         info: async () => "redis_version:6.2.6",

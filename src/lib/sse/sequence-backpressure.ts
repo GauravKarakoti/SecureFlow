@@ -50,7 +50,7 @@ export function resolveSequenceResume<T>(
   bufferedEvents: readonly BufferedSseEvent<T>[],
   latestSeq: number,
   evictedCount: number,
-  lastEventId: string | null | undefined
+  lastEventId: string | null | undefined,
 ): SequenceResumeResult<T> {
   const oldestAvailableSeq = bufferedEvents.length > 0 ? bufferedEvents[0].seq : null;
 
@@ -184,7 +184,7 @@ export class BackpressureStreamMultiplexer<T = unknown> {
 
   drainWireFrames(subscriberId: string): string[] {
     return this.drain(subscriberId).map((f) =>
-      formatSseWireFrame({ id: f.id, event: f.event, data: f.data })
+      formatSseWireFrame({ id: f.id, event: f.event, data: f.data }),
     );
   }
 

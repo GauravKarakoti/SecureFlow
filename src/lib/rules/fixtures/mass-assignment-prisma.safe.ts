@@ -3,7 +3,10 @@ import { z } from "zod";
 
 declare const prisma: {
   user: {
-    update: (args: { where: { id: string }; data: { name: string; bio?: string } }) => Promise<unknown>;
+    update: (args: {
+      where: { id: string };
+      data: { name: string; bio?: string };
+    }) => Promise<unknown>;
   };
 };
 

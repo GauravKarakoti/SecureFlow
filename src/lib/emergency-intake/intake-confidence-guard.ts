@@ -1,7 +1,4 @@
-export type IntakeEscalationTier =
-  | "AUTO_ESCALATE"
-  | "HUMAN_TRIAGE"
-  | "LOW_CONFIDENCE_ARCHIVE";
+export type IntakeEscalationTier = "AUTO_ESCALATE" | "HUMAN_TRIAGE" | "LOW_CONFIDENCE_ARCHIVE";
 
 export interface IntakeRedactionResult {
   sanitizedText: string;

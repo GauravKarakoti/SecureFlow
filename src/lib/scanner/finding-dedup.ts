@@ -66,7 +66,7 @@ export function normalizeFindingSnippet(snippet: string | null | undefined): str
 }
 
 export function extractCanonicalCwe(finding: {
-    cwe?: string | null;
+  cwe?: string | null;
   description?: string | null;
   type?: string | null;
 }): string {
@@ -97,7 +97,12 @@ export function computeCrossCommitKey(
   const typeKey = String(finding.type ?? "")
     .trim()
     .toUpperCase();
-  const identity = cweKey || typeKey || String(finding.description ?? "").trim().toLowerCase();
+  const identity =
+    cweKey ||
+    typeKey ||
+    String(finding.description ?? "")
+      .trim()
+      .toLowerCase();
   const payload = [repositoryId ?? "", normPath, identity, normSnippet].join("\0");
   return createHash("sha256").update(payload).digest("hex");
 }
@@ -283,8 +288,7 @@ function mergeTwoFindings<T extends EnrichedScanFinding>(primary: T, secondary: 
     ...winner,
     cwe: winner.cwe || loser.cwe,
     fingerprint: primary.fingerprint ?? secondary.fingerprint,
-    confidence:
-      winner.confidence ?? loser.confidence,
+    confidence: winner.confidence ?? loser.confidence,
     ...(mergedSources.length > 1 ? { sources: mergedSources } : {}),
     ...(winner.detectionSource ? { detectionSource: winner.detectionSource } : {}),
     ...(attachedModelExp !== undefined && mergedSources.includes("model")

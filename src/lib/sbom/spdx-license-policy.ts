@@ -21,10 +21,7 @@ import {
   evaluateCopyleftAndIntegrityGate,
   type SbomSupplyChainGateDecision,
 } from "./integrity-spdx-gate";
-import {
-  auditPackageLockSha512Coverage,
-  verifyPackageLockIntegrity,
-} from "./lockfile-integrity";
+import { auditPackageLockSha512Coverage, verifyPackageLockIntegrity } from "./lockfile-integrity";
 
 export type LicenseCategory =
   "permissive" | "public-domain" | "weak-copyleft" | "strong-copyleft" | "proprietary" | "unknown";
@@ -640,11 +637,7 @@ export function gateSbomReleasePolicy(input: {
   return { licenseSummary, gate };
 }
 
-export {
-  classifyLicenseRisk,
-  evaluateLicenseCompatibility,
-  normalizeSpdxLicenseAlias,
-};
+export { classifyLicenseRisk, evaluateLicenseCompatibility, normalizeSpdxLicenseAlias };
 export type {
   CompatibilityVerdict,
   DistributionProfile,

@@ -23,13 +23,13 @@ describe("failover-bounce-guard", () => {
       validateEmailHeaders({
         ...basePayload,
         subject: "Alert\r\nBcc: attacker@evil.test",
-      })
+      }),
     ).toEqual({ valid: false, error: "HEADER_INJECTION_BLOCKED" });
     expect(
       validateEmailHeaders({
         ...basePayload,
         to: "victim@example.com\nCc: leak@evil.test",
-      })
+      }),
     ).toEqual({ valid: false, error: "HEADER_INJECTION_BLOCKED" });
   });
 

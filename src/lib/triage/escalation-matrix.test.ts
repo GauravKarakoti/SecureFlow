@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  predictAndRouteSlaEscalations,
-  resolveEscalationTarget,
-} from "./escalation-matrix";
+import { predictAndRouteSlaEscalations, resolveEscalationTarget } from "./escalation-matrix";
 import { evaluatePortfolioSla } from "./sla-escalation";
 
 describe("escalation-matrix", () => {
@@ -47,7 +44,8 @@ describe("escalation-matrix", () => {
       "f-resolved-old",
     );
     expect(
-      portfolio.escalationRouting!.routes.find((r) => r.findingId === "f-imminent-crit")?.targetRole,
+      portfolio.escalationRouting!.routes.find((r) => r.findingId === "f-imminent-crit")
+        ?.targetRole,
     ).toBe("TEAM_LEAD");
   });
 

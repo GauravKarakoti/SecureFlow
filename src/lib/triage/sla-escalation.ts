@@ -13,21 +13,10 @@ import {
   type SlaPriorityInput,
   type SlaPriorityResult,
 } from "./sla-priority-calculator";
-import {
-  predictAndRouteSlaEscalations,
-  type EscalationRoutingPlan,
-} from "./escalation-matrix";
+import { predictAndRouteSlaEscalations, type EscalationRoutingPlan } from "./escalation-matrix";
 
-export {
-  calculateSlaPriority,
-  rankFindingsBySlaPriority,
-};
-export type {
-  PrioritySlaSeverity,
-  SlaBreachStatus,
-  SlaPriorityInput,
-  SlaPriorityResult,
-};
+export { calculateSlaPriority, rankFindingsBySlaPriority };
+export type { PrioritySlaSeverity, SlaBreachStatus, SlaPriorityInput, SlaPriorityResult };
 
 export type SlaSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 

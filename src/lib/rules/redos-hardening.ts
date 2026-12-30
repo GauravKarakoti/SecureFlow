@@ -45,7 +45,10 @@ export function analyzeRedosHardening(
         });
       } else {
         const altMatch = OVERLAPPING_ALT_RE.exec(c);
-        if (altMatch && (altMatch[1]!.includes(altMatch[2]!) || altMatch[2]!.includes(altMatch[1]!))) {
+        if (
+          altMatch &&
+          (altMatch[1]!.includes(altMatch[2]!) || altMatch[2]!.includes(altMatch[1]!))
+        ) {
           const fp = computeDynamicFingerprint(repositoryId, file.filename, "Vulnerability", c);
           findings.push({
             ruleId: "REDOS_OVERLAPPING_ALTERNATION",
@@ -82,7 +85,8 @@ export function analyzeRedosHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["REDOS_UNESCAPED_DYNAMIC_REGEXP"],
-          remediation: "Escape runtime strings with escapeRegExp() or use String.prototype.includes().",
+          remediation:
+            "Escape runtime strings with escapeRegExp() or use String.prototype.includes().",
         });
       }
     }

@@ -180,10 +180,7 @@ export function extractNpmLockfileEdges(content: string): {
 } {
   try {
     const parsed = JSON.parse(content) as {
-      packages?: Record<
-        string,
-        { version?: string; dependencies?: Record<string, string> }
-      >;
+      packages?: Record<string, { version?: string; dependencies?: Record<string, string> }>;
     };
     const directDependencies: string[] = [];
     const edges: DependencyEdge[] = [];

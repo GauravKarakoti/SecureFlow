@@ -1,9 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  evaluatePoolSaturationGuard,
-  verifyBackupManifestIntegrity,
-} from "./backup-pool-guard";
+import { evaluatePoolSaturationGuard, verifyBackupManifestIntegrity } from "./backup-pool-guard";
 import { verifyRestoreManifestPrecheck } from "./backup";
 import { checkPoolSaturation } from "./pool-config";
 
@@ -33,9 +30,7 @@ describe("backup-pool-guard", () => {
         manifestId: "bk-002",
         schemaVersion: "2025.01",
         createdAt: "2026-12-20T00:00:00Z",
-        chunks: [
-          { chunkId: "c1", expectedSha256: sha256("table-a"), actualContent: "corrupted" },
-        ],
+        chunks: [{ chunkId: "c1", expectedSha256: sha256("table-a"), actualContent: "corrupted" }],
       },
       { expectedSchemaVersion: "2026.12" },
     );

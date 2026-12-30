@@ -38,7 +38,7 @@ describe("csp-csrf-guard", () => {
         expectedOrigin: "https://app.secureflow.dev",
         sessionId: "sess-1",
         secret,
-      })
+      }),
     ).toEqual({ valid: true, reason: "VALID" });
 
     expect(
@@ -49,7 +49,7 @@ describe("csp-csrf-guard", () => {
         expectedOrigin: "https://app.secureflow.dev",
         sessionId: "sess-1",
         secret,
-      })
+      }),
     ).toEqual({ valid: false, reason: "ORIGIN_MISMATCH" });
 
     expect(
@@ -60,7 +60,7 @@ describe("csp-csrf-guard", () => {
         expectedOrigin: "https://app.secureflow.dev",
         sessionId: "sess-OTHER",
         secret,
-      })
+      }),
     ).toEqual({ valid: false, reason: "INVALID_SESSION_BINDING" });
   });
 });

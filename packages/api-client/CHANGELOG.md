@@ -1,5 +1,11 @@
 # @secureflow/api-client
 
+## 1.9.0
+
+### Minor Changes
+
+- 820d082: Add loss-free canonical BigInt/Date JSON serializer and depth/cycle/prototype-pollution payload guard, wired into `jsonWithBigInt`, `canonicalJsonWithBigInt`, and `canonicalJsonPayloadSchema`.
+
 ## 1.8.0
 
 ### Minor Changes

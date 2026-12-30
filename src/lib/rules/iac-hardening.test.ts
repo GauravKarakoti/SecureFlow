@@ -10,7 +10,7 @@ describe("iac-hardening (#2625)", () => {
           "@@ -1,1 +1,4 @@",
           "+        privileged: true",
           "+        runAsUser: 0",
-          "+          add: [\"CAP_SYS_ADMIN\"]",
+          '+          add: ["CAP_SYS_ADMIN"]',
         ].join("\n"),
       },
     ]);
@@ -28,9 +28,9 @@ describe("iac-hardening (#2625)", () => {
         filename: "infra/main.tf",
         patch: [
           "@@ -1,1 +1,4 @@",
-          "+  Action = \"*\"",
+          '+  Action = "*"',
           "+  from_port = 22",
-          "+  cidr_blocks = [\"0.0.0.0/0\"]",
+          '+  cidr_blocks = ["0.0.0.0/0"]',
         ].join("\n"),
       },
     ]);

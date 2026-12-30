@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  evaluatePatchScopeGuard,
-  verifyRemediationPatchWithScope,
-} from "./patch-safety";
+import { evaluatePatchScopeGuard, verifyRemediationPatchWithScope } from "./patch-safety";
 
 describe("patch-scope-guard (#2747)", () => {
   it("allows clean, in-scope remediation patches", () => {

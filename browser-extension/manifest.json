@@ -4,7 +4,11 @@
   "version": "0.1.0",
   "description": "Shows SecureFlow verdict, severity counts, and top three findings directly on connected GitHub pull requests.",
   "permissions": ["storage", "activeTab"],
-  "host_permissions": ["https://github.com/*/*", "https://www.secureflow.cv/*", "https://www.secure-flow-six.vercel.app/*"],
+  "host_permissions": [
+    "https://github.com/*/*",
+    "https://www.secureflow.cv/*",
+    "https://www.secure-flow-six.vercel.app/*"
+  ],
   "optional_host_permissions": ["https://*/*", "http://localhost/*"],
   "background": {
     "service_worker": "background.js",

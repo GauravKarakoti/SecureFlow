@@ -88,7 +88,7 @@ describe("rotation-replay-guard", () => {
         timestampHeader: Math.floor(t0 / 1000),
         nowMs: t0,
       },
-      nonceWindow
+      nonceWindow,
     );
     expect(first.valid).toBe(true);
 
@@ -101,7 +101,7 @@ describe("rotation-replay-guard", () => {
         timestampHeader: Math.floor(t0 / 1000),
         nowMs: t0 + 1000,
       },
-      nonceWindow
+      nonceWindow,
     );
     expect(dup).toMatchObject({ valid: false, code: "REPLAY_DETECTED", status: 409 });
   });

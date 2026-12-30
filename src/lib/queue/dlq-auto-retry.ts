@@ -24,10 +24,7 @@ import {
   type DlqPoisonPillInput,
 } from "./tenant-coalescer-quarantine";
 import { extractWebhookPayload, requeueOptionsFor, describeDlqJob, type DlqJobLike } from "./dlq";
-import {
-  PoisonPillQuarantineRegistry,
-  type QuarantineDecision,
-} from "./fair-quarantine-scheduler";
+import { PoisonPillQuarantineRegistry, type QuarantineDecision } from "./fair-quarantine-scheduler";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({ context: { component: "dlq-auto-retry" } });
@@ -101,9 +98,7 @@ export function isRetryDue(nextRetryAt: string | null | undefined): boolean {
  * Evaluates whether a DLQ job should be quarantined as a poison pill or
  * remain eligible for scheduled retry.
  */
-export function evaluateDlqQuarantine(
-  input: DlqPoisonPillInput,
-): DlqPoisonPillClassification {
+export function evaluateDlqQuarantine(input: DlqPoisonPillInput): DlqPoisonPillClassification {
   return classifyDlqPoisonPill(input);
 }
 

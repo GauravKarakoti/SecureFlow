@@ -7,11 +7,7 @@ import {
 } from "./invalidation-comparison-guard";
 
 export type CacheBustReason =
-  | "RULE_CATALOG_CHANGED"
-  | "CONFIG_CHANGED"
-  | "LOCKFILE_CHANGED"
-  | "TTL_EXPIRED"
-  | "MANUAL_FORCE";
+  "RULE_CATALOG_CHANGED" | "CONFIG_CHANGED" | "LOCKFILE_CHANGED" | "TTL_EXPIRED" | "MANUAL_FORCE";
 
 export interface ScanCacheInvalidationInput {
   cachedRuleHash: string;
@@ -83,8 +79,7 @@ export function evaluateScanCacheInvalidation(
 export function classifyScanComparisonDelta(
   comparison: ScanComparisonResult,
 ): CrossScanDeltaReport {
-  const { newCount, fixedCount, newSeverityCounts, fixedSeverityCounts } =
-    comparison.summary;
+  const { newCount, fixedCount, newSeverityCounts, fixedSeverityCounts } = comparison.summary;
   const newCriticalOrHigh = newSeverityCounts.CRITICAL + newSeverityCounts.HIGH;
   const fixedCriticalOrHigh = fixedSeverityCounts.CRITICAL + fixedSeverityCounts.HIGH;
   const netFindingDelta = newCount - fixedCount;

@@ -1,10 +1,7 @@
 /**
  * DLQ redelivery coordinator with circuit-breaker half-open probing (#2813).
  */
-import {
-  getCircuitBreaker,
-  type CircuitState,
-} from "./circuit-breaker";
+import { getCircuitBreaker, type CircuitState } from "./circuit-breaker";
 
 export interface EndpointCircuitGate {
   circuitState: CircuitState;
@@ -50,10 +47,7 @@ export function evaluateEndpointCircuitGate(
   };
 }
 
-export function recordDlqDeliveryOutcome(
-  endpointUrl: string,
-  success: boolean,
-): CircuitState {
+export function recordDlqDeliveryOutcome(endpointUrl: string, success: boolean): CircuitState {
   const breaker = getCircuitBreaker(endpointUrl);
   if (success) {
     breaker.recordSuccess();

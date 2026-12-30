@@ -29,6 +29,7 @@ npm --workspace=browser-extension run test
 See [the Browser Extension Publish Guide](../../docs/browser-extension.md) for Chrome Web Store and Firefox Add-ons submission instructions.
 
 ### Unpacked Install (From GitHub Releases)
+
 1. Download `secureflow-chrome-v<ver>.zip` from the matching `extension-v<ver>` GitHub Release.
 2. Extract it into its own folder (confirm `manifest.json` is at the top level of that folder).
 3. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the extracted folder.

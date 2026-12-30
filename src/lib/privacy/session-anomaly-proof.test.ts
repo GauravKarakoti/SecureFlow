@@ -33,7 +33,7 @@ describe("session-anomaly-proof", () => {
     const receipt = await revokeUserSessionsWithProof(
       "user-raw-email@example.com",
       ["sess-b", "sess-a", "sess-a"],
-      1_700_000_000_000
+      1_700_000_000_000,
     );
     expect(receipt.revokedSessionIds).toEqual(["sess-a", "sess-b"]);
     expect(receipt.userDigest).not.toContain("user-raw-email@example.com");
@@ -42,7 +42,7 @@ describe("session-anomaly-proof", () => {
       verifyCascadeRevocationReceipt({
         ...receipt,
         revokedSessionIds: ["sess-a", "sess-tampered"],
-      })
+      }),
     ).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ describe("evidence-freshness-linker", () => {
         { controlId: "CC6.6", collectedAtMs: now - 5 * 24 * 60 * 60 * 1000 },
         { controlId: "CC6.1", collectedAtMs: now - 45 * 24 * 60 * 60 * 1000 },
       ],
-      { frameworks: ["SOC2"], maxAgeMs: 30 * 24 * 60 * 60 * 1000, nowMs: now }
+      { frameworks: ["SOC2"], maxAgeMs: 30 * 24 * 60 * 60 * 1000, nowMs: now },
     );
 
     const byId = new Map(bundle.freshness.map((a) => [a.controlId, a.status]));
@@ -33,7 +33,7 @@ describe("evidence-freshness-linker", () => {
       ],
       ["CC6.1"],
       [{ controlId: "CC6.1", collectedAtMs: now - 1000 }],
-      { nowMs: now }
+      { nowMs: now },
     );
 
     expect(report.provenance.linkedPairs).toHaveLength(1);

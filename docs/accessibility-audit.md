@@ -72,11 +72,11 @@ All listed routes were audited in both **Light** and **Dark** themes after remed
 
 Ran `scripts/check-i18n-keys.ts --json` against all registered locale catalogs.
 
-| Locale | Keys | Result |
-|---|---:|---|
-| English (`en`) | 157 | Reference catalog |
-| Hindi (`hi`) | 157 | Passed |
-| Spanish (`es`) | 157 | Passed |
+| Locale         | Keys | Result            |
+| -------------- | ---: | ----------------- |
+| English (`en`) |  157 | Reference catalog |
+| Hindi (`hi`)   |  157 | Passed            |
+| Spanish (`es`) |  157 | Passed            |
 
 No missing or extra keys, empty values, type mismatches, placeholder mismatches, or key-order mismatches were reported.
 

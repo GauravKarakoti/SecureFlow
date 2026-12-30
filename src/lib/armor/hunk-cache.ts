@@ -43,9 +43,7 @@ export function extractPatchHunkHashes(filename: string, patch: string): HashedD
   function flush() {
     if (currentHeader === null) return;
     const normalizedBody = normalizeHunkBody(currentBody);
-    const hash = createHash("sha256")
-      .update(`${filename}\0${normalizedBody}`)
-      .digest("hex");
+    const hash = createHash("sha256").update(`${filename}\0${normalizedBody}`).digest("hex");
     const rawHunk = `${currentHeader}\n${currentBody.join("\n")}`;
     const byteLength = Buffer.byteLength(rawHunk, "utf8");
     hunks.push({
@@ -84,9 +82,7 @@ export function extractPatchHunkHashes(filename: string, patch: string): HashedD
 
   if (hunks.length === 0 && lines.some((l) => l.startsWith("+") || l.startsWith("-"))) {
     const normalizedBody = normalizeHunkBody(lines);
-    const hash = createHash("sha256")
-      .update(`${filename}\0${normalizedBody}`)
-      .digest("hex");
+    const hash = createHash("sha256").update(`${filename}\0${normalizedBody}`).digest("hex");
     const byteLength = Buffer.byteLength(normalizedBody, "utf8");
     hunks.push({
       filename,
@@ -104,7 +100,8 @@ export function extractPatchHunkHashes(filename: string, patch: string): HashedD
 
 export function compareHunkHashes(
   currentHunks: readonly HashedDiffHunk[],
-  previousHashesByFile: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>,
+  previousHashesByFile:
+    ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>,
 ): IncrementalDiffPlan {
   const getPriorHashes = (filename: string): readonly string[] | undefined => {
     if (previousHashesByFile instanceof Map) {

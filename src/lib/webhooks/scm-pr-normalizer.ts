@@ -70,7 +70,9 @@ function readHeader(
 }
 
 function mapGitLabAction(rawAction: unknown): NormalizedPrAction | null {
-  const normalized = String(rawAction ?? "").trim().toLowerCase();
+  const normalized = String(rawAction ?? "")
+    .trim()
+    .toLowerCase();
   switch (normalized) {
     case "open":
     case "opened":

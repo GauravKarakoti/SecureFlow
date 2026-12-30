@@ -55,7 +55,11 @@ describe("sliding-penalty-smoother", () => {
 
   it("wires consumeWithPenaltySmoother into TokenBucketRateLimiter", () => {
     const limiter = new TokenBucketRateLimiter();
-    const smoother = new SlidingWindowBurstSmoother({ limit: 2, windowMs: 2000, subWindowCount: 2 });
+    const smoother = new SlidingWindowBurstSmoother({
+      limit: 2,
+      windowMs: 2000,
+      subWindowCount: 2,
+    });
 
     expect(consumeWithPenaltySmoother(limiter, "k1", 2, 2, smoother, 1000).allowed).toBe(true);
     expect(consumeWithPenaltySmoother(limiter, "k1", 2, 2, smoother, 1000).allowed).toBe(true);

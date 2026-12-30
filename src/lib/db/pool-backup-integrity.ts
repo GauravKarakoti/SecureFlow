@@ -19,7 +19,10 @@ export function evaluatePoolAdmission(
   const softRatio = thresholds.softRatio ?? 0.8;
   const hardRatio = thresholds.hardRatio ?? 0.95;
   const ratio = Number(
-    ((Math.max(0, snapshot.activeConnections) + Math.max(0, snapshot.waitingCount)) / maxConn).toFixed(4),
+    (
+      (Math.max(0, snapshot.activeConnections) + Math.max(0, snapshot.waitingCount)) /
+      maxConn
+    ).toFixed(4),
   );
 
   if (ratio >= hardRatio) {

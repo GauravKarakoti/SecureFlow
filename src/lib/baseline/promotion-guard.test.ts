@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { evaluateBaselinePromotion } from "./promotion-guard";
 import { evaluateBaselineDiff, type BaselineFindingLike } from "./baseline-diff";
 
-function finding(id: string, severity: BaselineFindingLike["severity"] = "MEDIUM"): BaselineFindingLike {
+function finding(
+  id: string,
+  severity: BaselineFindingLike["severity"] = "MEDIUM",
+): BaselineFindingLike {
   return {
     fingerprint: `fp-${id}`,
     type: "SECURITY_FINDING",
@@ -29,7 +32,13 @@ describe("promotion-guard", () => {
       sourceBranch: "main",
       targetBranch: "main",
       baselineFindings: [finding("1"), finding("2"), finding("3"), finding("4")],
-      candidateFindings: [finding("1"), finding("2"), finding("3"), finding("4"), finding("5", "LOW")],
+      candidateFindings: [
+        finding("1"),
+        finding("2"),
+        finding("3"),
+        finding("4"),
+        finding("5", "LOW"),
+      ],
       policy: { maxDriftRatio: 0.3 },
     });
     expect(steady.decision).toBe("APPROVED");

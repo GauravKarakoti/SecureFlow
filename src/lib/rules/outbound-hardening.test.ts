@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  analyzeOutboundHardeningPatch,
-  runOutboundHardeningRules,
-} from "./outbound-hardening";
+import { analyzeOutboundHardeningPatch, runOutboundHardeningRules } from "./outbound-hardening";
 import { runOutboundSecurityRules } from "./outbound-rules";
 
 describe("outbound-hardening (#2742)", () => {

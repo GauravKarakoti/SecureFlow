@@ -15,10 +15,7 @@ import { createLogger } from "@/lib/logger";
 import { isServerShuttingDown, webhookShuttingDownResponse } from "@/lib/server/shutdown";
 
 /** Events the endpoint answers specifically. Anything else is acknowledged. */
-import {
-  parseTimestampMs,
-  validateInboundWebhookEnvelope,
-} from "./inbound-replay-validator";
+import { parseTimestampMs, validateInboundWebhookEnvelope } from "./inbound-replay-validator";
 
 export { parseTimestampMs, validateInboundWebhookEnvelope };
 export type {
@@ -188,9 +185,7 @@ export function createInboundWebhookHandler(config: InboundWebhookConfig) {
         const envelopeCheck = validateInboundWebhookEnvelope({
           payloadBytes: Buffer.byteLength(payload, "utf8"),
           maxPayloadBytes: resolveMaxWebhookBodyBytes(process.env.WEBHOOK_MAX_BYTES),
-          deliveryId:
-            req.headers.get("x-webhook-delivery") ??
-            req.headers.get("x-github-delivery"),
+          deliveryId: req.headers.get("x-webhook-delivery") ?? req.headers.get("x-github-delivery"),
           timestampHeader: req.headers.get("x-webhook-timestamp"),
         });
         if (!envelopeCheck.valid) {

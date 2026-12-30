@@ -59,9 +59,7 @@ export function renderPostureBadgeSvg(input: {
       ? `<linearGradient id="g" x2="0" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-opacity=".15"/></linearGradient>`
       : "";
   const overlay =
-    style === "plastic"
-      ? `<rect width="${totalWidth}" height="20" rx="3" fill="url(#g)"/>`
-      : "";
+    style === "plastic" ? `<rect width="${totalWidth}" height="20" rx="3" fill="url(#g)"/>` : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="${label}: ${value}"><title>${label}: ${value}</title>${gradient}<rect width="${labelWidth}" height="20" fill="#555" rx="3"/><rect x="${labelWidth}" width="${valueWidth}" height="20" fill="${color}" rx="3"/>${overlay}<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,sans-serif" font-size="11"><text x="${Math.round(labelWidth / 2)}" y="14">${label}</text><text x="${labelWidth + Math.round(valueWidth / 2)}" y="14">${value}</text></g></svg>`;
 }

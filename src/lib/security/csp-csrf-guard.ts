@@ -18,11 +18,7 @@ export interface CsrfOriginBoundInput {
 export interface CsrfOriginBoundResult {
   valid: boolean;
   reason:
-    | "VALID"
-    | "ORIGIN_MISMATCH"
-    | "MISSING_TOKEN"
-    | "TOKEN_MISMATCH"
-    | "INVALID_SESSION_BINDING";
+    "VALID" | "ORIGIN_MISMATCH" | "MISSING_TOKEN" | "TOKEN_MISMATCH" | "INVALID_SESSION_BINDING";
 }
 
 export function validateCspNonceEntropy(nonce: string): boolean {

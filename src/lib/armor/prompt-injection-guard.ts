@@ -1,7 +1,4 @@
-import {
-  detectPromptHardeningSignals,
-  escapePromptDelimiters,
-} from "./prompt-injection-hardening";
+import { detectPromptHardeningSignals, escapePromptDelimiters } from "./prompt-injection-hardening";
 import { stripBidiControls } from "./canary-boundary-sanitizer";
 
 export { detectPromptHardeningSignals, escapePromptDelimiters };

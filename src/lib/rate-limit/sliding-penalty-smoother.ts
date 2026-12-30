@@ -72,7 +72,10 @@ export class SlidingWindowBurstSmoother {
     const cleanElapsed = now - Math.max(state.lastViolationAt, state.lastCleanCheckAt);
     const cleanWindows = Math.floor(cleanElapsed / this.windowMs);
     if (cleanWindows >= 1 && state.multiplier > 1) {
-      const decayedMultiplier = Math.max(1, Math.floor(state.multiplier / Math.pow(2, cleanWindows)));
+      const decayedMultiplier = Math.max(
+        1,
+        Math.floor(state.multiplier / Math.pow(2, cleanWindows)),
+      );
       const decayedStrikes = Math.max(0, state.strikes - cleanWindows);
       const updated: PenaltyState = {
         strikes: decayedStrikes,
@@ -91,7 +94,7 @@ export class SlidingWindowBurstSmoother {
     const nextStrikes = current.strikes + 1;
     const nextMultiplier = Math.min(
       this.maxPenaltyMultiplier,
-      Math.pow(2, Math.max(0, nextStrikes - 1))
+      Math.pow(2, Math.max(0, nextStrikes - 1)),
     );
     const updated: PenaltyState = {
       strikes: nextStrikes,

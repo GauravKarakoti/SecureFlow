@@ -105,8 +105,7 @@ export function deduplicateAcrossBranchesAndPlanDigest(
     }
   }
 
-  const shouldSend =
-    Boolean(options.includeZeroDelta) || netNewCount > 0 || slaBreachedCount > 0;
+  const shouldSend = Boolean(options.includeZeroDelta) || netNewCount > 0 || slaBreachedCount > 0;
 
   return {
     shouldSend,

@@ -30,15 +30,13 @@ describe("canary-boundary-sanitizer", () => {
 
   it("detects canary token leakage and boundary delimiter echo in model output", () => {
     const wrapped = wrapUntrustedDiffWithCanary("+ const ok = true;");
-    expect(
-      verifyModelOutputIntegrity('{"findings": []}', wrapped.canaryToken),
-    ).toEqual({ compromised: false, reason: null });
+    expect(verifyModelOutputIntegrity('{"findings": []}', wrapped.canaryToken)).toEqual({
+      compromised: false,
+      reason: null,
+    });
 
     expect(
-      verifyModelOutputIntegrity(
-        `Leaked token: ${wrapped.canaryToken}`,
-        wrapped.canaryToken,
-      ),
+      verifyModelOutputIntegrity(`Leaked token: ${wrapped.canaryToken}`, wrapped.canaryToken),
     ).toEqual({ compromised: true, reason: "CANARY_TOKEN_LEAKED" });
 
     expect(

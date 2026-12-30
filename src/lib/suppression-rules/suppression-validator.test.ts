@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  evaluateSuppressionScope,
-  validateSuppressionRule,
-} from "./scope-guard";
+import { evaluateSuppressionScope, validateSuppressionRule } from "./scope-guard";
 
 describe("suppression-validator (#2762)", () => {
   const nowMs = Date.parse("2026-12-10T12:00:00.000Z");
@@ -30,11 +27,7 @@ describe("suppression-validator (#2762)", () => {
       nowMs,
     });
     expect(res.valid).toBe(false);
-    expect(res.reasons).toEqual([
-      "EXPIRED",
-      "WILDCARD_ABUSE",
-      "MISSING_JUSTIFICATION",
-    ]);
+    expect(res.reasons).toEqual(["EXPIRED", "WILDCARD_ABUSE", "MISSING_JUSTIFICATION"]);
   });
 
   it("allows LOW/MEDIUM suppressions without ticket when scoped and unexpired", () => {

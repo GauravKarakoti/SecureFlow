@@ -37,7 +37,8 @@ export function analyzeJwtHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["JWT_ALG_NONE_ACCEPTED"],
-          remediation: "Explicitly restrict JWT algorithms to strong primitives (e.g., ['RS256'] or ['HS256']).",
+          remediation:
+            "Explicitly restrict JWT algorithms to strong primitives (e.g., ['RS256'] or ['HS256']).",
         });
       }
 
@@ -57,7 +58,8 @@ export function analyzeJwtHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["JWT_UNVERIFIED_DECODE"],
-          remediation: "Use jwt.verify() with an explicit algorithms allowlist and secret/public key.",
+          remediation:
+            "Use jwt.verify() with an explicit algorithms allowlist and secret/public key.",
         });
       }
 
@@ -83,7 +85,12 @@ export function analyzeJwtHardening(
 
       const signSecretMatch = c.match(/\bjwt\.(?:sign|verify)\s*\([^,]+,\s*["']([^"']{1,24})["']/);
       if (signSecretMatch) {
-        const fp = computeDynamicFingerprint(repositoryId, file.filename, "Vulnerability", "jwt-weak-hmac");
+        const fp = computeDynamicFingerprint(
+          repositoryId,
+          file.filename,
+          "Vulnerability",
+          "jwt-weak-hmac",
+        );
         findings.push({
           ruleId: "JWT_WEAK_HARDCODED_HMAC",
           type: "Vulnerability",

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  detectPromptHardeningSignals,
-  escapePromptDelimiters,
-} from "./prompt-injection-hardening";
+import { detectPromptHardeningSignals, escapePromptDelimiters } from "./prompt-injection-hardening";
 import { sanitizeDiffPromptInput } from "./prompt-injection-guard";
 
 describe("prompt-injection-hardening (#2743)", () => {

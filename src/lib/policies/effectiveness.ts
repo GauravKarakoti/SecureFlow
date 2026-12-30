@@ -636,9 +636,7 @@ export async function fetchPolicyEffectivenessData(
  * Evaluates precision and rollout-readiness recommendations for every policy
  * row inside a computed `PolicyEffectivenessSummary`.
  */
-export function auditPolicySummaryEffectiveness(
-  summary: PolicyEffectivenessSummary,
-): Array<{
+export function auditPolicySummaryEffectiveness(summary: PolicyEffectivenessSummary): Array<{
   policyId: string;
   policyName: string;
   precisionScore: number;

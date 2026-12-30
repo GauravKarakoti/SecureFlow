@@ -109,7 +109,8 @@ export function buildHealthScoreCardModel(
     candidateActions.push({
       id: "fix-critical",
       title: `Resolve ${input.openFindings.critical} critical finding(s)`,
-      description: "Eliminate critical vulnerabilities first to recover the steepest score penalty.",
+      description:
+        "Eliminate critical vulnerabilities first to recover the steepest score penalty.",
       estimatedGainPoints: breakdown.criticalPenalty,
       priority: "P0",
       targetHref: findingsBase ? `${findingsBase}&severity=CRITICAL` : undefined,
@@ -131,7 +132,8 @@ export function buildHealthScoreCardModel(
     candidateActions.push({
       id: "reduce-blocked-prs",
       title: `Clear ${input.blockedPrsLast30Days} policy-blocked PR(s)`,
-      description: "Enable pre-commit hooks or local scanner checks to catch policy violations early.",
+      description:
+        "Enable pre-commit hooks or local scanner checks to catch policy violations early.",
       estimatedGainPoints: breakdown.blockedPrsPenalty,
       priority: "P1",
     });

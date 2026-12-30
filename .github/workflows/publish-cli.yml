@@ -160,7 +160,7 @@ jobs:
             echo "npm audit signatures"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          
+
   build-binaries:
     name: Build Standalone Binary (${{ matrix.target }})
     runs-on: ${{ matrix.os }}

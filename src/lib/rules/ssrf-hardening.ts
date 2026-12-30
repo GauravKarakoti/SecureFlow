@@ -7,9 +7,12 @@ export interface SsrfHardeningFinding extends ScanFinding {
 }
 
 const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rb)$/i;
-const USER_URL_VAR_RE = /\b(?:req\.(?:query|body|params)|request\.(?:nextUrl|url)|searchParams\.get|targetUrl|webhookUrl|callbackUrl|redirectUrl)\b/i;
-const HTTP_SINK_RE = /\b(?:fetch|axios(?:\.(?:get|post|put|request))?|http\.request|https\.request|got)\s*\(/;
-const SAFE_GUARD_RE = /\b(?:validateOutboundWebhookUrl|validateOutboundUrlSafety|redirect\s*:\s*["']manual["']|maxRedirects\s*:\s*0)/;
+const USER_URL_VAR_RE =
+  /\b(?:req\.(?:query|body|params)|request\.(?:nextUrl|url)|searchParams\.get|targetUrl|webhookUrl|callbackUrl|redirectUrl)\b/i;
+const HTTP_SINK_RE =
+  /\b(?:fetch|axios(?:\.(?:get|post|put|request))?|http\.request|https\.request|got)\s*\(/;
+const SAFE_GUARD_RE =
+  /\b(?:validateOutboundWebhookUrl|validateOutboundUrlSafety|redirect\s*:\s*["']manual["']|maxRedirects\s*:\s*0)/;
 
 export function analyzeSsrfHardening(
   files: readonly FileChange[],
@@ -40,7 +43,8 @@ export function analyzeSsrfHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["SSRF_UNVALIDATED_HTTP_SINK"],
-          remediation: "Validate URLs with validateOutboundWebhookUrl() / validateOutboundUrlSafety() and set redirect: 'manual' (or maxRedirects: 0).",
+          remediation:
+            "Validate URLs with validateOutboundWebhookUrl() / validateOutboundUrlSafety() and set redirect: 'manual' (or maxRedirects: 0).",
         });
       }
 
@@ -60,7 +64,8 @@ export function analyzeSsrfHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["SSRF_WEAK_PREFIX_CHECK"],
-          remediation: "Parse with new URL(), reject embedded credentials, and validate hostname against an exact allowlist.",
+          remediation:
+            "Parse with new URL(), reject embedded credentials, and validate hostname against an exact allowlist.",
         });
       }
     }

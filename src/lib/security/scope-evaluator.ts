@@ -81,9 +81,7 @@ export function evaluateLeastPrivilegeScopes(input: {
     }
   }
 
-  const overPrivilegedWildcards = parsedGranted
-    .filter((g) => g.isWildcard)
-    .map((g) => g.raw);
+  const overPrivilegedWildcards = parsedGranted.filter((g) => g.isWildcard).map((g) => g.raw);
 
   const excessScopes = parsedGranted
     .filter((g) => !parsedRequired.some((req) => scopeSatisfies(g, req)))

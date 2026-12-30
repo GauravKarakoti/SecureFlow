@@ -6,7 +6,10 @@ export interface InlinePragmaEntry {
 
 export interface PragmaReapResult {
   active: InlinePragmaEntry[];
-  expired: Array<{ pragma: InlinePragmaEntry; reason: "EXPIRED" | "MISSING_EXPIRY" | "INVALID_EXPIRY" }>;
+  expired: Array<{
+    pragma: InlinePragmaEntry;
+    reason: "EXPIRED" | "MISSING_EXPIRY" | "INVALID_EXPIRY";
+  }>;
 }
 
 export interface BlastCapResult {

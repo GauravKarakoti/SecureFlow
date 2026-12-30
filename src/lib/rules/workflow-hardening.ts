@@ -41,7 +41,8 @@ export function analyzeWorkflowHardening(
           severity: "CRITICAL",
           cwe: "CWE-829",
           confidence: "HIGH",
-          description: "OIDC id-token: write combined with pull_request_target allows untrusted cloud role assumption.",
+          description:
+            "OIDC id-token: write combined with pull_request_target allows untrusted cloud role assumption.",
           fileLocation: file.filename,
           codeSnippet: content,
           lineStart: line.number,
@@ -49,7 +50,8 @@ export function analyzeWorkflowHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["WORKFLOW_OIDC_PR_TARGET"],
-          remediation: "Restrict id-token: write to protected branch push/workflow_dispatch jobs, never pull_request_target.",
+          remediation:
+            "Restrict id-token: write to protected branch push/workflow_dispatch jobs, never pull_request_target.",
         });
       }
 
@@ -69,7 +71,8 @@ export function analyzeWorkflowHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["WORKFLOW_WRITE_ALL_PERMISSIONS"],
-          remediation: "Replace permissions: write-all with explicit minimal scopes such as contents: read.",
+          remediation:
+            "Replace permissions: write-all with explicit minimal scopes such as contents: read.",
         });
       }
 
@@ -110,7 +113,8 @@ export function analyzeWorkflowHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["WORKFLOW_SCRIPT_INJECTION_EXPR"],
-          remediation: "Bind github.event.* expressions to env: variables before referencing in run:.",
+          remediation:
+            "Bind github.event.* expressions to env: variables before referencing in run:.",
         });
       }
     }
