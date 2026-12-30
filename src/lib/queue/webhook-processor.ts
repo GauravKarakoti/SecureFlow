@@ -83,6 +83,7 @@ import { confidenceSchema, DEFAULT_CONFIDENCE } from "@/lib/confidence";
 import {
   loadTrustedGateConfig,
   formatGateSummaryLine,
+  formatGateExpressionErrorsNotice,
   isAuthorSkipped,
   findMatchingSkipLabel,
   resolveCommentOnClean,
@@ -1951,7 +1952,26 @@ export async function runPullRequestScan({
       gateConfig,
       (scanResult as { yamlConfig?: Parameters<typeof applyYamlBlockingSeverity>[1] }).yamlConfig,
     );
-    const decision = iq.evaluateFindings(activeFindings, gateConfig);
+    const prLabelsForGate = Array.isArray(pullRequest?.labels)
+      ? pullRequest.labels
+          .map((l: unknown) =>
+            typeof l === "string"
+              ? l
+              : l && typeof l === "object" && typeof (l as { name?: unknown }).name === "string"
+                ? (l as { name: string }).name
+                : "",
+          )
+          .filter(Boolean)
+      : [];
+    const gateEvalDetails = iq.evaluateFindingsWithDetails(activeFindings, gateConfig, {
+      author: typeof pullRequest?.user?.login === "string" ? pullRequest.user.login : "",
+      labels: prLabelsForGate,
+      branch:
+        (typeof pullRequest?.head?.ref === "string" && pullRequest.head.ref) ||
+        (typeof pullRequest?.base?.ref === "string" && pullRequest.base.ref) ||
+        "",
+    });
+    const decision = gateEvalDetails.decision;
 
     if (userId) {
       assertExecution();
@@ -1988,6 +2008,7 @@ export async function runPullRequestScan({
     }
 
     const gateSummary = formatGateSummaryLine(gateConfig);
+    const gateExprErrorNotice = formatGateExpressionErrorsNotice(gateConfig?.expressionErrors);
     const cacheNotice = scanResult.reusedFromCache
       ? "♻️ Cached scan result reused (identical diff and active policy set)."
       : undefined;
@@ -1996,7 +2017,14 @@ export async function runPullRequestScan({
         ? "⚠️ Invalid `.secureflow.yml` configuration on the base branch; fell back to dashboard policies."
         : undefined;
     const combinedNotice =
-      [gateSummary, cacheNotice, yamlWarningNotice, budgetNotice, coverageNotice]
+      [
+        gateSummary,
+        gateExprErrorNotice,
+        cacheNotice,
+        yamlWarningNotice,
+        budgetNotice,
+        coverageNotice,
+      ]
         .filter(Boolean)
         .join("\n\n") || undefined;
     const analyzedFilesCount = scanResult.scannedFiles ?? fileChanges.length;
@@ -2069,6 +2097,7 @@ export async function runPullRequestScan({
           conclusion: isPartialScan ? "neutral" : undefined,
           repositoryId: dbRepoId,
           pullRequestId: dbPrId,
+          ...(gateEvalDetails.explanation ? { gateExplanation: gateEvalDetails.explanation } : {}),
           ...(traceId ? { traceId } : {}),
         });
         const returnedRunId = (checkRunResult as any)?.data?.id ?? (checkRunResult as any)?.id;

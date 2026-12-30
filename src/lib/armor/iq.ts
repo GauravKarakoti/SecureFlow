@@ -3,8 +3,20 @@ import { compileIgnorePatterns, type ScanFinding } from "./scanner";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { isAtLeast, parseSeverity, type Severity } from "@/lib/severity";
-import type { GateConfig, GateLevel, GatePathRule } from "@/lib/scanner/gate-config";
+import type {
+  GateConfig,
+  GateExpressionAction,
+  GateExpressionRule,
+  GateLevel,
+  GatePathRule,
+} from "@/lib/scanner/gate-config";
 import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
+import {
+  evaluateGateExpressionAst,
+  GateExpressionTimeoutError,
+  parseGateExpression,
+  type GateExpressionContext,
+} from "@/lib/scanner/gate-expression";
 import { ArmorIQUnavailableError, withArmorIQBreaker } from "./armoriq-breaker";
 import { isConfidenceAtLeast } from "@/lib/confidence";
 import { isShadowFinding, normalizeEnforcementMode } from "@/lib/policies/enforcement-mode";
@@ -30,6 +42,60 @@ function getArmorIQConfig() {
 }
 
 export type PolicyResult = "PASS" | "REVIEW REQUIRED" | "BLOCKED";
+
+/** Optional pull request context passed to expression-based gate evaluation (#3261). */
+export interface GateEvaluationContext {
+  author?: string;
+  labels?: readonly string[];
+  branch?: string;
+}
+
+/** Recorded match for an evaluated gate expression (#3261). */
+export interface GateExpressionMatch {
+  id?: string;
+  name?: string;
+  action: GateExpressionAction;
+  expression: string;
+  description?: string;
+  findingPath?: string;
+  findingRule?: string;
+  findingSeverity?: string;
+}
+
+/** Detailed gate evaluation verdict plus expression explanation for Check Runs (#3261). */
+export interface GateEvaluationDetails {
+  decision: PolicyResult;
+  matchedExpressions: GateExpressionMatch[];
+  runtimeErrors: string[];
+  explanation?: string;
+}
+
+function formatExpressionRuleLabel(
+  rule: Pick<GateExpressionRule, "id" | "name" | "expression">,
+): string {
+  if (rule.name) return `\`${rule.name}\` (\`${rule.expression}\`)`;
+  if (rule.id) return `\`${rule.id}\` (\`${rule.expression}\`)`;
+  return `\`${rule.expression}\``;
+}
+
+function buildExpressionContext(
+  finding: ScanFinding,
+  context?: GateEvaluationContext,
+): GateExpressionContext {
+  const parsedSev = parseSeverity(finding.severity);
+  const severity = (parsedSev ?? String(finding.severity ?? "MEDIUM")).toUpperCase();
+  const rawRule = (finding as { ruleId?: string; type?: string }).ruleId || finding.type || "";
+  const labels = Array.isArray(context?.labels) ? context.labels.map((l) => String(l)) : [];
+
+  return {
+    severity,
+    rule: String(rawRule).trim(),
+    path: normalizeGatePath(finding.fileLocation),
+    author: typeof context?.author === "string" ? context.author.trim() : "",
+    labels,
+    branch: typeof context?.branch === "string" ? context.branch.trim() : "",
+  };
+}
 
 // ---- path-scoped gate rules (#1557) ----
 
@@ -112,7 +178,24 @@ export class ArmorIQPolicyEngine {
    * 3. Otherwise PASS.
    * Setting a level to NONE turns off that gate level.
    */
-  evaluateFindings(findings: ScanFinding[], gate?: GateConfig | null): PolicyResult {
+  evaluateFindings(
+    findings: ScanFinding[],
+    gate?: GateConfig | null,
+    context?: GateEvaluationContext,
+  ): PolicyResult {
+    return this.evaluateFindingsWithDetails(findings, gate, context).decision;
+  }
+
+  /**
+   * Evaluates findings against gate severity thresholds, path rules, overrides,
+   * and optional sandboxed CEL-style gate expressions (#3261), returning both
+   * the PolicyResult decision and a human-readable Check Run explanation.
+   */
+  evaluateFindingsWithDetails(
+    findings: ScanFinding[],
+    gate?: GateConfig | null,
+    context?: GateEvaluationContext,
+  ): GateEvaluationDetails {
     const config = gate ?? DEFAULT_GATE_CONFIG;
     // #1924: Do not let confidence change the blocking decision unless the repository explicitly opts in.
     const eligibleFindings = config.filterBlocking
@@ -127,8 +210,35 @@ export class ArmorIQPolicyEngine {
     const globalBlock = config.blockOn;
     const globalReview = config.reviewOn;
     const overrides = config.overrides ?? [];
+    const expressionRules = config.expressions ?? [];
 
     const compiledPathRules = compilePathRules(config.paths);
+
+    // Pre-compile any expressions that lack a cached AST (for programmatic GateConfig objects).
+    const compiledExpressions: Array<{
+      rule: GateExpressionRule;
+      ast: ReturnType<typeof parseGateExpression> extends infer R
+        ? R extends { ok: true; ast: infer A }
+          ? A
+          : never
+        : never;
+    }> = [];
+    const runtimeErrors: string[] = [];
+
+    for (const rule of expressionRules) {
+      if (rule.ast) {
+        compiledExpressions.push({ rule, ast: rule.ast });
+        continue;
+      }
+      const parsed = parseGateExpression(rule.expression);
+      if (parsed.ok) {
+        compiledExpressions.push({ rule, ast: parsed.ast });
+      } else {
+        runtimeErrors.push(
+          `Gate expression compile error at line ${parsed.error.line}, column ${parsed.error.column}: ${parsed.error.message}`,
+        );
+      }
+    }
 
     // #1557: for each key, a matching path rule wins, then a matching type override,
     // then the global value. A key a level leaves unset falls through to the next one.
@@ -150,7 +260,13 @@ export class ArmorIQPolicyEngine {
       };
     };
 
-    // Check BLOCKED condition across eligible findings
+    const matchedExpressions: GateExpressionMatch[] = [];
+    let expressionBlocked = false;
+    let expressionReview = false;
+    let thresholdBlocked = false;
+    let thresholdReview = false;
+    let allowMatchCount = 0;
+
     for (const finding of eligibleFindings) {
       // #2007: Rejected findings are marked UNVERIFIED and do not block.
       if (finding.verificationStatus === "UNVERIFIED") {
@@ -160,39 +276,136 @@ export class ArmorIQPolicyEngine {
       if (isShadowFinding(finding)) {
         continue;
       }
-      const { blockOn } = getFindingGate(finding);
-      if (blockOn !== "NONE") {
-        if (isAtLeast(finding.severity, blockOn as Severity)) {
-          return "BLOCKED";
+
+      let findingHandledByExpression = false;
+      if (compiledExpressions.length > 0) {
+        const exprCtx = buildExpressionContext(finding, context);
+        for (const { rule, ast } of compiledExpressions) {
+          try {
+            if (evaluateGateExpressionAst(ast, exprCtx)) {
+              matchedExpressions.push({
+                ...(rule.id ? { id: rule.id } : {}),
+                ...(rule.name ? { name: rule.name } : {}),
+                action: rule.action,
+                expression: rule.expression,
+                ...(rule.description ? { description: rule.description } : {}),
+                findingPath: exprCtx.path,
+                findingRule: exprCtx.rule,
+                findingSeverity: exprCtx.severity,
+              });
+              if (rule.action === "BLOCK") {
+                expressionBlocked = true;
+              } else if (rule.action === "REVIEW") {
+                expressionReview = true;
+              } else if (rule.action === "ALLOW") {
+                allowMatchCount += 1;
+              }
+              findingHandledByExpression = true;
+              break;
+            }
+          } catch (err) {
+            const msg =
+              err instanceof GateExpressionTimeoutError
+                ? err.message
+                : `Gate expression evaluation failed: ${err instanceof Error ? err.message : String(err)}`;
+            runtimeErrors.push(msg);
+            // Fail safe to human review if an expression aborts at runtime.
+            expressionReview = true;
+          }
         }
       }
-    }
 
-    // Check REVIEW REQUIRED condition across eligible findings
-    for (const finding of eligibleFindings) {
-      // #2007: Rejected findings are marked UNVERIFIED and do not trigger review.
-      if (finding.verificationStatus === "UNVERIFIED") {
+      if (findingHandledByExpression) {
         continue;
       }
-      // #3201: Shadow-mode policy findings never trigger blocking or review conclusions.
-      if (isShadowFinding(finding)) {
-        continue;
+
+      const { blockOn, reviewOn } = getFindingGate(finding);
+      if (blockOn !== "NONE" && isAtLeast(finding.severity, blockOn as Severity)) {
+        thresholdBlocked = true;
       }
+
       const parsed = parseSeverity(finding.severity);
-      // Uninterpretable severity always requires human review
       if (parsed === null) {
-        return "REVIEW REQUIRED";
-      }
-
-      const { reviewOn } = getFindingGate(finding);
-      if (reviewOn !== "NONE") {
-        if (isAtLeast(finding.severity, reviewOn as Severity)) {
-          return "REVIEW REQUIRED";
-        }
+        thresholdReview = true;
+      } else if (reviewOn !== "NONE" && isAtLeast(finding.severity, reviewOn as Severity)) {
+        thresholdReview = true;
       }
     }
 
-    return "PASS";
+    let decision: PolicyResult = "PASS";
+    if (expressionBlocked || thresholdBlocked) {
+      decision = "BLOCKED";
+    } else if (expressionReview || thresholdReview || runtimeErrors.length > 0) {
+      decision = "REVIEW REQUIRED";
+    }
+
+    let explanation: string | undefined;
+    if (expressionRules.length > 0 || runtimeErrors.length > 0) {
+      const lines: string[] = [];
+      const seenLabels = new Set<string>();
+      const collectLabels = (action: GateExpressionAction): string[] => {
+        const out: string[] = [];
+        for (const match of matchedExpressions) {
+          if (match.action !== action) continue;
+          const label = formatExpressionRuleLabel(match);
+          const key = `${action}:${label}`;
+          if (!seenLabels.has(key)) {
+            seenLabels.add(key);
+            const where = match.findingPath ? ` on \`${match.findingPath}\`` : "";
+            out.push(`${label}${where}`);
+          }
+        }
+        return out;
+      };
+
+      if (decision === "BLOCKED") {
+        const blockLabels = collectLabels("BLOCK");
+        if (blockLabels.length > 0) {
+          lines.push(`**Blocked by gate expression:** ${blockLabels.join(", ")}.`);
+        } else {
+          lines.push(
+            `**Blocked by severity gate** (configured threshold \`${globalBlock}+\`); no \`ALLOW\` gate expression exempted all blocking findings.`,
+          );
+        }
+      } else if (decision === "REVIEW REQUIRED") {
+        const reviewLabels = collectLabels("REVIEW");
+        if (reviewLabels.length > 0) {
+          lines.push(`**Review required by gate expression:** ${reviewLabels.join(", ")}.`);
+        } else if (runtimeErrors.length > 0) {
+          lines.push(
+            `**Review required:** gate expression evaluation hit a runtime limit (${runtimeErrors[0]}).`,
+          );
+        } else {
+          lines.push(
+            `**Review required by severity gate** (configured threshold \`${globalReview}+\`).`,
+          );
+        }
+      } else {
+        const allowLabels = collectLabels("ALLOW");
+        if (allowLabels.length > 0) {
+          lines.push(
+            `**Allowed by gate expression:** ${allowLabels.join(", ")} (exempted ${allowMatchCount} finding${allowMatchCount === 1 ? "" : "s"}).`,
+          );
+        } else {
+          lines.push(
+            "**Allowed by gate policy:** evaluated gate expressions did not block this pull request.",
+          );
+        }
+      }
+
+      if (runtimeErrors.length > 0 && decision !== "REVIEW REQUIRED") {
+        lines.push(`Gate expression warning: ${runtimeErrors[0]}`);
+      }
+
+      explanation = lines.join("\n");
+    }
+
+    return {
+      decision,
+      matchedExpressions,
+      runtimeErrors,
+      ...(explanation ? { explanation } : {}),
+    };
   }
 
   evaluateWithQuorumDiagnostics(

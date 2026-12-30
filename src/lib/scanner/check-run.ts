@@ -205,6 +205,8 @@ export interface ScanCheckParams extends CheckRunDetailsTarget {
   overrideActor?: string;
   /** Whether to include decorative severity emoji alongside text severity labels (default: true). */
   includeEmoji?: boolean;
+  /** Optional expression-based gate evaluation explanation (#3261). */
+  gateExplanation?: string;
 }
 
 /**
@@ -535,6 +537,7 @@ export function buildScanCheckRunOutput(
   const emptyReason = maskFindingText(p.emptyReason || "no changed files");
   const safeNotice = p.notice ? maskFindingText(p.notice) : undefined;
   const safeOverrideReason = p.overrideReason ? maskFindingText(p.overrideReason) : undefined;
+  const safeGateExplanation = p.gateExplanation ? maskFindingText(p.gateExplanation) : undefined;
 
   const { annotations, annotatedFindings, unannotated } = partitionCheckAnnotations(p.findings, {
     commentableLinesByFile: p.commentableLinesByFile,
@@ -550,6 +553,10 @@ export function buildScanCheckRunOutput(
     ? `Nothing to scan: ${emptyReason}.` + (safeNotice ? `\n\n${safeNotice}` : "")
     : `SecureFlow detected ${p.findingsCount} potential security issues across ${p.fileCount} analyzed file(s).` +
       (safeNotice ? `\n\n${safeNotice}` : "");
+
+  if (safeGateExplanation) {
+    summary += `\n\n### Gate Evaluation\n${safeGateExplanation}`;
+  }
 
   if (!isZeroScan && Array.isArray(p.findings) && p.findings.length > 0) {
     const severityCounts: Record<Severity, number> = {
