@@ -1,7 +1,12 @@
 /**
  * P0 zero-day advisory parser & affected-SBOM blast-radius matcher (#2869).
  */
-import { redactIntakePiiAndSecrets, type IntakeRedactionResult } from "./intake-confidence-guard";
+import {
+  redactIntakePiiAndSecrets,
+  type IntakeRedactionResult,
+} from "./intake-confidence-guard";
+import { buildDegradedEmergencyFallbackPlan } from "./multimodal-degradation-guard";
+import type { LifeSavingAction } from "./schemas";
 
 export interface EmergencyAdvisory {
   advisoryId: string;
@@ -145,4 +150,27 @@ export function sanitizeIntakeAndMatchAdvisory(
   const redaction = redactIntakePiiAndSecrets(rawIntakeTranscript);
   const impacts = matchAdvisoryBlastRadius(advisory, snapshots);
   return { redaction, impacts };
+}
+
+/**
+ * Matches a P0 advisory against repository SBOM snapshots and synthesizes a
+ * deterministic degraded fallback containment plan when upstream AI/MCP calls fail.
+ */
+export function summarizeAdvisoryDegradedFallback(
+  advisory: EmergencyAdvisory,
+  snapshots: readonly RepoSbomSnapshot[],
+  failureReason?: string,
+): {
+  impacts: BlastRadiusImpact[];
+  fallbackAction: LifeSavingAction;
+} {
+  const impacts = matchAdvisoryBlastRadius(advisory, snapshots);
+  const fallbackAction = buildDegradedEmergencyFallbackPlan({
+    rawText: `${advisory.advisoryId} ${advisory.packageName}`,
+    advisoryId: advisory.advisoryId,
+    advisorySeverity: advisory.severity,
+    impacts,
+    failureReason,
+  });
+  return { impacts, fallbackAction };
 }
