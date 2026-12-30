@@ -7,6 +7,11 @@ import {
   verifyPrivacyExportCompleteness,
   type ExportCompletenessResult,
 } from "./gdpr-session-verifier";
+import {
+  verifyExportManifestAgainstErasurePolicy,
+  type ErasureTombstoneRegistry,
+  type VerifyExportManifestPolicyResult,
+} from "./tombstone-completeness-guard";
 
 export interface ExportSectionDigest {
   section: string;
@@ -106,4 +111,16 @@ export function verifyGdprExportManifest(
   requiredDomains?: readonly string[],
 ): ExportCompletenessResult {
   return verifyPrivacyExportCompleteness(manifest, requiredDomains);
+}
+
+export function verifyExportManifestWithTombstonePolicy(
+  manifest: PrivacyExportManifest,
+  options?: {
+    installationId?: string;
+    repositoryIds?: readonly string[];
+    tombstoneRegistry?: ErasureTombstoneRegistry;
+    nowMs?: number;
+  },
+): VerifyExportManifestPolicyResult {
+  return verifyExportManifestAgainstErasurePolicy(manifest, options);
 }
