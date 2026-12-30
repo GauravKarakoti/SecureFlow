@@ -545,21 +545,6 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
     ],
     ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
   },
-  iotEmbedded: {
-    family: "iotEmbedded",
-    canonicalKey: "iotEmbedded",
-    keyAliases: ["iotEmbedded", "iot", "embedded", "iotRules", "iotEmbeddedRules"],
-    topLevelFlag: "iotEmbeddedRulesEnabled",
-    disableAliases: [
-      "iotEmbedded",
-      "iot-embedded",
-      "iot",
-      "embedded",
-      "iotRules",
-      "iotEmbeddedRules",
-    ],
-    ruleIds: ["SEC_IOT_WIFI_CREDENTIALS", "SEC_IOT_MQTT_CREDENTIALS", "SEC_IOT_HASS_SECRETS_YAML"],
-  },
   dataScience: {
     family: "dataScience",
     canonicalKey: "dataScience",

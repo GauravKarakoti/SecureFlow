@@ -18,6 +18,7 @@ import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { Severity } from "@/lib/severity";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { getFindingLocationKey } from "./rule-contracts";
 
 export const UNICODE_RULE_IDS = {
   BIDI_CONTROL: "SEC_UNICODE_BIDI_CONTROL",
@@ -490,10 +491,7 @@ export function scanFileWithUnicodeRules(
   return findings;
 }
 
-import {
-  analyzeUnicodeHardening,
-  runUnicodeHardeningRules,
-} from "./unicode-hardening";
+import { analyzeUnicodeHardening, runUnicodeHardeningRules } from "./unicode-hardening";
 
 export { analyzeUnicodeHardening, runUnicodeHardeningRules };
 
@@ -514,9 +512,7 @@ export function runUnicodeSecurityRules(
   }
 
   const disabled = new Set(options.disabledRules ?? []);
-  const coveredLocations = new Set(
-    findings.map((f) => `${f.file ?? f.fileLocation ?? ""}:${f.line ?? f.lineNumber ?? 0}`),
-  );
+  const coveredLocations = new Set(findings.map(getFindingLocationKey));
   const hardeningFindings = runUnicodeHardeningRules(files, {
     enabled: options.enabled,
     repositoryId: options.repositoryId,
@@ -530,8 +526,7 @@ export function runUnicodeSecurityRules(
     ) {
       return false;
     }
-    const loc = `${f.file ?? ""}:${f.line ?? 0}`;
-    return !coveredLocations.has(loc);
+    return !coveredLocations.has(getFindingLocationKey(f));
   });
   findings.push(...hardeningFindings);
 

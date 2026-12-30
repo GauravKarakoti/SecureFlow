@@ -8,15 +8,11 @@ import { runSensitiveFileRules } from "./sensitive-file-rules";
 describe("sensitive-file-hardening (#2739)", () => {
   it("classifies .env, private keys, kubeconfig, .npmrc, and .tfstate", () => {
     expect(classifySensitiveArtifactPath(".env.production")?.category).toBe("env-file");
-    expect(classifySensitiveArtifactPath("certs/server.pem")?.category).toBe(
-      "private-key-or-cert",
-    );
+    expect(classifySensitiveArtifactPath("certs/server.pem")?.category).toBe("private-key-or-cert");
     expect(classifySensitiveArtifactPath("deploy/kubeconfig")?.category).toBe(
       "cloud-or-k8s-config",
     );
-    expect(classifySensitiveArtifactPath(".npmrc")?.category).toBe(
-      "package-registry-auth",
-    );
+    expect(classifySensitiveArtifactPath(".npmrc")?.category).toBe("package-registry-auth");
     expect(classifySensitiveArtifactPath("infra/terraform.tfstate")?.category).toBe(
       "terraform-state",
     );
@@ -30,6 +26,7 @@ describe("sensitive-file-hardening (#2739)", () => {
     const removed = runSensitiveFileHardeningRules([
       {
         filename: ".env.local",
+        patch: "",
         status: "removed",
         additions: 0,
         deletions: 10,
@@ -42,6 +39,7 @@ describe("sensitive-file-hardening (#2739)", () => {
     const files = [
       {
         filename: "infra/prod.tfstate",
+        patch: "",
         status: "added" as const,
         additions: 50,
         deletions: 0,

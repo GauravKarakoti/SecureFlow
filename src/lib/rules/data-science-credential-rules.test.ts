@@ -11,6 +11,7 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
     const findings = runDataScienceCredentialRules([
       {
         filename: ".kaggle/kaggle.json",
+        patch: "",
         status: "added",
         content: `{\n  "username": "ds_researcher",\n  "key": "${kaggleKey}"\n}\n`,
       },
@@ -35,6 +36,7 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
     const findings = runDataScienceCredentialRules([
       {
         filename: "train.py",
+        patch: "",
         status: "added",
         content: [
           `WANDB_API_KEY="${wandbHex}"`,
@@ -62,11 +64,13 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
     const findings = runDataScienceCredentialRules([
       {
         filename: "experiment.py",
+        patch: "",
         status: "added",
         content: `from comet_ml import Experiment\nexp = Experiment(api_key="${cometKey1}", project_name="vision")\n`,
       },
       {
         filename: ".comet.config",
+        patch: "",
         status: "added",
         content: `[comet]\napi_key = ${cometKey2}\n`,
       },
@@ -89,6 +93,7 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
     const findings = runDataScienceCredentialRules([
       {
         filename: "scripts/track_mlflow.py",
+        patch: "",
         status: "added",
         content: [
           "import mlflow",
@@ -117,6 +122,7 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
     const findings = runDataScienceCredentialRules([
       {
         filename: ".Renviron",
+        patch: "",
         status: "added",
         content: [
           "# Template keys should remain empty",
@@ -150,6 +156,7 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
       runDataScienceCredentialRules([
         {
           filename: "safe_pipeline.py",
+          patch: "",
           content: [
             "WANDB_API_KEY = os.environ['WANDB_API_KEY']",
             "comet_ml.Experiment(api_key=os.getenv('COMET_API_KEY'))",
@@ -164,6 +171,7 @@ describe("Data science, experiment tracking & .Renviron credential rules (#3074)
         [
           {
             filename: ".kaggle/kaggle.json",
+            patch: "",
             content: '{"username":"a","key":"0123456789abcdef0123456789abcdef"}',
           },
         ],

@@ -20,6 +20,7 @@ import {
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { Severity } from "@/lib/severity";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { isRemovedFileChange, type RuleFileChange } from "./rule-contracts";
 
 export const HISTORY_FILE_RULE_IDS = {
   HISTORY_FILE_COMMITTED: "SEC_HISTORY_FILE_COMMITTED",
@@ -152,7 +153,7 @@ function isIgnorableValue(value: string, customPlaceholders: readonly string[]):
  * detectors to report matches by exact line number (#3076).
  */
 export function inspectHistoryFiles(
-  fileChanges: readonly FileChange[],
+  fileChanges: readonly RuleFileChange[],
   options: HistoryFileRuleOptions = {},
 ): ScanFinding[] {
   const filter = createRuleDisableFilter(
@@ -177,7 +178,7 @@ export function inspectHistoryFiles(
   const findings: ScanFinding[] = [];
 
   for (const file of fileChanges) {
-    if (file.status === "removed") continue;
+    if (isRemovedFileChange(file)) continue;
     if (!isShellHistoryFile(file.filename)) continue;
 
     const baseName = path.posix.basename(file.filename.replace(/\\/g, "/"));
@@ -423,7 +424,7 @@ export function inspectHistoryFiles(
  * Synchronous rule runner compatible with `RULE_RUNNER_REGISTRY`.
  */
 export function runHistoryFileSecurityRules(
-  fileChanges: readonly FileChange[],
+  fileChanges: readonly RuleFileChange[],
   options: HistoryFileRuleOptions = {},
 ): ScanFinding[] {
   return inspectHistoryFiles(fileChanges, options);
