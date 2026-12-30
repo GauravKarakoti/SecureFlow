@@ -194,6 +194,7 @@ export function parsePrSecurityChecklist(prBody, config) {
 
 /**
  * Evaluate whether a PR satisfies all security checklist items triggered by its changed files.
+ * @param {{ changedFiles?: string[], prBody?: string, config?: ReturnType<typeof loadSecurityChecklistConfig>, isFork?: boolean }} [options]
  */
 export function evaluatePrSecurityChecklist({
   changedFiles = [],

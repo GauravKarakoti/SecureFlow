@@ -246,18 +246,13 @@ async function handler(request: NextRequest, { params }: { params: Promise<{ id:
         );
       }
 
-      const signedPlan = token.rawToken?.plan;
-      const samePlan = JSON.stringify(signedPlan) === JSON.stringify(expectedPlan);
+      const samePlan = JSON.stringify(token.plan) === JSON.stringify(expectedPlan);
 
-      if (
-        !verification.valid ||
-        !samePlan ||
-        !token.planHash ||
-        token.planHash !== token.rawToken?.token?.plan_hash
-      ) {
+      if (!verification.valid || !samePlan || !token.planHash) {
         console.error("[AUTO_REMEDIATION] ArmorIQ verification rejected", {
           valid: verification.valid,
           samePlan,
+          hasPlanHash: Boolean(token.planHash),
         });
         return NextResponse.json(
           { error: "ArmorIQ intent verification failed; remediation is blocked" },

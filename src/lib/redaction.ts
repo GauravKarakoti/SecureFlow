@@ -25,7 +25,7 @@
  * a Postgres/Redis URL with an inline password, any other `scheme://user:pass@`
  * authority, and a `SOMETHING_SECRET=value` pair from an environment dump.
  */
-import { DEFAULT_SECRET_VARS } from "./secret-config";
+import { DEFAULT_SECRET_VARS } from "./secret-vars";
 
 /**
  * Credential shapes that identify themselves by their issuer prefix.

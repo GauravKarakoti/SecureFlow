@@ -49,6 +49,8 @@ export interface PolicyConflictDiagnostic {
     | "LEXICAL_ID";
 }
 
+export type PolicyResolutionResult = PolicyConflictResolutionReport;
+
 export interface PolicyConflictResolutionReport {
   conflicts: PolicyConflictDiagnostic[];
   resolvedOrder: PolicyRuleDescriptor[];

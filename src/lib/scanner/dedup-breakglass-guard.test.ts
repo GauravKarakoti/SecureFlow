@@ -24,9 +24,12 @@ describe("dedup-breakglass-guard", () => {
     ]);
 
     expect(res.findings).toHaveLength(1);
-    expect(res.findings[0].severity).toBe("CRITICAL");
-    expect(res.findings[0].crossPassMeta?.mergedSources).toEqual(["deterministic", "llm"]);
-    expect(res.findings[0].complianceTags?.sort()).toEqual(["PCI_DSS", "SOC2"]);
+    const first = res.findings[0] as (typeof res.findings)[number] & {
+      crossPassMeta?: { mergedSources: string[] };
+    };
+    expect(first.severity).toBe("CRITICAL");
+    expect(first.crossPassMeta?.mergedSources).toEqual(["deterministic", "llm"]);
+    expect(first.complianceTags?.sort()).toEqual(["PCI_DSS", "SOC2"]);
   });
 
   it("enforces ticket ID, minimum justification, bounded TTL, and expiry on breakglass overrides", () => {

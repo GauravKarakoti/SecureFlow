@@ -329,10 +329,13 @@ describe("Opt-in read-only secret liveness verifier (#3267)", () => {
     });
 
     expect(outcome.checkedCount).toBe(2);
-    expect(outcome.findings[0].livenessStatus).toBe("active");
-    expect(outcome.findings[0].severity).toBe("CRITICAL");
-    expect(outcome.findings[1].livenessStatus).toBe("inactive");
-    expect(outcome.findings[1].severity).toBe("LOW");
+    const enriched = outcome.findings as Array<(typeof outcome.findings)[number] & {
+      livenessStatus?: string;
+    }>;
+    expect(enriched[0].livenessStatus).toBe("active");
+    expect(enriched[0].severity).toBe("CRITICAL");
+    expect(enriched[1].livenessStatus).toBe("inactive");
+    expect(enriched[1].severity).toBe("LOW");
 
     const persisted = findingCreateInput(outcome.findings[1]);
     expect(persisted.livenessStatus).toBe("inactive");

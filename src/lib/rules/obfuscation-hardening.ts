@@ -92,7 +92,7 @@ export function analyzeObfuscationHardening(
   const results: ObfuscationHardeningMatch[] = [];
 
   for (const line of added) {
-    results.push(...analyzeObfuscationHardeningLine(line.content, line.newLine));
+    results.push(...analyzeObfuscationHardeningLine(line.content, line.number));
   }
 
   return results;
@@ -127,19 +127,14 @@ export function runObfuscationHardeningRules(
 
       findings.push({
         type,
-        severity: match.severity,
-        confidence: 0.94,
-        title:
-          match.kind === "encoded-eval"
-            ? "Encoded payload passed to eval/Function"
-            : match.kind === "hex-unicode-escape"
-              ? "Obfuscated hex/unicode escape sequence"
-              : "Computed dynamic require() call",
+        severity: match.severity.toUpperCase() as "CRITICAL" | "HIGH",
+        confidence: "HIGH",
         description: match.message,
-        file: file.filename,
-        line: match.lineNumber,
+        fileLocation: file.filename,
+        lineStart: match.lineNumber,
+        lineEnd: match.lineNumber,
         cwe: match.cwe,
-        recommendation:
+        remediation:
           "Replace obfuscated or dynamically evaluated/imported code with explicit static imports and readable source.",
         codeSnippet: match.snippet,
         fingerprint,

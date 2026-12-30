@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, ExternalLink, Flag, RotateCcw, ShieldAlert } from "lucide-react";
 import {
   anonymizeDetectorContext,
+  buildDetectorIssueReport,
   buildPrefilledGitHubIssueUrl,
   detectPotentialSecretInDraft,
   type DetectorIssueReportInput,
@@ -28,113 +29,6 @@ export interface ReportDetectorIssueDialogProps {
   triggerButton?: React.ReactNode;
   className?: string;
   variant?: "table" | "detail";
-}
-
-function inferClientFileType(fileLocation?: string | null): string {
-  if (!fileLocation || typeof fileLocation !== "string") return "unknown";
-  const base = fileLocation.trim().split(/[/\\]/).pop() ?? "";
-  if (!base) return "unknown";
-  const lower = base.toLowerCase();
-  if (lower.startsWith(".env")) return ".env";
-  if (lower === "dockerfile" || lower === "jenkinsfile" || lower === "makefile") {
-    return lower;
-  }
-  const dotIdx = base.lastIndexOf(".");
-  return dotIdx > 0 && dotIdx < base.length - 1 ? base.slice(dotIdx).toLowerCase() : "extensionless";
-}
-
-function inferClientLanguage(fileLocation?: string | null, explicit?: string | null): string {
-  if (explicit && explicit.trim()) return explicit.trim().toLowerCase();
-  const ext = inferClientFileType(fileLocation);
-  const map: Record<string, string> = {
-    ".ts": "typescript",
-    ".tsx": "typescript",
-    ".js": "javascript",
-    ".jsx": "javascript",
-    ".mjs": "javascript",
-    ".cjs": "javascript",
-    ".py": "python",
-    ".go": "go",
-    ".rs": "rust",
-    ".java": "java",
-    ".kt": "kotlin",
-    ".c": "c",
-    ".cpp": "cpp",
-    ".h": "c",
-    ".hpp": "cpp",
-    ".rb": "ruby",
-    ".php": "php",
-    ".cs": "csharp",
-    ".yml": "yaml",
-    ".yaml": "yaml",
-    ".json": "json",
-    ".tf": "hcl",
-  };
-  return map[ext] ?? "unknown";
-}
-
-function buildClientDetectorDraft(finding: DetectorIssueReportInput) {
-  const ruleId =
-    finding.suppressionRuleId?.trim() ||
-    finding.tag?.trim() ||
-    finding.cwe?.trim() ||
-    finding.type ||
-    "SECURITY_FINDING";
-  const language = inferClientLanguage(finding.fileLocation, finding.language);
-  const framework = finding.framework?.trim() ? finding.framework.trim().toLowerCase() : undefined;
-  const fileType = inferClientFileType(finding.fileLocation);
-  const langDisplay = framework ? `${language} (${framework})` : language;
-  const severity = (finding.severity || "UNKNOWN").trim().toUpperCase();
-  const cweDisplay = finding.cwe?.trim() || "None";
-  const rawTitle = `[Detector Issue] ${ruleId} in ${langDisplay}`;
-  const title = rawTitle.length > 120 ? `${rawTitle.slice(0, 117)}...` : rawTitle;
-
-  const maskedContext = anonymizeDetectorContext(finding.codeSnippet, 700);
-  const maskedReason = anonymizeDetectorContext(finding.explanation, 300);
-  const contextFenceLang =
-    /^[a-z0-9_-]+$/i.test(language) && language !== "unknown" ? language : "";
-
-  const bodyLines = [
-    "### Detector Issue Summary",
-    "",
-    `- **Rule ID:** \`${ruleId}\``,
-    `- **Finding Type:** ${finding.type || "UNKNOWN"}`,
-    `- **Severity:** ${severity}`,
-    `- **CWE:** ${cweDisplay}`,
-    `- **Language:** ${langDisplay}`,
-    `- **File Type:** \`${fileType}\``,
-    "",
-    "### Issue Category",
-    "- [ ] False positive (safe code flagged)",
-    "- [ ] Wrong severity or explanation",
-    "- [ ] Missed context / framework pattern",
-    "",
-    "### Masked Context",
-    `\`\`\`${contextFenceLang}`,
-    maskedContext || "(No code context attached)",
-    "```",
-  ];
-
-  if (maskedReason) {
-    bodyLines.push("", "### Detector Explanation (Masked)", maskedReason);
-  }
-
-  bodyLines.push(
-    "",
-    "### Expected Behavior",
-    "<!-- Describe why this detector result was inaccurate before submitting. -->",
-    "",
-  );
-
-  return {
-    title,
-    body: bodyLines.join("\n"),
-    ruleId,
-    language,
-    framework,
-    fileType,
-    isPrivateRepo: Boolean(finding.isPrivateRepo),
-  };
 }
 
 /**
@@ -148,7 +42,7 @@ export default function ReportDetectorIssueDialog({
   className = "",
   variant = "detail",
 }: ReportDetectorIssueDialogProps) {
-  const initialDraft = useMemo(() => buildClientDetectorDraft(finding), [finding]);
+  const initialDraft = useMemo(() => buildDetectorIssueReport(finding), [finding]);
 
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(initialDraft.title);

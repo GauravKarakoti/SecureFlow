@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-12-29T14:50:33.055Z",
+  "updatedAt": "2026-12-30T12:20:31.233Z",
   "updateReason": "Update scan benchmark baseline after rule catalog changes",
-  "updatedFromCommit": "67b36b2d",
+  "updatedFromCommit": "378da577",
   "corpusDigest": "b1ea07fa10a325686151c865d5390c9232d07509b5150e30fb549a3495c4685b",
   "tolerances": {
     "totalDurationRegressionPercent": 100,
@@ -13,290 +13,290 @@
     "minHeapAbsoluteDeltaMb": 32
   },
   "overall": {
-    "medianTotalMs": 1033.681,
-    "scanHeapDeltaMb": 16.54,
-    "peakHeapUsedMb": 43.29
+    "medianTotalMs": 964.542,
+    "scanHeapDeltaMb": 16.32,
+    "peakHeapUsedMb": 58.53
   },
   "rules": {
     "ai-platform-key-rules": {
-      "medianMs": 120.656,
-      "heapDeltaKb": 4171.6
+      "medianMs": 116.495,
+      "heapDeltaKb": 4193.3
     },
     "android-manifest-rules": {
-      "medianMs": 0.035,
+      "medianMs": 0.031,
       "heapDeltaKb": 3
     },
     "auth-cms-secrets-rules": {
-      "medianMs": 20.258,
-      "heapDeltaKb": 5796.6
+      "medianMs": 17.048,
+      "heapDeltaKb": 5789.4
     },
     "broker-search-rules": {
-      "medianMs": 18.412,
-      "heapDeltaKb": -9972.9
+      "medianMs": 13.469,
+      "heapDeltaKb": -9626.9
     },
     "cloud-provider-rules": {
-      "medianMs": 14.708,
-      "heapDeltaKb": 9449
+      "medianMs": 12.96,
+      "heapDeltaKb": 9400.1
     },
     "cors-cookie-rules": {
-      "medianMs": 81.742,
-      "heapDeltaKb": -2236.5
+      "medianMs": 67.21,
+      "heapDeltaKb": -2202.5
     },
     "credential-file-rules": {
-      "medianMs": 0.457,
+      "medianMs": 0.409,
       "heapDeltaKb": 311.8
     },
     "crypto-exchange-rules": {
-      "medianMs": 15.786,
-      "heapDeltaKb": 5442.3
+      "medianMs": 12.136,
+      "heapDeltaKb": -10605.9
     },
     "data-platform-rules": {
-      "medianMs": 19.666,
-      "heapDeltaKb": -1661.3
+      "medianMs": 17.319,
+      "heapDeltaKb": -1662.6
     },
     "data-science-credential-rules": {
-      "medianMs": 13.896,
-      "heapDeltaKb": 5213.7
+      "medianMs": 13.94,
+      "heapDeltaKb": -10783.3
     },
     "default-credential-rules": {
-      "medianMs": 38.87,
-      "heapDeltaKb": 3337.4
+      "medianMs": 33.602,
+      "heapDeltaKb": 3392.3
     },
     "dependency-confusion-rules": {
       "medianMs": 0.03,
       "heapDeltaKb": 3.4
     },
     "dependency-rules": {
-      "medianMs": 0.058,
-      "heapDeltaKb": 2.9
+      "medianMs": 2.389,
+      "heapDeltaKb": 1321.3
     },
     "deterministic-precheck": {
-      "medianMs": 16.482,
+      "medianMs": 14.821,
       "heapDeltaKb": 9523.8
     },
     "dns-cdn-rules": {
-      "medianMs": 13.22,
-      "heapDeltaKb": 5016.3
+      "medianMs": 11.58,
+      "heapDeltaKb": 5002.4
     },
     "docker-auth-rules": {
-      "medianMs": 0.278,
+      "medianMs": 0.237,
       "heapDeltaKb": 2.9
     },
     "error-stack-debug-rules": {
-      "medianMs": 10.406,
-      "heapDeltaKb": 7380.2
+      "medianMs": 10.937,
+      "heapDeltaKb": -8433.1
     },
     "file-upload-rules": {
-      "medianMs": 3.509,
+      "medianMs": 5.982,
       "heapDeltaKb": 2296.7
     },
     "framework-config-rules": {
-      "medianMs": 0.495,
-      "heapDeltaKb": 260.4
+      "medianMs": 0.465,
+      "heapDeltaKb": 260
     },
     "framework-presets": {
-      "medianMs": 6.764,
-      "heapDeltaKb": -11041.6
+      "medianMs": 7.194,
+      "heapDeltaKb": -11112.1
     },
     "framework-secrets-rules": {
-      "medianMs": 5.723,
-      "heapDeltaKb": 2167
+      "medianMs": 5.679,
+      "heapDeltaKb": 2166
     },
     "grpc-rules": {
-      "medianMs": 0.509,
-      "heapDeltaKb": 1.6
+      "medianMs": 0.471,
+      "heapDeltaKb": 1.7
     },
     "helper-context-rules": {
-      "medianMs": 28.94,
-      "heapDeltaKb": -6571.5
+      "medianMs": 30.254,
+      "heapDeltaKb": -6528.5
     },
     "history-file-rules": {
-      "medianMs": 0.074,
+      "medianMs": 0.061,
       "heapDeltaKb": 3.3
     },
     "iac-rules": {
-      "medianMs": 5.52,
-      "heapDeltaKb": -13255.9
+      "medianMs": 4.778,
+      "heapDeltaKb": 2393.2
     },
     "ide-config-rules": {
-      "medianMs": 0.027,
+      "medianMs": 0.021,
       "heapDeltaKb": 3.9
     },
     "iot-embedded-rules": {
-      "medianMs": 10.72,
-      "heapDeltaKb": 1642.2
+      "medianMs": 11.649,
+      "heapDeltaKb": 1648.8
     },
     "jwt-rules": {
-      "medianMs": 2.364,
-      "heapDeltaKb": 2256.1
+      "medianMs": 2.79,
+      "heapDeltaKb": 2260.2
     },
     "legacy-credential-rules": {
-      "medianMs": 17.527,
-      "heapDeltaKb": 1316.1
+      "medianMs": 13.78,
+      "heapDeltaKb": 1361.6
     },
     "license-rules": {
-      "medianMs": 1.643,
-      "heapDeltaKb": 1529.9
+      "medianMs": 1.581,
+      "heapDeltaKb": 1538.3
     },
     "log-file-rules": {
-      "medianMs": 0.06,
+      "medianMs": 0.042,
       "heapDeltaKb": 4.6
     },
     "mail-archive-rules": {
-      "medianMs": 0.345,
-      "heapDeltaKb": 122.8
+      "medianMs": 0.334,
+      "heapDeltaKb": 122.6
     },
     "mass-assignment-rules": {
-      "medianMs": 189.088,
+      "medianMs": 172.952,
       "heapDeltaKb": 654
     },
     "missing-auth-route-rules": {
-      "medianMs": 3.838,
-      "heapDeltaKb": 489.3
+      "medianMs": 4.629,
+      "heapDeltaKb": 489.1
     },
     "monitoring-key-rules": {
-      "medianMs": 26.601,
-      "heapDeltaKb": -4761
+      "medianMs": 25.553,
+      "heapDeltaKb": -4775
     },
     "obfuscation-rules": {
-      "medianMs": 23.503,
-      "heapDeltaKb": -5366.7
+      "medianMs": 21.784,
+      "heapDeltaKb": -5343.7
     },
     "open-redirect-rules": {
-      "medianMs": 4.751,
-      "heapDeltaKb": 2931.4
+      "medianMs": 4.15,
+      "heapDeltaKb": 2930.6
     },
     "outbound-rules": {
-      "medianMs": 19.244,
-      "heapDeltaKb": 10952.1
+      "medianMs": 19.539,
+      "heapDeltaKb": 10943.1
     },
     "password-manager-rules": {
-      "medianMs": 0.845,
+      "medianMs": 0.699,
       "heapDeltaKb": 337.2
     },
     "path-traversal-rules": {
-      "medianMs": 19.684,
-      "heapDeltaKb": -17.7
+      "medianMs": 20.084,
+      "heapDeltaKb": -53.6
     },
     "pattern-rules": {
-      "medianMs": 20.219,
-      "heapDeltaKb": -23.6
+      "medianMs": 19.904,
+      "heapDeltaKb": 72.4
     },
     "payment-gateway-rules": {
-      "medianMs": 21.103,
-      "heapDeltaKb": -2206.1
+      "medianMs": 16.993,
+      "heapDeltaKb": -2207.6
     },
     "presigned-url-rules": {
-      "medianMs": 5.752,
-      "heapDeltaKb": 1778.9
+      "medianMs": 7.539,
+      "heapDeltaKb": 1759.9
     },
     "prototype-pollution-rules": {
-      "medianMs": 5.438,
-      "heapDeltaKb": 3063.5
+      "medianMs": 6.165,
+      "heapDeltaKb": -13011.2
     },
     "redos-rules": {
-      "medianMs": 4.81,
-      "heapDeltaKb": -14153.2
+      "medianMs": 3.54,
+      "heapDeltaKb": 1370
     },
     "registry-token-rules": {
-      "medianMs": 104.24,
-      "heapDeltaKb": -1513.1
+      "medianMs": 94.483,
+      "heapDeltaKb": -1787.2
     },
     "saas-token-rules": {
-      "medianMs": 19.132,
-      "heapDeltaKb": 13878.5
+      "medianMs": 15.877,
+      "heapDeltaKb": 13878.4
     },
     "sensitive-file-rules": {
-      "medianMs": 0.404,
-      "heapDeltaKb": 33.3
+      "medianMs": 0.315,
+      "heapDeltaKb": 33.2
     },
     "social-gaming-secrets-rules": {
-      "medianMs": 10.217,
-      "heapDeltaKb": 5046.9
+      "medianMs": 10.155,
+      "heapDeltaKb": 5042.9
     },
     "sourcemap-rules": {
-      "medianMs": 0.052,
+      "medianMs": 0.04,
       "heapDeltaKb": 2.1
     },
     "ssrf-rules": {
-      "medianMs": 7.277,
-      "heapDeltaKb": -13266.3
+      "medianMs": 6.811,
+      "heapDeltaKb": -13224.2
     },
     "ssti-rules": {
-      "medianMs": 3.112,
+      "medianMs": 2.424,
       "heapDeltaKb": 2117.4
     },
     "unicode-rules": {
-      "medianMs": 47.895,
-      "heapDeltaKb": 10717.9
+      "medianMs": 43.695,
+      "heapDeltaKb": 10756.9
     },
     "unified-diff-parser": {
-      "medianMs": 2.988,
-      "heapDeltaKb": 1903.1
+      "medianMs": 3.108,
+      "heapDeltaKb": 1901.9
     },
     "user-dump-rules": {
-      "medianMs": 1.147,
+      "medianMs": 1.367,
       "heapDeltaKb": 505.7
     },
     "weak-crypto-rules": {
-      "medianMs": 12.64,
-      "heapDeltaKb": -4120.6
+      "medianMs": 11.074,
+      "heapDeltaKb": -4112.9
     },
     "webserver-rules": {
-      "medianMs": 0.094,
+      "medianMs": 0.066,
       "heapDeltaKb": 5.1
     },
     "websocket-security-rules": {
-      "medianMs": 0.655,
+      "medianMs": 0.662,
       "heapDeltaKb": 169.2
     },
     "workflow-rules": {
-      "medianMs": 0.84,
+      "medianMs": 0.838,
       "heapDeltaKb": 491.7
     },
     "xxe-rules": {
-      "medianMs": 4.007,
-      "heapDeltaKb": 3100.5
+      "medianMs": 3.029,
+      "heapDeltaKb": 3049.1
     }
   },
   "files": {
     "oss-express-router": {
-      "medianMs": 52.486,
+      "medianMs": 48.486,
       "lineCount": 588,
       "byteSize": 51878
     },
     "oss-fastapi-pagination": {
-      "medianMs": 31.687,
+      "medianMs": 26.034,
       "lineCount": 371,
       "byteSize": 28993
     },
     "oss-github-actions-matrix": {
-      "medianMs": 17.195,
+      "medianMs": 17.572,
       "lineCount": 366,
       "byteSize": 24970
     },
     "oss-terraform-cloudwatch": {
-      "medianMs": 24.009,
+      "medianMs": 17.047,
       "lineCount": 551,
       "byteSize": 27001
     },
     "synthetic-k8s-deployments": {
-      "medianMs": 96.868,
+      "medianMs": 81.075,
       "lineCount": 1431,
       "byteSize": 66484
     },
     "synthetic-python-etl-routers": {
-      "medianMs": 329.176,
+      "medianMs": 294.141,
       "lineCount": 1447,
       "byteSize": 144378
     },
     "synthetic-regex-stress": {
-      "medianMs": 132.126,
+      "medianMs": 109.373,
       "lineCount": 901,
       "byteSize": 145379
     },
     "synthetic-ts-monorepo-api": {
-      "medianMs": 246.752,
+      "medianMs": 212.322,
       "lineCount": 1684,
       "byteSize": 148405
     }

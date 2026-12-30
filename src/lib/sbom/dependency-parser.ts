@@ -8,6 +8,13 @@ import {
   parseGoSum,
 } from "./lockfile-parser";
 import { createLogger } from "@/lib/logger";
+import {
+  verifyPackageLockIntegrity,
+  detectDependencyCycles,
+  type LockfileIntegrityReport,
+} from "./lockfile-integrity";
+
+export { verifyPackageLockIntegrity, detectDependencyCycles, type LockfileIntegrityReport };
 
 const log = createLogger({ context: { component: "dependency-parser" } });
 
@@ -53,22 +60,6 @@ const COMPARATOR = /([<>=~^]*)\s*v?(\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)/g;
 
 /**
  * Reduce an npm version specifier to a concrete version OSV can query.
- *
- * The previous rule stripped a single leading non-digit, which only ever
- * handled `^` and `~`. Everything else came out malformed — `>=1.2.3` became
- * `=1.2.3`, `latest` became `atest`, `workspace:*` became `orkspace:*` — and a
- * malformed version is not an error at OSV, it simply matches no advisory. The
- * dependency was then reported clean, which is the worst way for a scanner to
- * be wrong.
- *
- * A manifest range does not pin a version, only a lockfile does, so this takes
- * the range's lower bound — the same reading `^1.2.3` → `1.2.3` already had.
- * An exclusive upper bound is skipped: `<4.17.21` names the one version the
- * package is known *not* to be on, and the old rule dropped the operator and
- * queried it as though it were installed.
- *
- * Anything with no concrete lower bound — a wildcard, `latest`, a source
- * specifier — yields `unknown`, which `queryOsvForDependency` skips.
  */
 export function normalizeNpmVersion(specifier: string): string {
   const trimmed = specifier.trim();
@@ -90,12 +81,16 @@ export function normalizeNpmVersion(specifier: string): string {
   return "unknown";
 }
 
+function stripUtf8Bom(content: string): string {
+  return content.replace(/^\uFEFF/, "");
+}
+
 /**
  * Parses a package.json file content to extract dependencies.
  */
 function parsePackageJson(content: string, filePath: string): Dependency[] {
   try {
-    const parsed = JSON.parse(content);
+    const parsed = JSON.parse(stripUtf8Bom(content));
     const deps: Dependency[] = [];
 
     const allDeps = { ...parsed.dependencies, ...parsed.devDependencies };
@@ -118,10 +113,6 @@ function parsePackageJson(content: string, filePath: string): Dependency[] {
 
 /**
  * A requirement name, optional extras, and the remainder of the line.
- *
- * PEP 508 names may contain dots, underscores and hyphens, and must start and
- * end with an alphanumeric character. The previous pattern stopped at the first
- * dot, so `zope.interface` was read as `zope`.
  */
 const REQUIREMENT_NAME = /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\s*\[[^\]]*\])?\s*(.*)$/;
 
@@ -136,20 +127,16 @@ const EXCLUSION_OPERATORS = new Set(["!=", "<"]);
  */
 function parseRequirementsTxt(content: string, filePath: string): Dependency[] {
   const deps: Dependency[] = [];
-  const lines = content.split("\n");
+  const lines = stripUtf8Bom(content).split("\n");
 
   for (const rawLine of lines) {
     let trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    // pip treats a hash preceded by whitespace as a comment. A URL fragment
-    // such as `#egg=name` has no preceding whitespace and must survive.
     const commentAt = trimmed.search(/\s#/);
     if (commentAt !== -1) trimmed = trimmed.slice(0, commentAt).trim();
     if (!trimmed) continue;
 
-    // Option lines (`-r`, `-c`, `--index-url`, ...) and bare archive/VCS URLs
-    // name no package. The old parser read `https` as a package name.
     if (trimmed.startsWith("-")) continue;
     if (/^(?:https?|git\+[a-z]+|ssh|file):/i.test(trimmed)) continue;
 
@@ -159,14 +146,11 @@ function parseRequirementsTxt(content: string, filePath: string): Dependency[] {
     const name = nameMatch[1].toLowerCase();
     let rest = nameMatch[2].trim();
 
-    // A direct reference (`package @ https://...`) has no version OSV can match.
     if (rest.startsWith("@")) {
       deps.push({ name, version: "unknown", manifestFile: filePath, ecosystem: "pypi" });
       continue;
     }
 
-    // Environment markers start at the first semicolon. They constrain where a
-    // requirement applies, not which version is installed.
     const markerAt = rest.indexOf(";");
     if (markerAt !== -1) rest = rest.slice(0, markerAt).trim();
 
@@ -178,9 +162,6 @@ function parseRequirementsTxt(content: string, filePath: string): Dependency[] {
 
     const [, operator, version] = versionMatch;
 
-    // `!=1.2.3` and `<1.2.3` name versions the project explicitly excludes. The
-    // old code dropped the operator and queried the excluded version as though
-    // it were installed, producing false positives.
     if (
       EXCLUSION_OPERATORS.has(operator) ||
       version.includes("*") ||
@@ -229,7 +210,7 @@ export function parseManifestFile(content: string, filePath: string): Dependency
 function parseSbomFile(content: string, filePath: string): Dependency[] {
   let doc: unknown;
   try {
-    doc = JSON.parse(content);
+    doc = JSON.parse(stripUtf8Bom(content));
   } catch {
     log.warn("SBOM file is not valid JSON", { filePath });
     return [];
@@ -247,13 +228,6 @@ function parseSbomFile(content: string, filePath: string): Dependency[] {
 
   return result.dependencies;
 }
-
-import {
-  verifyPackageLockIntegrity,
-  detectDependencyCycles,
-  type LockfileIntegrityReport,
-} from "./lockfile-integrity";
-export { verifyPackageLockIntegrity, detectDependencyCycles, type LockfileIntegrityReport };
 
 export function parseManifestWithIntegrityCheck(
   content: string,

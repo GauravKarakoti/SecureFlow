@@ -1526,7 +1526,7 @@ export class ArmorIQScanner {
             );
 
             const providerResponse = await withSpan("llm.request", async (llmSpan) => {
-              llmSpan.setAttribute("llm.provider", llmProvider.name ?? "adapter");
+              llmSpan.setAttribute("llm.provider", llmProvider.id ?? "adapter");
               llmSpan.setAttribute("llm.model", currentModel);
               llmSpan.setAttribute("llm.files_count", batchFiles.length);
 
@@ -1577,11 +1577,7 @@ export class ArmorIQScanner {
                   llmSpan.setAttribute("llm.prompt_tokens", usage.promptTokens);
                 }
                 if (typeof usage.completionTokens === "number") {
-                  llmSpan.setAttribute(
-                    "llm.completionTokens" in usage
-                      ? usage.completionTokens
-                      : usage.completionTokens,
-                  );
+                  llmSpan.setAttribute("llm.completion_tokens", usage.completionTokens);
                 }
                 if (typeof usage.totalTokens === "number") {
                   llmSpan.setAttribute("llm.total_tokens", usage.totalTokens);

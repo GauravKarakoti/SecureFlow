@@ -47,6 +47,7 @@ const SCOPE_DESCRIPTIONS: Record<ApiTokenScope, string> = {
   "policies:read": "View policy templates and export security policy configurations",
   "policies:write": "Import, modify, and test repository security policies",
   "audit:read": "Read tamper-evident audit logs and compliance event ledgers",
+  "reports:read": "Read Reports"
 };
 
 interface ApiTokensCardProps {

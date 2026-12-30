@@ -113,7 +113,6 @@ export function getCweEquivalenceGroup(cwe: string | null | undefined): string |
 function getCanonicalCwe(finding: CrossPassFindingCandidate): string {
   return extractCanonicalCwe({
     cwe: finding.cwe ?? finding.cweId ?? null,
-    title: finding.title ?? null,
   });
 }
 

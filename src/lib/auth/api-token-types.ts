@@ -11,6 +11,7 @@ export const API_TOKEN_SCOPES = [
   "policies:read",
   "policies:write",
   "audit:read",
+  "reports:read"
 ] as const;
 
 export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];

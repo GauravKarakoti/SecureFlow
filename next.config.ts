@@ -14,7 +14,6 @@ const nextConfig: NextConfig = {
     "@grpc/grpc-js",
     "@genkit-ai/core",
     "genkit",
-    "genkitx-groq",
     "@opentelemetry/sdk-node",
     "@opentelemetry/exporter-prometheus",
     "@opentelemetry/exporter-logs-otlp-grpc",
@@ -34,8 +33,12 @@ const nextConfig: NextConfig = {
   },
 
   // Trace Prisma client artifacts into the standalone output
-  outputFileTracingIncludes: {
-    "/*": ["./node_modules/.prisma/client/**/*"],
+   outputFileTracingIncludes: {
+    "/*": [
+      "./node_modules/.prisma/client/**/*",
+      // Read at runtime; tracing is disabled at the call site in offline-advisory-matcher.
+      "./src/data/advisories/osv-mirror.json",
+    ],
     // `/api/openapi` reads the spec off disk at request time so the playground
     // always serves the committed file. Without this the root-level YAML is not
     // part of the deployment and the route 500s in production.

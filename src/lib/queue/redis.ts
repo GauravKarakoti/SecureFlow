@@ -17,9 +17,13 @@ const redisOptions = {
 // to the other.
 const globalForRedis = global as unknown as { queueRedis: any };
 
+const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
+
 export const redis =
   globalForRedis.queueRedis ||
-  (process.env.NEXT_PUBLIC_MOCK_DB === "true" || isInlineWebhookWorkerEnabled()
+  (isBuildPhase ||
+  process.env.NEXT_PUBLIC_MOCK_DB === "true" ||
+  isInlineWebhookWorkerEnabled()
     ? ({
         on: () => {},
         info: async () => "redis_version:6.2.6",
@@ -28,9 +32,16 @@ export const redis =
         del: async () => 1,
         eval: async () => 1,
       } as any)
-    : // Throws in production when REDIS_URL is missing or malformed, instead of
-      // quietly connecting to localhost. See `@/lib/redis-config`.
-      new Redis(resolveQueueRedisUrl(), redisOptions));
+    : (() => {
+        const client = new Redis(resolveQueueRedisUrl(), {
+          ...redisOptions,
+          lazyConnect: true,
+        });
+        client.on("error", (err) => {
+          console.error("[QueueRedis] Connection error:", err.message);
+        });
+        return client;
+      })());
 
 if (process.env.NODE_ENV !== "production") {
   globalForRedis.queueRedis = redis;

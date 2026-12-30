@@ -643,7 +643,7 @@ describe("logger error path redaction & secret formats (#2102)", () => {
     context.setGlobalContextManager(ctxManager);
 
     try {
-      const { logger, records } = capture("info");
+      const { logger, records } = capture("debug");
       await withSpan("test.log.span", async (span) => {
         logger.info("Processing scan step", { step: "rule.scan" });
         const emitted = records()[0];
