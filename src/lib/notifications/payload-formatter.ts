@@ -1,4 +1,5 @@
 import { maskFindingText } from "@/lib/armor/secret-masking";
+import { buildSlackInteractiveButtons } from "@/lib/integrations/slack-actions";
 import { resolveRoutingTierForSeverity } from "./coalesced-alert-guard";
 import {
   SEVERITY_ORDER,
@@ -465,6 +466,11 @@ export function formatSlackBlockKitPayload(
           url: summaryUrl,
           ...(grouped.highestSeverity === "CRITICAL" ? { style: "danger" } : {}),
         },
+        ...buildSlackInteractiveButtons({
+          repositoryFullName: input.repositoryFullName || "repository",
+          ...(typeof input.prNumber === "number" ? { prNumber: input.prNumber } : {}),
+          ...(input.scanId ? { scanResultId: input.scanId } : {}),
+        }).map((btn) => btn as unknown as Record<string, unknown>),
       ],
     });
   }
