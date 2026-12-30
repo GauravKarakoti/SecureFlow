@@ -9,6 +9,11 @@ import {
   type EscalationRoutingDecision,
   type IncidentSlaPolicy,
 } from "./escalation-router";
+import {
+  coalesceIncidentAlertStorm,
+  type AlertStormCoalesceResult,
+  type IncidentStreamEvent,
+} from "./storm-mttc-correlator";
 
 export interface IncidentIndicatorFinding extends CorrelatedIncidentFinding {
   indicatorKey?: string | null;
@@ -143,5 +148,31 @@ export function correlateAndRouteEscalations(
   return {
     ...correlated,
     routing,
+  };
+}
+
+/**
+ * Correlates cross-repo findings and coalesces concurrent alert bursts for the same
+ * indicator into deduplicated escalation clusters.
+ */
+export function correlateAndCoalesceIncidentStream(
+  findings: readonly IncidentIndicatorFinding[],
+  events: readonly IncidentStreamEvent[],
+  options: {
+    multiRepoUpgradeThreshold?: number;
+    prodTierUpgradeThreshold?: number;
+    burstWindowMs?: number;
+  } = {},
+): CrossRepoCorrelationResult & { storm: AlertStormCoalesceResult } {
+  const correlated = correlateCrossRepoIncidents(findings, {
+    multiRepoUpgradeThreshold: options.multiRepoUpgradeThreshold,
+    prodTierUpgradeThreshold: options.prodTierUpgradeThreshold,
+  });
+  const storm = coalesceIncidentAlertStorm(events, {
+    burstWindowMs: options.burstWindowMs,
+  });
+  return {
+    ...correlated,
+    storm,
   };
 }

@@ -1,4 +1,9 @@
 import type { IncidentEscalationLevel } from "./blast-radius";
+import {
+  computeIncidentVelocityStats,
+  type IncidentVelocityMetrics,
+  type IncidentVelocityRecord,
+} from "./storm-mttc-correlator";
 
 export type SlaStatus = "ON_TRACK" | "WARN_75_PERCENT" | "BREACHED_ESCALATE";
 
@@ -80,4 +85,31 @@ export function evaluateSlaEscalation(input: {
     shouldPageOnCall:
       input.escalationLevel === "SEV1" || slaStatus === "BREACHED_ESCALATE",
   };
+}
+
+/**
+ * Evaluates single-incident SLA routing alongside cohort MTTD/MTTC velocity and
+ * active containment-regression checks.
+ */
+export function routeEscalationWithVelocityAudit(input: {
+  escalationLevel: IncidentEscalationLevel;
+  openedAtMs: number;
+  acknowledged?: boolean;
+  nowMs?: number;
+  policy?: IncidentSlaPolicy;
+  history: readonly IncidentVelocityRecord[];
+}): {
+  decision: EscalationRoutingDecision;
+  velocity: IncidentVelocityMetrics;
+} {
+  const nowMs = input.nowMs ?? Date.now();
+  const decision = evaluateSlaEscalation({
+    escalationLevel: input.escalationLevel,
+    openedAtMs: input.openedAtMs,
+    acknowledged: input.acknowledged,
+    nowMs,
+    policy: input.policy,
+  });
+  const velocity = computeIncidentVelocityStats(input.history, nowMs);
+  return { decision, velocity };
 }
