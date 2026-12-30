@@ -6,6 +6,8 @@
  * - Code snippets, prompts, and file diffs are never stored or accepted in telemetry structs.
  */
 
+import { computeLatencyPercentiles } from "./latency-regression-tuner";
+
 export interface NormalizedTokenUsage {
   promptTokens: number | null;
   completionTokens: number | null;
@@ -32,6 +34,8 @@ export interface AggregatedScanTelemetry {
   totalScans: number;
   scansWithDuration: number;
   avgDurationMs: number | null;
+  p95DurationMs: number | null;
+  p99DurationMs: number | null;
   scansWithTokenUsage: number;
   totalPromptTokens: number | null;
   totalCompletionTokens: number | null;
@@ -137,6 +141,7 @@ export function aggregateScanTelemetry(
 ): AggregatedScanTelemetry {
   let scansWithDuration = 0;
   let durationSumMs = 0;
+  const durations: number[] = [];
 
   let scansWithTokenUsage = 0;
   let promptCount = 0;
@@ -157,6 +162,7 @@ export function aggregateScanTelemetry(
     if (duration !== null) {
       scansWithDuration += 1;
       durationSumMs += duration;
+      durations.push(duration);
     }
 
     const prompt = toNonNegativeInt(scan.promptTokens);
@@ -183,10 +189,14 @@ export function aggregateScanTelemetry(
     }
   }
 
+  const percentiles = computeLatencyPercentiles(durations);
+
   return {
     totalScans: scans.length,
     scansWithDuration,
     avgDurationMs: scansWithDuration > 0 ? Math.round(durationSumMs / scansWithDuration) : null,
+    p95DurationMs: percentiles.p95Ms,
+    p99DurationMs: percentiles.p99Ms,
     scansWithTokenUsage,
     totalPromptTokens: promptCount > 0 ? promptSum : null,
     totalCompletionTokens: completionCount > 0 ? completionSum : null,

@@ -19,6 +19,12 @@ import {
   type CodeOwnersBase,
   type CodeOwnersClient,
 } from "./codeowners";
+import {
+  compareFindingsByRisk,
+  formatRiskSignalsSummary,
+  type RiskAssessableFinding,
+  type RiskSignalContribution,
+} from "@/lib/scanner/finding-risk-score";
 import { SECUREFLOW_COMMENT_MARKER, formatScanMetadata } from "./sticky-comment";
 
 export { SECUREFLOW_COMMENT_MARKER, formatScanMetadata };
@@ -82,6 +88,8 @@ export interface ScanReportFinding {
   detectionSource?: string;
   sources?: readonly string[];
   modelExplanation?: string;
+  riskScore?: number;
+  riskSignals?: readonly RiskSignalContribution[];
 }
 
 export interface ActivePresetReport {
@@ -268,6 +276,10 @@ function renderFindingBlock(
     .replace(/[`\r\n]/g, "")
     .trim();
   let block = `#### ${severityBadge(f.severity, { includeEmoji })} | **${cleanType}** in ${toCodeSpan(f.fileLocation)}\n`;
+  if (typeof f.riskScore === "number" && Number.isFinite(f.riskScore)) {
+    const signalsSummary = formatRiskSignalsSummary(f.riskSignals, true);
+    block += `**Risk Score:** ${Math.round(f.riskScore)}/100${signalsSummary ? ` — ${signalsSummary}` : ""}\n\n`;
+  }
   if (f.sources && f.sources.length > 1) {
     const formattedSources = f.sources
       .map((s) => sanitizeModelCommentMarkdown(String(s)).trim())
@@ -685,14 +697,30 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
 
   // Top finding metadata only (no code snippets, diffs, or multi-line explanations)
   if (candidates.length > 0) {
+    const hasRiskScores = candidates.some(
+      (c) => typeof c.riskScore === "number" && Number.isFinite(c.riskScore),
+    );
     let topFinding = candidates[0]!;
-    let topRank = severityRank(parseSeverity(topFinding.severity));
-    for (let i = 1; i < candidates.length; i++) {
-      const candidate = candidates[i]!;
-      const rank = severityRank(parseSeverity(candidate.severity));
-      if (rank < topRank) {
-        topFinding = candidate;
-        topRank = rank;
+    if (hasRiskScores) {
+      for (let i = 1; i < candidates.length; i++) {
+        if (
+          compareFindingsByRisk(
+            candidates[i]! as RiskAssessableFinding,
+            topFinding as RiskAssessableFinding,
+          ) < 0
+        ) {
+          topFinding = candidates[i]!;
+        }
+      }
+    } else {
+      let topRank = severityRank(parseSeverity(topFinding.severity));
+      for (let i = 1; i < candidates.length; i++) {
+        const candidate = candidates[i]!;
+        const rank = severityRank(parseSeverity(candidate.severity));
+        if (rank < topRank) {
+          topFinding = candidate;
+          topRank = rank;
+        }
       }
     }
     const cleanType = sanitizeModelCommentMarkdown(maskFindingText(topFinding.type))
@@ -701,7 +729,11 @@ function renderCompactScanReportSummary(input: ScanReportSummaryInput): string {
     const findingLink = topFinding.id
       ? ` ([View Finding](${appUrl}/dashboard/findings/${topFinding.id}))`
       : "";
-    body += `**Top finding:** ${severityBadge(topFinding.severity, { includeEmoji })} — **${cleanType}** in ${toCodeSpan(topFinding.fileLocation)}${findingLink}\n\n`;
+    const riskSuffix =
+      typeof topFinding.riskScore === "number" && Number.isFinite(topFinding.riskScore)
+        ? ` (Risk ${Math.round(topFinding.riskScore)}/100)`
+        : "";
+    body += `**Top finding:** ${severityBadge(topFinding.severity, { includeEmoji })}${riskSuffix} — **${cleanType}** in ${toCodeSpan(topFinding.fileLocation)}${findingLink}\n\n`;
   }
 
   const conciseNotes: string[] = [];
@@ -886,9 +918,21 @@ export function renderScanReportSummary({
     footer += `\n`;
   }
 
-  const orderedFindings = [...findings].sort(
-    (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
+  const hasRiskScores = findings.some(
+    (f) => typeof f.riskScore === "number" && Number.isFinite(f.riskScore),
   );
+  const orderedFindings = hasRiskScores
+    ? findings
+        .map((f, index) => ({ f, index }))
+        .sort(
+          (a, b) =>
+            compareFindingsByRisk(a.f as RiskAssessableFinding, b.f as RiskAssessableFinding) ||
+            a.index - b.index,
+        )
+        .map((entry) => entry.f)
+    : [...findings].sort(
+        (a, b) => severityRank(parseSeverity(a.severity)) - severityRank(parseSeverity(b.severity)),
+      );
   footer += `\n${formatSeverityGuideFooter()}\n`;
   const findingBlocks = orderedFindings.map((f) =>
     renderFindingBlock(f, appUrl, ownership, includeEmoji),

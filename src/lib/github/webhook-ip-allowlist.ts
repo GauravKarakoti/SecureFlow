@@ -8,6 +8,11 @@ import {
   UNKNOWN_CLIENT_IP,
   type ClientIpOptions,
 } from "@/lib/client-ip";
+import {
+  isWebhookSourceIpInCidrs,
+  validateCidrAllowlistEntries,
+  type CidrAllowlistAuditResult,
+} from "./cidr-throttle-guard";
 
 export const DEFAULT_GITHUB_META_URL = "https://api.github.com/meta";
 export const DEFAULT_REFRESH_INTERVAL_SECONDS = 3600; // 1 hour
@@ -595,6 +600,13 @@ export async function verifyGithubWebhookSourceIp(
     };
   }
 
+  const audit = validateCidrAllowlistEntries(allowlist.cidrs);
+  if (audit.overlyBroadEntries.length > 0) {
+    logger.warn("[WebhookIpAllowlist] Broad /0 wildcard CIDR detected in webhook allowlist", {
+      overlyBroadEntries: audit.overlyBroadEntries,
+    });
+  }
+
   const matched = matchIpAgainstCidrs(clientIp, allowlist.parsed);
   if (matched) {
     return {
@@ -613,5 +625,26 @@ export async function verifyGithubWebhookSourceIp(
     clientIp,
     source: allowlist.source,
     reason: "ip_not_in_allowlist",
+  };
+}
+
+/**
+ * Verifies a client IP against a static CIDR list while auditing malformed or
+ * overly broad `/0` wildcard entries.
+ */
+export function verifyStaticWebhookSourceIp(
+  clientIp: string,
+  allowlistCidrs: readonly string[],
+): {
+  allowed: boolean;
+  matchedCidr?: string;
+  audit: CidrAllowlistAuditResult;
+} {
+  const audit = validateCidrAllowlistEntries(allowlistCidrs);
+  const match = isWebhookSourceIpInCidrs(clientIp, audit.validCidrs);
+  return {
+    allowed: match.allowed,
+    matchedCidr: match.matchedCidr,
+    audit,
   };
 }

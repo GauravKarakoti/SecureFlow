@@ -528,4 +528,52 @@ describe("GitHub Webhook Fixtures (#2541)", () => {
       },
     );
   });
+
+  describe("check_run requested_action fixtures (#3273)", () => {
+    it.each([
+      {
+        file: "check_run.requested_action.dismiss.json",
+        expectedAction: "dismiss_findings",
+      },
+      {
+        file: "check_run.requested_action.create_issue.json",
+        expectedAction: "create_issue",
+      },
+    ])(
+      "routes valid check_run $expectedAction fixture to webhook queue",
+      async ({ file, expectedAction }) => {
+        const raw = loadFixtureRaw(file);
+        const req = makeSignedRequest(raw, "check_run", `delivery-${file}`);
+
+        const res = await POST(req);
+        expect(res.status).toBe(202);
+        expect(await res.json()).toMatchObject({ status: "queued" });
+        expect(mockAddWebhookJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            event: "check_run",
+            payload: expect.objectContaining({
+              action: "requested_action",
+              requested_action: expect.objectContaining({ identifier: expectedAction }),
+            }),
+          }),
+          expect.any(Object),
+        );
+      },
+    );
+
+    it("ignores unsupported requested_action identifiers without enqueuing", async () => {
+      const payload = loadFixtureJson("check_run.requested_action.dismiss.json");
+      payload.requested_action.identifier = "unsupported_action";
+      const req = makeSignedRequest(
+        JSON.stringify(payload),
+        "check_run",
+        "delivery-unsupported-action",
+      );
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ message: "Check run requested action not tracked" });
+      expect(mockAddWebhookJob).not.toHaveBeenCalled();
+    });
+  });
 });

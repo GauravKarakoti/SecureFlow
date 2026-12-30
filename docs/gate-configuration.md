@@ -24,8 +24,10 @@ SecureFlow allows repository maintainers to configure pull-request policy decisi
 
 ### Options & Vocabulary
 
+- **`mode`**: (Optional) Gate evaluation dimension: `"severity"` (default) or `"risk_score"`. When `"risk_score"` is selected, findings are evaluated against `blockScore` (`80` default) and `reviewScore` (`50` default) using their contextual risk score; see [Finding Risk Scoring](./finding-risk-scoring.md).
 - **`blockOn` / `blockAt`**: (Optional) Severity threshold that causes a pull request to receive a `BLOCKED` verdict (`failure` check-run conclusion). Accepted values (case-insensitive): `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NONE`.
 - **`reviewOn` / `reviewAt`**: (Optional) Severity threshold that causes a pull request to receive a `REVIEW REQUIRED` verdict (`action_required` check-run conclusion). Accepted values (case-insensitive): `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NONE`.
+- **`blockScore` / `reviewScore`**: (Optional) Numeric `0`–`100` risk score thresholds (or `"NONE"` / `null` to disable) evaluated when `gate.mode` is `"risk_score"`.
 - **`NONE`**: Disables that specific threshold level.
 - **`overrides`**: (Optional) Type-specific gate overrides matching finding types (e.g., `SECRET`, `VULNERABILITY`, `MISCONFIG`) case-insensitively.
 
@@ -116,6 +118,10 @@ a scan; the default gate (or the rest of the config) is used.
 - When path rules are active, the check-run gate summary line says so
   (for example `Gate: block on CRITICAL+, review on MEDIUM+, 2 path rules active (from base branch)`),
   and a config with `paths` is never treated as the default gate.
+
+## Monorepo Per-Package Configuration & Check Runs
+
+Repositories organized as monorepos can place nested `.secureflow.json` files inside package subdirectories to apply per-package thresholds and emit separate GitHub Check Runs (`SecureFlow Scan (<package>)`) per changed package. See [Monorepo Per-Package Configuration & Check Runs](./monorepo-package-gates.md).
 
 ## Monorepo Policy Scoping (`policyScopes`)
 

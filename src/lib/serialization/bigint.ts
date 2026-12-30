@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  assertSafeCanonicalPayload,
+  serializeCanonicalJson,
+  type CanonicalJsonGuardOptions,
+} from "./safe-canonical-json";
 
 /**
  * Type helper replacing every `bigint` property (recursively) with `string`
@@ -200,5 +205,26 @@ export function jsonWithBigInt<T>(
   data: T,
   init?: ResponseInit,
 ): NextResponse<SerializedBigInts<T>> {
+  assertSafeCanonicalPayload(data);
   return NextResponse.json(serializeBigInts(data), init);
+}
+
+/**
+ * Emits a deterministic canonical JSON `NextResponse` with loss-free BigInt strings,
+ * UTC ISO-8601 Dates, sorted object keys, and depth/cycle/prototype guards.
+ */
+export function canonicalJsonWithBigInt(
+  data: unknown,
+  init?: ResponseInit,
+  options?: CanonicalJsonGuardOptions,
+): NextResponse {
+  const body = serializeCanonicalJson(data, options);
+  const headers = new Headers(init?.headers);
+  if (!headers.has("content-type")) {
+    headers.set("content-type", "application/json; charset=utf-8");
+  }
+  return new NextResponse(body, {
+    ...init,
+    headers,
+  });
 }

@@ -2,12 +2,15 @@
  * Deterministic taint-source-to-sink precheck flow scorer (#2744).
  */
 import type { ScanFinding } from "@/lib/armor/scanner";
+import { scoreInterProceduralTaintPath } from "./taint-sanitizer-guard";
 
 export interface TaintFlowScore {
   score: number;
   priorityTier: "P0_CRITICAL" | "P1_HIGH" | "P2_MEDIUM" | "P3_LOW";
   hasDirectSource: boolean;
   isSensitivePath: boolean;
+  bypassDetected?: boolean;
+  bypassReasons?: string[];
 }
 
 export interface ScoredTaintFinding extends ScanFinding {
@@ -34,12 +37,18 @@ export function scoreTaintFinding(finding: ScanFinding): TaintFlowScore {
     DIRECT_SOURCE_RE.test(finding.codeSnippet ?? "") ||
     /untrusted source reaches/i.test(finding.confidenceReason ?? "");
   const isSensitivePath = SENSITIVE_FILE_RE.test(finding.fileLocation ?? "");
+  const pathMeta = scoreInterProceduralTaintPath({
+    codeSnippet: finding.codeSnippet,
+    confidenceReason: finding.confidenceReason,
+    matchedSignatures: finding.matchedSignatures,
+  });
 
   const raw =
     sevScore +
     (isHighConf ? 25 : 5) +
     (hasDirectSource ? 15 : 0) +
-    (isSensitivePath ? 10 : 0);
+    (isSensitivePath ? 10 : 0) +
+    pathMeta.scoreBoost;
 
   const score = Math.min(100, Math.max(0, raw));
   const priorityTier: TaintFlowScore["priorityTier"] =
@@ -56,6 +65,12 @@ export function scoreTaintFinding(finding: ScanFinding): TaintFlowScore {
     priorityTier,
     hasDirectSource,
     isSensitivePath,
+    ...(pathMeta.bypassDetected
+      ? {
+          bypassDetected: true,
+          bypassReasons: pathMeta.bypassReasons,
+        }
+      : {}),
   };
 }
 

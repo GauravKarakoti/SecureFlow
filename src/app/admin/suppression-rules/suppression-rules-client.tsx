@@ -13,14 +13,13 @@ import {
   Clock,
   AlertCircle,
   CheckCircle2,
+  RefreshCw,
 } from "lucide-react";
 import {
   createSuppressionRuleAction,
   updateSuppressionRuleAction,
   deleteSuppressionRuleAction,
   renewSuppressionRuleAction,
-  confirmPatternSuggestionAction,
-  rejectPatternSuggestionAction,
 } from "./actions";
 import type { DismissalPatternSuggestion } from "@/lib/triage/pattern-suggestions";
 import {
@@ -285,6 +284,41 @@ export default function SuppressionRulesClient({
                 Confirm a scoped, expiring rule or reject a signature to stop future suggestions.
               </p>
             </div>
+            {canManage && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  setError(null);
+                  setSuccess(null);
+                  startTransition(async () => {
+                    try {
+                      const res = await fetch("/api/triage/pattern-suggestions", {
+                        cache: "no-store",
+                      });
+                      const data = (await res.json().catch(() => ({}))) as {
+                        suggestions?: DismissalPatternSuggestion[];
+                        error?: string;
+                      };
+                      if (!res.ok) {
+                        setError(data.error || "Failed to refresh pattern suggestions.");
+                        return;
+                      }
+                      if (Array.isArray(data.suggestions)) {
+                        setSuggestions(data.suggestions);
+                        setSuccess("Refreshed pattern suggestions.");
+                      }
+                    } catch {
+                      setError("Failed to refresh pattern suggestions.");
+                    }
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Refresh Suggestions
+              </button>
+            )}
           </div>
           <div className="space-y-3">
             {suggestions.map((suggestion) => (
@@ -317,34 +351,50 @@ export default function SuppressionRulesClient({
                         setError(null);
                         setSuccess(null);
                         startTransition(async () => {
-                          const res = await confirmPatternSuggestionAction({
-                            signature: suggestion.signature,
-                            ruleKey: suggestion.ruleKey,
-                            matchCategory: suggestion.matchCategory,
-                            matchPolicy: suggestion.matchPolicy,
-                            pathGlob: suggestion.pathPattern,
-                            mode: suggestion.recommendedMode,
-                            targetSeverity: suggestion.suggestedTargetSeverity,
-                            scope: suggestion.suggestedScope,
-                            repositoryIds: suggestion.repositoryIds,
-                            highestSeverity: suggestion.highestSeverity,
-                            reason: `Maintainer confirmed pattern from ${suggestion.dismissalCount} similar dismissals`,
-                            expiresAt: suggestion.suggestedExpiresAt,
-                          });
-                          if ("error" in res && res.error) {
-                            setError(res.error);
-                            return;
+                          try {
+                            const response = await fetch("/api/triage/pattern-suggestions", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "confirm",
+                                signature: suggestion.signature,
+                                ruleKey: suggestion.ruleKey,
+                                matchCategory: suggestion.matchCategory,
+                                matchPolicy: suggestion.matchPolicy,
+                                pathGlob: suggestion.pathPattern,
+                                mode: suggestion.recommendedMode,
+                                targetSeverity: suggestion.suggestedTargetSeverity,
+                                scope: suggestion.suggestedScope,
+                                repositoryIds: suggestion.repositoryIds,
+                                highestSeverity: suggestion.highestSeverity,
+                                reason: `Maintainer confirmed pattern from ${suggestion.dismissalCount} similar dismissals`,
+                                expiresAt: suggestion.suggestedExpiresAt,
+                              }),
+                            });
+                            const res = (await response.json().catch(() => ({}))) as {
+                              ok?: boolean;
+                              rule?: SuppressionRule;
+                              error?: string;
+                            };
+                            if (!response.ok) {
+                              setError(res.error || "Failed to confirm pattern suggestion.");
+                              return;
+                            }
+                            if (res.rule) {
+                              setRules((prev) => [
+                                { ...res.rule!, thirtyDaySuppressionCount: 0 },
+                                ...prev,
+                              ]);
+                            }
+                            setSuggestions((prev) =>
+                              prev.filter((s) => s.signature !== suggestion.signature),
+                            );
+                            setSuccess(
+                              `Confirmed ${suggestion.recommendedMode.toLowerCase()} rule.`,
+                            );
+                          } catch {
+                            setError("Failed to confirm pattern suggestion.");
                           }
-                          if ("rule" in res && res.rule) {
-                            setRules((prev) => [
-                              { ...res.rule, thirtyDaySuppressionCount: 0 },
-                              ...prev,
-                            ]);
-                          }
-                          setSuggestions((prev) =>
-                            prev.filter((s) => s.signature !== suggestion.signature),
-                          );
-                          setSuccess(`Confirmed ${suggestion.recommendedMode.toLowerCase()} rule.`);
                         });
                       }}
                       className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition"
@@ -360,20 +410,33 @@ export default function SuppressionRulesClient({
                         setError(null);
                         setSuccess(null);
                         startTransition(async () => {
-                          const res = await rejectPatternSuggestionAction({
-                            signature: suggestion.signature,
-                            ruleKey: suggestion.ruleKey,
-                            pathPattern: suggestion.pathPattern,
-                            repositoryIds: suggestion.repositoryIds,
-                          });
-                          if ("error" in res && res.error) {
-                            setError(res.error);
-                            return;
+                          try {
+                            const response = await fetch("/api/triage/pattern-suggestions", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "reject",
+                                signature: suggestion.signature,
+                                ruleKey: suggestion.ruleKey,
+                                pathPattern: suggestion.pathPattern,
+                                repositoryIds: suggestion.repositoryIds,
+                              }),
+                            });
+                            const res = (await response.json().catch(() => ({}))) as {
+                              ok?: boolean;
+                              error?: string;
+                            };
+                            if (!response.ok) {
+                              setError(res.error || "Failed to reject pattern suggestion.");
+                              return;
+                            }
+                            setSuggestions((prev) =>
+                              prev.filter((s) => s.signature !== suggestion.signature),
+                            );
+                            setSuccess(`Rejected pattern ${suggestion.signature}.`);
+                          } catch {
+                            setError("Failed to reject pattern suggestion.");
                           }
-                          setSuggestions((prev) =>
-                            prev.filter((s) => s.signature !== suggestion.signature),
-                          );
-                          setSuccess(`Rejected pattern ${suggestion.signature}.`);
                         });
                       }}
                       className="px-3 py-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition"

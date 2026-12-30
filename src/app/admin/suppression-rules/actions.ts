@@ -11,11 +11,6 @@ import {
   type CreateSuppressionRuleInput,
   type UpdateSuppressionRuleInput,
 } from "@/lib/suppression-rules/service";
-import {
-  confirmDismissalPatternSuggestion,
-  rejectDismissalPatternSuggestion,
-} from "@/lib/triage/pattern-suggestion-service";
-import type { ConfirmSuggestionInput } from "@/lib/triage/pattern-suggestions";
 import { getUserRole } from "@/lib/auth/permissions";
 import { resolveUserWithOrgRole } from "@/lib/auth/org-role";
 
@@ -110,38 +105,6 @@ export async function deleteSuppressionRuleAction(id: string) {
   }
 
   const result = await deleteSuppressionRule(id, adminUser.id);
-  revalidatePath("/admin/suppression-rules");
-  return result;
-}
-
-export async function confirmPatternSuggestionAction(input: ConfirmSuggestionInput) {
-  const adminUser = await requireAdminSession();
-  const result = await confirmDismissalPatternSuggestion({
-    ...input,
-    maintainerId: adminUser.id,
-  });
-  if (!result.ok) {
-    return { error: result.error };
-  }
-  revalidatePath("/admin/suppression-rules");
-  return result;
-}
-
-export async function rejectPatternSuggestionAction(input: {
-  signature: string;
-  reason?: string;
-  ruleKey?: string;
-  pathPattern?: string;
-  repositoryIds?: string[];
-}) {
-  const adminUser = await requireAdminSession();
-  const result = await rejectDismissalPatternSuggestion({
-    ...input,
-    maintainerId: adminUser.id,
-  });
-  if (!result.ok) {
-    return { error: result.error };
-  }
   revalidatePath("/admin/suppression-rules");
   return result;
 }
