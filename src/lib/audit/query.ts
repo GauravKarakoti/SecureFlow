@@ -151,6 +151,27 @@ export function parseAuditLogsSearchParams(
   };
 }
 
+import {
+  decodeAndVerifySortBoundCursor,
+  type KeysetSortOrder,
+  type SortBoundCursorResult,
+} from "@/lib/pagination/keyset-affinity-slice";
+
+/**
+ * Verifies that a sort-bound audit cursor matches the active `sort` order
+ * before keyset comparison, blocking cross-sort cursor replay (#3377).
+ */
+export function validateAuditCursorSortParity(
+  rawCursor: string | null | undefined,
+  activeSort: KeysetSortOrder,
+  sortKey = "timestamp",
+): SortBoundCursorResult {
+  return decodeAndVerifySortBoundCursor(rawCursor, {
+    sortKey,
+    sortOrder: activeSort,
+  });
+}
+
 /**
  * Builds an indexed, user-scoped Prisma `where` filter for `AuditLog` queries.
  *
