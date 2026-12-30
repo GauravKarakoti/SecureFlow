@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  exportCycloneDxVexDocument,
-  exportOpenVexDocument,
-} from "./vex-exporter";
+import { exportCycloneDxVexDocument, exportOpenVexDocument } from "./vex-exporter";
 import { mapOpenVexStatusToCycloneDx } from "./cyclonedx-vex-exporter";
 
 describe("cyclonedx-vex-exporter (#2816)", () => {

@@ -13,10 +13,7 @@ export interface TenantBucketConfig {
   now?: () => number;
 }
 
-export function buildTenantRouteBucketKey(
-  tenantId: string,
-  routeKey: string,
-): string {
+export function buildTenantRouteBucketKey(tenantId: string, routeKey: string): string {
   const safeTenant = tenantId.trim().replace(/[:\s]+/g, "_") || "anonymous";
   const safeRoute = routeKey.trim().replace(/[:\s]+/g, "_") || "default";
   return `tenant:${safeTenant}:route:${safeRoute}`;

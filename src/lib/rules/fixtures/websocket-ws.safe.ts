@@ -12,7 +12,8 @@ export const wss = new WebSocketServer({
     if (!origin || !ALLOWED_ORIGINS.has(origin)) {
       return done(false, 403, "Forbidden origin");
     }
-    const token = new URL(req.url ?? "", "https://localhost").searchParams.get("token") ?? undefined;
+    const token =
+      new URL(req.url ?? "", "https://localhost").searchParams.get("token") ?? undefined;
     return done(verifyJwtToken(token), 401, "Unauthorized");
   },
 });

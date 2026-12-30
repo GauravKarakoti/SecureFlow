@@ -16,7 +16,7 @@ describe("attenuated-chain-guard", () => {
           expiresAt: now + 30_000,
         },
       ],
-      { maxDepth: 4, nowMs: now }
+      { maxDepth: 4, nowMs: now },
     );
 
     expect(res.valid).toBe(true);
@@ -31,7 +31,7 @@ describe("attenuated-chain-guard", () => {
         { tokenId: "t1", scopes: ["findings:read"], expiresAt: now + 60_000 },
         { tokenId: "t2", scopes: ["findings:write"], expiresAt: now + 30_000 },
       ],
-      { nowMs: now }
+      { nowMs: now },
     );
     expect(scopeEsc).toMatchObject({ valid: false, reason: "SCOPE_ESCALATION", failedHopIndex: 1 });
 
@@ -40,7 +40,7 @@ describe("attenuated-chain-guard", () => {
         { tokenId: "t1", scopes: ["findings:read"], expiresAt: now + 30_000 },
         { tokenId: "t2", scopes: ["findings:read"], expiresAt: now + 90_000 },
       ],
-      { nowMs: now }
+      { nowMs: now },
     );
     expect(expEsc).toMatchObject({ valid: false, reason: "EXPIRY_ESCALATION", failedHopIndex: 1 });
 
@@ -49,7 +49,7 @@ describe("attenuated-chain-guard", () => {
         { tokenId: "t1", scopes: ["findings:read"], expiresAt: now + 60_000 },
         { tokenId: "t1", scopes: ["findings:read"], expiresAt: now + 50_000 },
       ],
-      { nowMs: now }
+      { nowMs: now },
     );
     expect(cycle).toMatchObject({ valid: false, reason: "CYCLE_DETECTED", failedHopIndex: 1 });
 
@@ -59,7 +59,7 @@ describe("attenuated-chain-guard", () => {
         { tokenId: "t2", scopes: ["findings:read"], expiresAt: now + 50_000 },
         { tokenId: "t3", scopes: ["findings:read"], expiresAt: now + 40_000 },
       ],
-      { maxDepth: 2, nowMs: now }
+      { maxDepth: 2, nowMs: now },
     );
     expect(depth).toMatchObject({ valid: false, reason: "DEPTH_EXCEEDED" });
 
@@ -68,7 +68,7 @@ describe("attenuated-chain-guard", () => {
         { tokenId: "t1", scopes: ["findings:read"], expiresAt: now + 60_000 },
         { tokenId: "t2", scopes: ["findings:read"], expiresAt: now + 50_000 },
       ],
-      { revokedTokenIds: ["t1"], nowMs: now }
+      { revokedTokenIds: ["t1"], nowMs: now },
     );
     expect(revoked).toMatchObject({ valid: false, reason: "ANCESTOR_REVOKED", failedHopIndex: 0 });
   });

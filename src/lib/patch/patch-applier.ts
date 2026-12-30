@@ -7,10 +7,7 @@
  */
 
 import { detectOverlappingHunks } from "./multi-hunk-verifier";
-import {
-  validatePatchTargetPath,
-  type PathGuardReason,
-} from "./transactional-patch-guard";
+import { validatePatchTargetPath, type PathGuardReason } from "./transactional-patch-guard";
 
 export interface DiffHunkLine {
   type: "context" | "add" | "remove";

@@ -44,6 +44,7 @@ import {
   stopWebhookDeliveryRecoveryScheduler,
   type GitHubHookDelivery,
 } from "./delivery-recovery";
+import { RedisClientLike } from "../github/webhook-dedup";
 
 const BASE_NOW = new Date("2026-12-25T12:00:00.000Z").getTime();
 
@@ -336,7 +337,7 @@ describe("Webhook Delivery Recovery (#3206)", () => {
           return next;
         }),
         expire: vi.fn(async () => 1),
-      };
+      } as unknown as RedisClientLike;
 
       const res = await recoverFailedWebhookDeliveries({
         appClient: { octokit: { request: mockRequest } },

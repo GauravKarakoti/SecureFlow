@@ -90,13 +90,9 @@ export function calculateSlaPriority(
   const breachStatus: SlaBreachStatus =
     ratio >= 1 ? "BREACHED" : ratio >= 0.75 ? "AT_RISK" : "ON_TRACK";
 
-  const statusBoost =
-    breachStatus === "BREACHED" ? 45 : breachStatus === "AT_RISK" ? 25 : 5;
+  const statusBoost = breachStatus === "BREACHED" ? 45 : breachStatus === "AT_RISK" ? 25 : 5;
   const agingBoost = Math.min(15, Math.round(ratio * 10));
-  const priorityScore = Math.min(
-    100,
-    SEVERITY_WEIGHT[input.severity] + statusBoost + agingBoost,
-  );
+  const priorityScore = Math.min(100, SEVERITY_WEIGHT[input.severity] + statusBoost + agingBoost);
 
   return {
     id: input.id,

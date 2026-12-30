@@ -41,7 +41,10 @@ export function createIntentReplayCache(options?: {
 }
 
 function normalizePath(p: string): string {
-  return p.replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "").trim();
+  return p
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .trim();
 }
 
 export function verifyScopeAttenuation(

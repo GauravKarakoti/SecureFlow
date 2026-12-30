@@ -33,9 +33,7 @@ export class WeightedTenantScheduler<T = unknown> {
   }
 
   dequeueNext(): WeightedJob<T> | null {
-    const activeTenants = this.tenantOrder.filter(
-      (t) => (this.queues.get(t)?.length ?? 0) > 0,
-    );
+    const activeTenants = this.tenantOrder.filter((t) => (this.queues.get(t)?.length ?? 0) > 0);
     if (activeTenants.length === 0) return null;
 
     // Bounded scan across DRR rounds so any positive-cost job is eventually dispatched

@@ -4,11 +4,7 @@
  */
 
 export type BulkTriageStatus =
-  | "OPEN"
-  | "IN_REVIEW"
-  | "RESOLVED"
-  | "FALSE_POSITIVE"
-  | "ACCEPTED_RISK";
+  "OPEN" | "IN_REVIEW" | "RESOLVED" | "FALSE_POSITIVE" | "ACCEPTED_RISK";
 
 export interface TriageCandidate {
   id: string;
@@ -58,8 +54,7 @@ export function validateBulkTriageTransition(input: {
   }
 
   const requiresReason =
-    input.targetStatus === "FALSE_POSITIVE" ||
-    input.targetStatus === "ACCEPTED_RISK";
+    input.targetStatus === "FALSE_POSITIVE" || input.targetStatus === "ACCEPTED_RISK";
 
   const hasHighOrCritical = input.selectedFindings.some((f) => {
     const sev = f.severity.toUpperCase();

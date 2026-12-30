@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  scoreRemediationEvents,
-  summarizeLeaderboardStandings,
-} from "./leaderboard-scorer";
+import { scoreRemediationEvents, summarizeLeaderboardStandings } from "./leaderboard-scorer";
 
 describe("leaderboard-scorer (#2868)", () => {
   it("weights severity + MTTR speed bonus and blocks reopen/close churn gaming", () => {

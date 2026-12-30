@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
-  "datasetVersion": "2026-12-29",
-  "updatedAt": "2026-12-29T16:31:15.394Z",
+  "datasetVersion": "2026-12-30",
+  "updatedAt": "2026-12-30T14:53:07.334Z",
   "source": "osv.dev",
   "sha256": "fb365f068fe22a7db0a707428c108efb4f7394a8b327b73a551ba0721a2ce695",
   "advisories": [
@@ -9,10 +9,7 @@
       "id": "GHSA-34p9-f4q3-c4r7",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2016-10931",
-        "RUSTSEC-2016-0001"
-      ],
+      "aliases": ["CVE-2016-10931", "RUSTSEC-2016-0001"],
       "severity": "HIGH",
       "summary": "Improper Certificate Validation in openssl",
       "ranges": [
@@ -33,9 +30,7 @@
       "id": "GHSA-3gxf-9r58-2ghg",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "RUSTSEC-2023-0022"
-      ],
+      "aliases": ["RUSTSEC-2023-0022"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509NameBuilder::build` returned object is not thread safe",
       "ranges": [
@@ -56,9 +51,7 @@
       "id": "GHSA-4fcv-w3qc-ppgg",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "RUSTSEC-2025-0022"
-      ],
+      "aliases": ["RUSTSEC-2025-0022"],
       "severity": "MEDIUM",
       "summary": "rust-openssl Use-After-Free in `Md::fetch` and `Cipher::fetch`",
       "ranges": [
@@ -79,9 +72,7 @@
       "id": "GHSA-6hcf-g6gr-hhcr",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "RUSTSEC-2023-0024"
-      ],
+      "aliases": ["RUSTSEC-2023-0024"],
       "severity": "HIGH",
       "summary": "`openssl` `X509Extension::new` and `X509Extension::new_nid` null pointer dereference",
       "ranges": [
@@ -102,10 +93,7 @@
       "id": "GHSA-8c75-8mhr-p7r9",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41678",
-        "RUSTSEC-2026-0463"
-      ],
+      "aliases": ["CVE-2026-41678", "RUSTSEC-2026-0463"],
       "severity": "HIGH",
       "summary": "rust-openssl has incorrect bounds assertion in aes key wrap",
       "ranges": [
@@ -126,9 +114,7 @@
       "id": "GHSA-9qwg-crg9-m2vc",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "RUSTSEC-2023-0023"
-      ],
+      "aliases": ["RUSTSEC-2023-0023"],
       "severity": "HIGH",
       "summary": "`openssl` `SubjectAlternativeName` and `ExtendedKeyUsage::other` allow arbitrary file read",
       "ranges": [
@@ -149,10 +135,7 @@
       "id": "GHSA-ghm9-cr32-g9qj",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41681",
-        "RUSTSEC-2026-0475"
-      ],
+      "aliases": ["CVE-2026-41681", "RUSTSEC-2026-0475"],
       "severity": "HIGH",
       "summary": "rust-openssl: rustMdCtxRef::digest_final() writes past caller buffer with no length check",
       "ranges": [
@@ -173,10 +156,7 @@
       "id": "GHSA-hppc-g8h3-xhp3",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41898",
-        "RUSTSEC-2026-0478"
-      ],
+      "aliases": ["CVE-2026-41898", "RUSTSEC-2026-0478"],
       "severity": "HIGH",
       "summary": "rust-openssl: Unchecked callback length in PSK/cookie trampolines leaks adjacent memory to peer",
       "ranges": [
@@ -197,10 +177,7 @@
       "id": "GHSA-phqj-4mhp-q6mq",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-45784",
-        "RUSTSEC-2026-0477"
-      ],
+      "aliases": ["CVE-2026-45784", "RUSTSEC-2026-0477"],
       "severity": "MEDIUM",
       "summary": "rust-openssl: Potential out-of-bounds write in `CipherCtxRef::cipher_update_inplace` for AES-KW-PAD ciphers",
       "ranges": [
@@ -221,10 +198,7 @@
       "id": "GHSA-pqf5-4pqq-29f5",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41676",
-        "RUSTSEC-2026-0473"
-      ],
+      "aliases": ["CVE-2026-41676", "RUSTSEC-2026-0473"],
       "severity": "HIGH",
       "summary": "rust-openssl: Deriver::derive and PkeyCtxRef::derive can overflow short buffers on OpenSSL 1.1.1",
       "ranges": [
@@ -245,9 +219,7 @@
       "id": "GHSA-q445-7m23-qrmw",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "RUSTSEC-2024-0357"
-      ],
+      "aliases": ["RUSTSEC-2024-0357"],
       "severity": "MEDIUM",
       "summary": "openssl's `MemBio::get_buf` has undefined behavior with empty buffers",
       "ranges": [
@@ -268,10 +240,7 @@
       "id": "GHSA-rpmj-rpgj-qmpm",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2025-24898",
-        "RUSTSEC-2025-0004"
-      ],
+      "aliases": ["CVE-2025-24898", "RUSTSEC-2025-0004"],
       "severity": "MEDIUM",
       "summary": "rust-openssl ssl::select_next_proto use after free",
       "ranges": [
@@ -292,10 +261,7 @@
       "id": "GHSA-xcf7-rvmh-g6q4",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2023-53159",
-        "RUSTSEC-2023-0044"
-      ],
+      "aliases": ["CVE-2023-53159", "RUSTSEC-2023-0044"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509VerifyParamRef::set_host` buffer over-read",
       "ranges": [
@@ -316,10 +282,7 @@
       "id": "GHSA-xjxc-vfw2-cg96",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2018-20997",
-        "RUSTSEC-2018-0010"
-      ],
+      "aliases": ["CVE-2018-20997", "RUSTSEC-2018-0010"],
       "severity": "CRITICAL",
       "summary": "Use after free in openssl",
       "ranges": [
@@ -340,10 +303,7 @@
       "id": "GHSA-xmgf-hq76-4vx2",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41677",
-        "RUSTSEC-2026-0479"
-      ],
+      "aliases": ["CVE-2026-41677", "RUSTSEC-2026-0479"],
       "severity": "LOW",
       "summary": "rust-opennssl has an Out-of-bounds read in PEM password callback when returning an oversized length",
       "ranges": [
@@ -364,10 +324,7 @@
       "id": "GHSA-xp3w-r5p5-63rr",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-42327",
-        "RUSTSEC-2026-0474"
-      ],
+      "aliases": ["CVE-2026-42327", "RUSTSEC-2026-0474"],
       "severity": "HIGH",
       "summary": "rust-openssl has undefined behavior in X509Ref::ocsp_responders for certificates with non-UTF-8 OCSP URLs",
       "ranges": [
@@ -388,9 +345,7 @@
       "id": "GHSA-xphf-cx8h-7q9g",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "RUSTSEC-2023-0072"
-      ],
+      "aliases": ["RUSTSEC-2023-0072"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509StoreRef::objects` is unsound",
       "ranges": [
@@ -411,10 +366,7 @@
       "id": "GHSA-xv59-967r-8726",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-44662",
-        "RUSTSEC-2026-0476"
-      ],
+      "aliases": ["CVE-2026-44662", "RUSTSEC-2026-0476"],
       "severity": "MEDIUM",
       "summary": "rust-openssl vulnerable to heap buffer overflow when encrypting with AES key-wrap-with-padding",
       "ranges": [
@@ -435,10 +387,7 @@
       "id": "RUSTSEC-2016-0001",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2016-10931",
-        "GHSA-34p9-f4q3-c4r7"
-      ],
+      "aliases": ["CVE-2016-10931", "GHSA-34p9-f4q3-c4r7"],
       "severity": "HIGH",
       "summary": "SSL/TLS MitM vulnerability due to insecure defaults",
       "ranges": [
@@ -459,10 +408,7 @@
       "id": "RUSTSEC-2018-0010",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2018-20997",
-        "GHSA-xjxc-vfw2-cg96"
-      ],
+      "aliases": ["CVE-2018-20997", "GHSA-xjxc-vfw2-cg96"],
       "severity": "CRITICAL",
       "summary": "Use after free in CMS Signing",
       "ranges": [
@@ -483,9 +429,7 @@
       "id": "RUSTSEC-2023-0022",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "GHSA-3gxf-9r58-2ghg"
-      ],
+      "aliases": ["GHSA-3gxf-9r58-2ghg"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509NameBuilder::build` returned object is not thread safe",
       "ranges": [
@@ -506,9 +450,7 @@
       "id": "RUSTSEC-2023-0023",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "GHSA-9qwg-crg9-m2vc"
-      ],
+      "aliases": ["GHSA-9qwg-crg9-m2vc"],
       "severity": "MEDIUM",
       "summary": "`openssl` `SubjectAlternativeName` and `ExtendedKeyUsage::other` allow arbitrary file read",
       "ranges": [
@@ -529,9 +471,7 @@
       "id": "RUSTSEC-2023-0024",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "GHSA-6hcf-g6gr-hhcr"
-      ],
+      "aliases": ["GHSA-6hcf-g6gr-hhcr"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509Extension::new` and `X509Extension::new_nid` null pointer dereference",
       "ranges": [
@@ -552,10 +492,7 @@
       "id": "RUSTSEC-2023-0044",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2023-53159",
-        "GHSA-xcf7-rvmh-g6q4"
-      ],
+      "aliases": ["CVE-2023-53159", "GHSA-xcf7-rvmh-g6q4"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509VerifyParamRef::set_host` buffer over-read",
       "ranges": [
@@ -576,9 +513,7 @@
       "id": "RUSTSEC-2023-0072",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "GHSA-xphf-cx8h-7q9g"
-      ],
+      "aliases": ["GHSA-xphf-cx8h-7q9g"],
       "severity": "MEDIUM",
       "summary": "`openssl` `X509StoreRef::objects` is unsound",
       "ranges": [
@@ -599,9 +534,7 @@
       "id": "RUSTSEC-2024-0006",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2024-0727"
-      ],
+      "aliases": ["CVE-2024-0727"],
       "severity": "MEDIUM",
       "summary": "PKCS12 parsing denial of service via rust-openssl",
       "ranges": [
@@ -622,9 +555,7 @@
       "id": "RUSTSEC-2024-0357",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "GHSA-q445-7m23-qrmw"
-      ],
+      "aliases": ["GHSA-q445-7m23-qrmw"],
       "severity": "MEDIUM",
       "summary": "`MemBio::get_buf` has undefined behavior with empty buffers",
       "ranges": [
@@ -645,10 +576,7 @@
       "id": "RUSTSEC-2025-0004",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2025-24898",
-        "GHSA-rpmj-rpgj-qmpm"
-      ],
+      "aliases": ["CVE-2025-24898", "GHSA-rpmj-rpgj-qmpm"],
       "severity": "MEDIUM",
       "summary": "ssl::select_next_proto use after free",
       "ranges": [
@@ -669,9 +597,7 @@
       "id": "RUSTSEC-2025-0022",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "GHSA-4fcv-w3qc-ppgg"
-      ],
+      "aliases": ["GHSA-4fcv-w3qc-ppgg"],
       "severity": "MEDIUM",
       "summary": "Use-After-Free in `Md::fetch` and `Cipher::fetch`",
       "ranges": [
@@ -692,10 +618,7 @@
       "id": "RUSTSEC-2026-0463",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41678",
-        "GHSA-8c75-8mhr-p7r9"
-      ],
+      "aliases": ["CVE-2026-41678", "GHSA-8c75-8mhr-p7r9"],
       "severity": "MEDIUM",
       "summary": "Out-of-bounds write in `aes::unwrap_key`",
       "ranges": [
@@ -716,10 +639,7 @@
       "id": "RUSTSEC-2026-0473",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41676",
-        "GHSA-pqf5-4pqq-29f5"
-      ],
+      "aliases": ["CVE-2026-41676", "GHSA-pqf5-4pqq-29f5"],
       "severity": "MEDIUM",
       "summary": "Buffer overflow in `Deriver::derive` and `PkeyCtxRef::derive` with OpenSSL 1.1.x",
       "ranges": [
@@ -740,10 +660,7 @@
       "id": "RUSTSEC-2026-0474",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-42327",
-        "GHSA-xp3w-r5p5-63rr"
-      ],
+      "aliases": ["CVE-2026-42327", "GHSA-xp3w-r5p5-63rr"],
       "severity": "MEDIUM",
       "summary": "`X509Ref::ocsp_responders` can produce a `&str` that is not valid UTF-8",
       "ranges": [
@@ -764,10 +681,7 @@
       "id": "RUSTSEC-2026-0475",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41681",
-        "GHSA-ghm9-cr32-g9qj"
-      ],
+      "aliases": ["CVE-2026-41681", "GHSA-ghm9-cr32-g9qj"],
       "severity": "MEDIUM",
       "summary": "Buffer overflow in `MdCtxRef::digest_final`",
       "ranges": [
@@ -788,10 +702,7 @@
       "id": "RUSTSEC-2026-0476",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-44662",
-        "GHSA-xv59-967r-8726"
-      ],
+      "aliases": ["CVE-2026-44662", "GHSA-xv59-967r-8726"],
       "severity": "MEDIUM",
       "summary": "Buffer overflow with AES key wrap with padding in `cipher_update`",
       "ranges": [
@@ -812,10 +723,7 @@
       "id": "RUSTSEC-2026-0477",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-45784",
-        "GHSA-phqj-4mhp-q6mq"
-      ],
+      "aliases": ["CVE-2026-45784", "GHSA-phqj-4mhp-q6mq"],
       "severity": "MEDIUM",
       "summary": "Buffer overflow with AES key wrap with padding in `cipher_update_inplace`",
       "ranges": [
@@ -836,10 +744,7 @@
       "id": "RUSTSEC-2026-0478",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41898",
-        "GHSA-hppc-g8h3-xhp3"
-      ],
+      "aliases": ["CVE-2026-41898", "GHSA-hppc-g8h3-xhp3"],
       "severity": "MEDIUM",
       "summary": "Unchecked callback lengths in PSK and cookie callbacks",
       "ranges": [
@@ -860,10 +765,7 @@
       "id": "RUSTSEC-2026-0479",
       "ecosystem": "crates.io",
       "packageName": "openssl",
-      "aliases": [
-        "CVE-2026-41677",
-        "GHSA-xmgf-hq76-4vx2"
-      ],
+      "aliases": ["CVE-2026-41677", "GHSA-xmgf-hq76-4vx2"],
       "severity": "MEDIUM",
       "summary": "Out-of-bounds read when a PEM password callback returns an oversized length",
       "ranges": [
@@ -884,10 +786,7 @@
       "id": "GHSA-3vm4-22fp-5rfm",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2020-29652",
-        "GO-2021-0227"
-      ],
+      "aliases": ["CVE-2020-29652", "GO-2021-0227"],
       "severity": "HIGH",
       "summary": "golang.org/x/crypto/ssh NULL Pointer Dereference vulnerability",
       "ranges": [
@@ -908,10 +807,7 @@
       "id": "GHSA-45gg-vh54-h5m9",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39828",
-        "GO-2026-5014"
-      ],
+      "aliases": ["CVE-2026-39828", "GO-2026-5014"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto vulnerable to invoking bypass of certificate restrictions",
       "ranges": [
@@ -932,11 +828,7 @@
       "id": "GHSA-45x7-px36-x8w8",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2023-48795",
-        "GO-2023-2402",
-        "PYSEC-2026-1758"
-      ],
+      "aliases": ["CVE-2023-48795", "GO-2023-2402", "PYSEC-2026-1758"],
       "severity": "MEDIUM",
       "summary": "Prefix Truncation Attack against ChaCha20-Poly1305 and Encrypt-then-MAC aka Terrapin",
       "ranges": [
@@ -957,10 +849,7 @@
       "id": "GHSA-5cgq-3rg8-m6cv",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-42508",
-        "GO-2026-5021"
-      ],
+      "aliases": ["CVE-2026-42508", "GO-2026-5021"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto vulnerable to auth bypass via unenforced @revoked status",
       "ranges": [
@@ -981,10 +870,7 @@
       "id": "GHSA-78mq-xcr3-xm33",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39835",
-        "GO-2026-5015"
-      ],
+      "aliases": ["CVE-2026-39835", "GO-2026-5015"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto is vulnerable to invoking server panic during CheckHostKey/Authenticate flow",
       "ranges": [
@@ -1005,10 +891,7 @@
       "id": "GHSA-89gr-r52h-f8rx",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39831",
-        "GO-2026-5019"
-      ],
+      "aliases": ["CVE-2026-39831", "GO-2026-5019"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto: FIDO/U2F security key physical presence check can be bypassed",
       "ranges": [
@@ -1029,10 +912,7 @@
       "id": "GHSA-8c26-wmh5-6g9v",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2022-27191",
-        "GO-2021-0356"
-      ],
+      "aliases": ["CVE-2022-27191", "GO-2021-0356"],
       "severity": "HIGH",
       "summary": "golang.org/x/crypto/ssh Denial of service via crafted Signer",
       "ranges": [
@@ -1053,10 +933,7 @@
       "id": "GHSA-9m57-25v3-79x9",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-46598",
-        "GO-2026-5033"
-      ],
+      "aliases": ["CVE-2026-46598", "GO-2026-5033"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto: Invoking pathological inputs can lead to client panic",
       "ranges": [
@@ -1077,11 +954,7 @@
       "id": "GHSA-cjjc-xp8v-855w",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "BIT-golang-2020-7919",
-        "CVE-2020-7919",
-        "GO-2022-0229"
-      ],
+      "aliases": ["BIT-golang-2020-7919", "CVE-2020-7919", "GO-2022-0229"],
       "severity": "HIGH",
       "summary": "Helm uses crypto package vulnerable to panic from malformed X.509 certificate",
       "ranges": [
@@ -1102,10 +975,7 @@
       "id": "GHSA-f5wc-c3c7-36mc",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39832",
-        "GO-2026-5006"
-      ],
+      "aliases": ["CVE-2026-39832", "GO-2026-5006"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto doesn't drop invoking agent constraints when forwarding keys",
       "ranges": [
@@ -1126,10 +996,7 @@
       "id": "GHSA-f6x5-jh6r-wrfv",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-47914",
-        "GO-2025-4135"
-      ],
+      "aliases": ["CVE-2025-47914", "GO-2025-4135"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto/ssh/agent vulnerable to panic if message is malformed due to out of bounds read",
       "ranges": [
@@ -1150,10 +1017,7 @@
       "id": "GHSA-ffhg-7mh4-33c4",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2020-9283",
-        "GO-2020-0012"
-      ],
+      "aliases": ["CVE-2020-9283", "GO-2020-0012"],
       "severity": "HIGH",
       "summary": "Improper Verification of Cryptographic Signature in golang.org/x/crypto",
       "ranges": [
@@ -1174,10 +1038,7 @@
       "id": "GHSA-gwc9-m7rh-j2ww",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2021-43565",
-        "GO-2022-0968"
-      ],
+      "aliases": ["CVE-2021-43565", "GO-2022-0968"],
       "severity": "HIGH",
       "summary": "x/crypto/ssh vulnerable to panic via malformed packets",
       "ranges": [
@@ -1198,10 +1059,7 @@
       "id": "GHSA-hcg3-q754-cr77",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-22869",
-        "GO-2025-3487"
-      ],
+      "aliases": ["CVE-2025-22869", "GO-2025-3487"],
       "severity": "HIGH",
       "summary": "golang.org/x/crypto Vulnerable to Denial of Service (DoS) via Slow or Incomplete Key Exchange",
       "ranges": [
@@ -1222,10 +1080,7 @@
       "id": "GHSA-j5w8-q4qc-rx2x",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-58181",
-        "GO-2025-4134"
-      ],
+      "aliases": ["CVE-2025-58181", "GO-2025-4134"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto/ssh allows an attacker to cause unbounded memory consumption",
       "ranges": [
@@ -1246,10 +1101,7 @@
       "id": "GHSA-jppx-rxg9-jmrx",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39833",
-        "GO-2026-5005"
-      ],
+      "aliases": ["CVE-2026-39833", "GO-2026-5005"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto doesn't enforce invoking key constraints",
       "ranges": [
@@ -1270,10 +1122,7 @@
       "id": "GHSA-q4h4-gmj2-qvw2",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-46597",
-        "GO-2026-5013"
-      ],
+      "aliases": ["CVE-2026-46597", "GO-2026-5013"],
       "severity": "HIGH",
       "summary": "golang.org/x/crypto: Invoking byte arithmetic causes underflow and panic",
       "ranges": [
@@ -1294,10 +1143,7 @@
       "id": "GHSA-qpw4-5x99-6vjp",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39827",
-        "GO-2026-5016"
-      ],
+      "aliases": ["CVE-2026-39827", "GO-2026-5016"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto: Invoking memory leak when rejecting channels can lead to DoS",
       "ranges": [
@@ -1318,10 +1164,7 @@
       "id": "GHSA-r5c5-pr8j-pfp7",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2019-11840",
-        "GO-2022-0209"
-      ],
+      "aliases": ["CVE-2019-11840", "GO-2022-0209"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/crypto/salsa20/salsa uses insufficiently random values",
       "ranges": [
@@ -1342,10 +1185,7 @@
       "id": "GHSA-rm3j-f69w-wqmq",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39834",
-        "GO-2026-5020"
-      ],
+      "aliases": ["CVE-2026-39834", "GO-2026-5020"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto vulnerable to infinite loop on large channel writes",
       "ranges": [
@@ -1366,10 +1206,7 @@
       "id": "GHSA-v778-237x-gjrc",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2024-45337",
-        "GO-2024-3321"
-      ],
+      "aliases": ["CVE-2024-45337", "GO-2024-3321"],
       "severity": "CRITICAL",
       "summary": "Misuse of ServerConfig.PublicKeyCallback may cause authorization bypass in golang.org/x/crypto",
       "ranges": [
@@ -1390,10 +1227,7 @@
       "id": "GHSA-vgwf-h737-ff37",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39830",
-        "GO-2026-5017"
-      ],
+      "aliases": ["CVE-2026-39830", "GO-2026-5017"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto: Invoking client can cause server deadlock on unexpected responses",
       "ranges": [
@@ -1414,10 +1248,7 @@
       "id": "GHSA-w879-237q-wc7r",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39829",
-        "GO-2026-5018"
-      ],
+      "aliases": ["CVE-2026-39829", "GO-2026-5018"],
       "severity": "HIGH",
       "summary": "golang.org/x/crypto: Invoking pathological RSA/DSA parameters may cause DoS",
       "ranges": [
@@ -1438,10 +1269,7 @@
       "id": "GHSA-x3jr-pf6g-c48f",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2019-11841",
-        "GO-2023-1992"
-      ],
+      "aliases": ["CVE-2019-11841", "GO-2023-1992"],
       "severity": "MEDIUM",
       "summary": "Golang/x/crypto message forgery vulnerability",
       "ranges": [
@@ -1462,10 +1290,7 @@
       "id": "GHSA-x527-x647-q7gg",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-46595",
-        "GO-2026-5023"
-      ],
+      "aliases": ["CVE-2026-46595", "GO-2026-5023"],
       "severity": "CRITICAL",
       "summary": "golang.org/x/crypto: Invoking VerifiedPublicKeyCallback permissions skip enforcement",
       "ranges": [
@@ -1486,10 +1311,7 @@
       "id": "GHSA-xhjq-w7xm-p8qj",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2017-3204",
-        "GO-2020-0013"
-      ],
+      "aliases": ["CVE-2017-3204", "GO-2020-0013"],
       "severity": "HIGH",
       "summary": "golang.org/x/crypto/ssh Man-in-the-Middle attack",
       "ranges": [
@@ -1510,10 +1332,7 @@
       "id": "GO-2020-0012",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2020-9283",
-        "GHSA-ffhg-7mh4-33c4"
-      ],
+      "aliases": ["CVE-2020-9283", "GHSA-ffhg-7mh4-33c4"],
       "severity": "MEDIUM",
       "summary": "Panic due to improper verification of cryptographic signatures in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1534,10 +1353,7 @@
       "id": "GO-2020-0013",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2017-3204",
-        "GHSA-xhjq-w7xm-p8qj"
-      ],
+      "aliases": ["CVE-2017-3204", "GHSA-xhjq-w7xm-p8qj"],
       "severity": "MEDIUM",
       "summary": "Man-in-the-middle attack in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1558,10 +1374,7 @@
       "id": "GO-2021-0227",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2020-29652",
-        "GHSA-3vm4-22fp-5rfm"
-      ],
+      "aliases": ["CVE-2020-29652", "GHSA-3vm4-22fp-5rfm"],
       "severity": "MEDIUM",
       "summary": "Panic on crafted authentication request message in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1582,10 +1395,7 @@
       "id": "GO-2021-0356",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2022-27191",
-        "GHSA-8c26-wmh5-6g9v"
-      ],
+      "aliases": ["CVE-2022-27191", "GHSA-8c26-wmh5-6g9v"],
       "severity": "MEDIUM",
       "summary": "Denial of service via crafted Signer in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1606,10 +1416,7 @@
       "id": "GO-2022-0209",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2019-11840",
-        "GHSA-r5c5-pr8j-pfp7"
-      ],
+      "aliases": ["CVE-2019-11840", "GHSA-r5c5-pr8j-pfp7"],
       "severity": "MEDIUM",
       "summary": "Insufficiently random values in golang.org/x/crypto/salsa20",
       "ranges": [
@@ -1630,11 +1437,7 @@
       "id": "GO-2022-0229",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "BIT-golang-2020-7919",
-        "CVE-2020-7919",
-        "GHSA-cjjc-xp8v-855w"
-      ],
+      "aliases": ["BIT-golang-2020-7919", "CVE-2020-7919", "GHSA-cjjc-xp8v-855w"],
       "severity": "MEDIUM",
       "summary": "Panic in certificate parsing in crypto/x509 and golang.org/x/crypto/cryptobyte",
       "ranges": [
@@ -1655,10 +1458,7 @@
       "id": "GO-2022-0968",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2021-43565",
-        "GHSA-gwc9-m7rh-j2ww"
-      ],
+      "aliases": ["CVE-2021-43565", "GHSA-gwc9-m7rh-j2ww"],
       "severity": "MEDIUM",
       "summary": "Panic on malformed packets in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1679,10 +1479,7 @@
       "id": "GO-2023-1992",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2019-11841",
-        "GHSA-x3jr-pf6g-c48f"
-      ],
+      "aliases": ["CVE-2019-11841", "GHSA-x3jr-pf6g-c48f"],
       "severity": "MEDIUM",
       "summary": "Misleading message verification in golang.org/x/crypto/openpgp/clearsign",
       "ranges": [
@@ -1703,11 +1500,7 @@
       "id": "GO-2023-2402",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2023-48795",
-        "GHSA-45x7-px36-x8w8",
-        "PYSEC-2026-1758"
-      ],
+      "aliases": ["CVE-2023-48795", "GHSA-45x7-px36-x8w8", "PYSEC-2026-1758"],
       "severity": "MEDIUM",
       "summary": "Man-in-the-middle attacker can compromise integrity of secure channel in golang.org/x/crypto",
       "ranges": [
@@ -1728,9 +1521,7 @@
       "id": "GO-2024-2961",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2022-30636"
-      ],
+      "aliases": ["CVE-2022-30636"],
       "severity": "MEDIUM",
       "summary": "Limited directory traversal vulnerability on Windows in golang.org/x/crypto",
       "ranges": [
@@ -1751,10 +1542,7 @@
       "id": "GO-2024-3321",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2024-45337",
-        "GHSA-v778-237x-gjrc"
-      ],
+      "aliases": ["CVE-2024-45337", "GHSA-v778-237x-gjrc"],
       "severity": "MEDIUM",
       "summary": "Misuse of connection.serverAuthenticate may cause authorization bypass in golang.org/x/crypto",
       "ranges": [
@@ -1775,10 +1563,7 @@
       "id": "GO-2025-3487",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-22869",
-        "GHSA-hcg3-q754-cr77"
-      ],
+      "aliases": ["CVE-2025-22869", "GHSA-hcg3-q754-cr77"],
       "severity": "MEDIUM",
       "summary": "Potential denial of service in golang.org/x/crypto",
       "ranges": [
@@ -1799,10 +1584,7 @@
       "id": "GO-2025-4116",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-47913",
-        "GHSA-56w8-48fp-6mgv"
-      ],
+      "aliases": ["CVE-2025-47913", "GHSA-56w8-48fp-6mgv"],
       "severity": "MEDIUM",
       "summary": "Potential denial of service in golang.org/x/crypto/ssh/agent",
       "ranges": [
@@ -1823,10 +1605,7 @@
       "id": "GO-2025-4134",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-58181",
-        "GHSA-j5w8-q4qc-rx2x"
-      ],
+      "aliases": ["CVE-2025-58181", "GHSA-j5w8-q4qc-rx2x"],
       "severity": "MEDIUM",
       "summary": "Unbounded memory consumption in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1847,10 +1626,7 @@
       "id": "GO-2025-4135",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2025-47914",
-        "GHSA-f6x5-jh6r-wrfv"
-      ],
+      "aliases": ["CVE-2025-47914", "GHSA-f6x5-jh6r-wrfv"],
       "severity": "MEDIUM",
       "summary": "Malformed constraint may cause denial of service in golang.org/x/crypto/ssh/agent",
       "ranges": [
@@ -1871,10 +1647,7 @@
       "id": "GO-2026-5005",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39833",
-        "GHSA-jppx-rxg9-jmrx"
-      ],
+      "aliases": ["CVE-2026-39833", "GHSA-jppx-rxg9-jmrx"],
       "severity": "MEDIUM",
       "summary": "Invoking key constraints not enforced in golang.org/x/crypto/ssh/agent",
       "ranges": [
@@ -1895,10 +1668,7 @@
       "id": "GO-2026-5006",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39832",
-        "GHSA-f5wc-c3c7-36mc"
-      ],
+      "aliases": ["CVE-2026-39832", "GHSA-f5wc-c3c7-36mc"],
       "severity": "MEDIUM",
       "summary": "Invoking agent constraints dropped when forwarding keys in golang.org/x/crypto/ssh/agent",
       "ranges": [
@@ -1919,10 +1689,7 @@
       "id": "GO-2026-5013",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-46597",
-        "GHSA-q4h4-gmj2-qvw2"
-      ],
+      "aliases": ["CVE-2026-46597", "GHSA-q4h4-gmj2-qvw2"],
       "severity": "MEDIUM",
       "summary": "Invoking byte arithmetic causes underflow and panic in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1943,10 +1710,7 @@
       "id": "GO-2026-5014",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39828",
-        "GHSA-45gg-vh54-h5m9"
-      ],
+      "aliases": ["CVE-2026-39828", "GHSA-45gg-vh54-h5m9"],
       "severity": "MEDIUM",
       "summary": "Invoking bypass of certificate restrictions in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1967,10 +1731,7 @@
       "id": "GO-2026-5015",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39835",
-        "GHSA-78mq-xcr3-xm33"
-      ],
+      "aliases": ["CVE-2026-39835", "GHSA-78mq-xcr3-xm33"],
       "severity": "MEDIUM",
       "summary": "Invoking server panic during CheckHostKey/Authenticate in golang.org/x/crypto/ssh",
       "ranges": [
@@ -1991,10 +1752,7 @@
       "id": "GO-2026-5016",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39827",
-        "GHSA-qpw4-5x99-6vjp"
-      ],
+      "aliases": ["CVE-2026-39827", "GHSA-qpw4-5x99-6vjp"],
       "severity": "MEDIUM",
       "summary": "Invoking memory leak when rejecting channels can lead to DoS in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2015,10 +1773,7 @@
       "id": "GO-2026-5017",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39830",
-        "GHSA-vgwf-h737-ff37"
-      ],
+      "aliases": ["CVE-2026-39830", "GHSA-vgwf-h737-ff37"],
       "severity": "MEDIUM",
       "summary": "Invoking client can cause server deadlock on unexpected responses in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2039,10 +1794,7 @@
       "id": "GO-2026-5018",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39829",
-        "GHSA-w879-237q-wc7r"
-      ],
+      "aliases": ["CVE-2026-39829", "GHSA-w879-237q-wc7r"],
       "severity": "MEDIUM",
       "summary": "Invoking pathological RSA/DSA parameters may cause DoS in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2063,10 +1815,7 @@
       "id": "GO-2026-5019",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39831",
-        "GHSA-89gr-r52h-f8rx"
-      ],
+      "aliases": ["CVE-2026-39831", "GHSA-89gr-r52h-f8rx"],
       "severity": "MEDIUM",
       "summary": "Invoking bypass of FIDO/U2F security keys physical interaction in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2087,10 +1836,7 @@
       "id": "GO-2026-5020",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-39834",
-        "GHSA-rm3j-f69w-wqmq"
-      ],
+      "aliases": ["CVE-2026-39834", "GHSA-rm3j-f69w-wqmq"],
       "severity": "MEDIUM",
       "summary": "Invoking infinite loop on large channel writes in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2111,10 +1857,7 @@
       "id": "GO-2026-5021",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-42508",
-        "GHSA-5cgq-3rg8-m6cv"
-      ],
+      "aliases": ["CVE-2026-42508", "GHSA-5cgq-3rg8-m6cv"],
       "severity": "MEDIUM",
       "summary": "Invoking auth bypass via unenforced @revoked status in golang.org/x/crypto/ssh/knownhosts",
       "ranges": [
@@ -2135,10 +1878,7 @@
       "id": "GO-2026-5023",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-46595",
-        "GHSA-x527-x647-q7gg"
-      ],
+      "aliases": ["CVE-2026-46595", "GHSA-x527-x647-q7gg"],
       "severity": "MEDIUM",
       "summary": "Invoking VerifiedPublicKeyCallback permissions skip enforcement in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2159,10 +1899,7 @@
       "id": "GO-2026-5033",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-46598",
-        "GHSA-9m57-25v3-79x9"
-      ],
+      "aliases": ["CVE-2026-46598", "GHSA-9m57-25v3-79x9"],
       "severity": "MEDIUM",
       "summary": "Invoking pathological inputs can lead to client panic in golang.org/x/crypto/ssh/agent",
       "ranges": [
@@ -2203,9 +1940,7 @@
       "id": "GO-2026-6303",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-56854"
-      ],
+      "aliases": ["CVE-2026-56854"],
       "severity": "MEDIUM",
       "summary": "Source-address critical option not enforced for non-public-key auth callbacks in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2226,9 +1961,7 @@
       "id": "GO-2026-6354",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-78662"
-      ],
+      "aliases": ["CVE-2026-78662"],
       "severity": "MEDIUM",
       "summary": "Prevent DoS on deadlocked undecided channel in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2249,9 +1982,7 @@
       "id": "GO-2026-6355",
       "ecosystem": "Go",
       "packageName": "golang.org/x/crypto",
-      "aliases": [
-        "CVE-2026-56855"
-      ],
+      "aliases": ["CVE-2026-56855"],
       "severity": "MEDIUM",
       "summary": "Prevent DoS on deadlocked established channel in golang.org/x/crypto/ssh",
       "ranges": [
@@ -2272,10 +2003,7 @@
       "id": "GHSA-2wp2-chmh-r934",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17142",
-        "GO-2022-0192"
-      ],
+      "aliases": ["CVE-2018-17142", "GO-2022-0192"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/html NULL Pointer Dereference vulnerability",
       "ranges": [
@@ -2296,10 +2024,7 @@
       "id": "GHSA-2wrh-6pvc-2jm9",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2023-3978",
-        "GO-2023-1988"
-      ],
+      "aliases": ["CVE-2023-3978", "GO-2023-1988"],
       "severity": "MEDIUM",
       "summary": "Improper rendering of text nodes in golang.org/x/net/html",
       "ranges": [
@@ -2320,12 +2045,7 @@
       "id": "GHSA-39qc-96h7-956f",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2019-9512",
-        "CVE-2019-9514",
-        "GHSA-hgr8-6h9x-f7q9",
-        "GO-2022-0536"
-      ],
+      "aliases": ["CVE-2019-9512", "CVE-2019-9514", "GHSA-hgr8-6h9x-f7q9", "GO-2022-0536"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/http vulnerable to a reset flood",
       "ranges": [
@@ -2346,11 +2066,7 @@
       "id": "GHSA-4374-p667-p6c8",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2023-39325",
-        "CVE-2023-39325",
-        "GO-2023-2102"
-      ],
+      "aliases": ["BIT-golang-2023-39325", "CVE-2023-39325", "GO-2023-2102"],
       "severity": "HIGH",
       "summary": "HTTP/2 rapid reset can cause excessive work in net/http",
       "ranges": [
@@ -2371,12 +2087,7 @@
       "id": "GHSA-4r78-hx75-jjj2",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17847",
-        "CVE-2018-17848",
-        "GHSA-mv93-wvcp-7m7r",
-        "GO-2022-0197"
-      ],
+      "aliases": ["CVE-2018-17847", "CVE-2018-17848", "GHSA-mv93-wvcp-7m7r", "GO-2022-0197"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/html has Improper Restriction of Operations within the Bounds of a Memory Buffer",
       "ranges": [
@@ -2397,11 +2108,7 @@
       "id": "GHSA-4v7x-pqxf-cx7m",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2023-45288",
-        "CVE-2023-45288",
-        "GO-2024-2687"
-      ],
+      "aliases": ["BIT-golang-2023-45288", "CVE-2023-45288", "GO-2024-2687"],
       "severity": "MEDIUM",
       "summary": "net/http, x/net/http2: close connections when receiving too many headers",
       "ranges": [
@@ -2422,10 +2129,7 @@
       "id": "GHSA-5cv4-jp36-h3mw",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-25680",
-        "GO-2026-5028"
-      ],
+      "aliases": ["CVE-2026-25680", "GO-2026-5028"],
       "severity": "MEDIUM",
       "summary": "Go Net HTML parser is vulnerable to denial of service",
       "ranges": [
@@ -2446,10 +2150,7 @@
       "id": "GHSA-5p4h-3377-7w67",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17075",
-        "GO-2021-0078"
-      ],
+      "aliases": ["CVE-2018-17075", "GO-2021-0078"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/html NULL Pointer Dereference vulnerability",
       "ranges": [
@@ -2470,11 +2171,7 @@
       "id": "GHSA-69cg-p879-7622",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2022-27664",
-        "CVE-2022-27664",
-        "GO-2022-0969"
-      ],
+      "aliases": ["BIT-golang-2022-27664", "CVE-2022-27664", "GO-2022-0969"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/http2 Denial of Service vulnerability",
       "ranges": [
@@ -2495,11 +2192,7 @@
       "id": "GHSA-83g2-8m93-v3w7",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2021-33194",
-        "CVE-2021-33194",
-        "GO-2021-0238"
-      ],
+      "aliases": ["BIT-golang-2021-33194", "CVE-2021-33194", "GO-2021-0238"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/html Infinite Loop vulnerability",
       "ranges": [
@@ -2520,10 +2213,7 @@
       "id": "GHSA-fcf9-6fv2-fc5v",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17143",
-        "GO-2022-0193"
-      ],
+      "aliases": ["CVE-2018-17143", "GO-2022-0193"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/html has Improper Restriction of Operations within the Bounds of a Memory Buffer",
       "ranges": [
@@ -2544,10 +2234,7 @@
       "id": "GHSA-fxg5-wq6x-vr4w",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2022-41721",
-        "GO-2023-1495"
-      ],
+      "aliases": ["CVE-2022-41721", "GO-2023-1495"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/http2/h2c vulnerable to request smuggling attack",
       "ranges": [
@@ -2568,11 +2255,7 @@
       "id": "GHSA-h86h-8ppg-mxmh",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2021-31525",
-        "CVE-2021-31525",
-        "GO-2022-0236"
-      ],
+      "aliases": ["BIT-golang-2021-31525", "CVE-2021-31525", "GO-2022-0236"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/net/http/httpguts vulnerable to Uncontrolled Recursion",
       "ranges": [
@@ -2593,12 +2276,7 @@
       "id": "GHSA-hgr8-6h9x-f7q9",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2019-9512",
-        "CVE-2019-9514",
-        "GHSA-39qc-96h7-956f",
-        "GO-2022-0536"
-      ],
+      "aliases": ["CVE-2019-9512", "CVE-2019-9514", "GHSA-39qc-96h7-956f", "GO-2022-0536"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/http vulnerable to ping floods",
       "ranges": [
@@ -2619,12 +2297,7 @@
       "id": "GHSA-mv93-wvcp-7m7r",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17847",
-        "CVE-2018-17848",
-        "GHSA-4r78-hx75-jjj2",
-        "GO-2022-0197"
-      ],
+      "aliases": ["CVE-2018-17847", "CVE-2018-17848", "GHSA-4r78-hx75-jjj2", "GO-2022-0197"],
       "severity": "HIGH",
       "summary": "golang.org/x/net/html Improper Validation of Array Index vulnerability",
       "ranges": [
@@ -2684,10 +2357,7 @@
       "id": "GHSA-qxp5-gwg8-xv66",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2025-22870",
-        "GO-2025-3503"
-      ],
+      "aliases": ["CVE-2025-22870", "GO-2025-3503"],
       "severity": "MEDIUM",
       "summary": "HTTP Proxy bypass using IPv6 Zone IDs in golang.org/x/net",
       "ranges": [
@@ -2708,10 +2378,7 @@
       "id": "GHSA-vfw5-hrgq-h5wf",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17846",
-        "GO-2020-0014"
-      ],
+      "aliases": ["CVE-2018-17846", "GO-2020-0014"],
       "severity": "HIGH",
       "summary": "x/net/html Vulnerable to DoS During HTML Parsing",
       "ranges": [
@@ -2732,10 +2399,7 @@
       "id": "GHSA-vvgc-356p-c3xw",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2025-22872",
-        "GO-2025-3595"
-      ],
+      "aliases": ["CVE-2025-22872", "GO-2025-3595"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/net vulnerable to Cross-site Scripting",
       "ranges": [
@@ -2756,11 +2420,7 @@
       "id": "GHSA-vvpx-j8f3-3w6h",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2022-41723",
-        "CVE-2022-41723",
-        "GO-2023-1571"
-      ],
+      "aliases": ["BIT-golang-2022-41723", "CVE-2022-41723", "GO-2023-1571"],
       "severity": "HIGH",
       "summary": "golang.org/x/net vulnerable to Uncontrolled Resource Consumption",
       "ranges": [
@@ -2781,11 +2441,7 @@
       "id": "GHSA-xrjj-mj9h-534m",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2022-41717",
-        "CVE-2022-41717",
-        "GO-2022-1144"
-      ],
+      "aliases": ["BIT-golang-2022-41717", "CVE-2022-41717", "GO-2022-1144"],
       "severity": "MEDIUM",
       "summary": "golang.org/x/net/http2 vulnerable to possible excessive memory growth",
       "ranges": [
@@ -2806,10 +2462,7 @@
       "id": "GO-2020-0014",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17846",
-        "GHSA-vfw5-hrgq-h5wf"
-      ],
+      "aliases": ["CVE-2018-17846", "GHSA-vfw5-hrgq-h5wf"],
       "severity": "MEDIUM",
       "summary": "Infinite loop due to improper handling of \"select\" tags in golang.org/x/net/html",
       "ranges": [
@@ -2830,10 +2483,7 @@
       "id": "GO-2021-0078",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17075",
-        "GHSA-5p4h-3377-7w67"
-      ],
+      "aliases": ["CVE-2018-17075", "GHSA-5p4h-3377-7w67"],
       "severity": "MEDIUM",
       "summary": "Panic when parsing malformed HTML in golang.org/x/net/html",
       "ranges": [
@@ -2854,11 +2504,7 @@
       "id": "GO-2021-0238",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2021-33194",
-        "CVE-2021-33194",
-        "GHSA-83g2-8m93-v3w7"
-      ],
+      "aliases": ["BIT-golang-2021-33194", "CVE-2021-33194", "GHSA-83g2-8m93-v3w7"],
       "severity": "MEDIUM",
       "summary": "Infinite loop when parsing inputs in golang.org/x/net/html",
       "ranges": [
@@ -2879,10 +2525,7 @@
       "id": "GO-2022-0192",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17142",
-        "GHSA-2wp2-chmh-r934"
-      ],
+      "aliases": ["CVE-2018-17142", "GHSA-2wp2-chmh-r934"],
       "severity": "MEDIUM",
       "summary": "Incorrect parsing of nested templates in golang.org/x/net/html",
       "ranges": [
@@ -2903,10 +2546,7 @@
       "id": "GO-2022-0193",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17143",
-        "GHSA-fcf9-6fv2-fc5v"
-      ],
+      "aliases": ["CVE-2018-17143", "GHSA-fcf9-6fv2-fc5v"],
       "severity": "MEDIUM",
       "summary": "Panic on unconsidered isindex and template combination in golang.org/x/net/html",
       "ranges": [
@@ -2927,12 +2567,7 @@
       "id": "GO-2022-0197",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2018-17847",
-        "CVE-2018-17848",
-        "GHSA-4r78-hx75-jjj2",
-        "GHSA-mv93-wvcp-7m7r"
-      ],
+      "aliases": ["CVE-2018-17847", "CVE-2018-17848", "GHSA-4r78-hx75-jjj2", "GHSA-mv93-wvcp-7m7r"],
       "severity": "MEDIUM",
       "summary": "Panic when parsing certain inputs in golang.org/x/net/html",
       "ranges": [
@@ -2953,11 +2588,7 @@
       "id": "GO-2022-0236",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2021-31525",
-        "CVE-2021-31525",
-        "GHSA-h86h-8ppg-mxmh"
-      ],
+      "aliases": ["BIT-golang-2021-31525", "CVE-2021-31525", "GHSA-h86h-8ppg-mxmh"],
       "severity": "MEDIUM",
       "summary": "Panic due to large headers in net/http and golang.org/x/net/http/httpguts",
       "ranges": [
@@ -2978,11 +2609,7 @@
       "id": "GO-2022-0288",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2021-44716",
-        "CVE-2021-44716",
-        "GHSA-vc3p-29h2-gpcp"
-      ],
+      "aliases": ["BIT-golang-2021-44716", "CVE-2021-44716", "GHSA-vc3p-29h2-gpcp"],
       "severity": "MEDIUM",
       "summary": "Unbounded memory growth in net/http and golang.org/x/net/http2",
       "ranges": [
@@ -3003,12 +2630,7 @@
       "id": "GO-2022-0536",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2019-9512",
-        "CVE-2019-9514",
-        "GHSA-39qc-96h7-956f",
-        "GHSA-hgr8-6h9x-f7q9"
-      ],
+      "aliases": ["CVE-2019-9512", "CVE-2019-9514", "GHSA-39qc-96h7-956f", "GHSA-hgr8-6h9x-f7q9"],
       "severity": "MEDIUM",
       "summary": "Reset flood in net/http and golang.org/x/net/http",
       "ranges": [
@@ -3029,11 +2651,7 @@
       "id": "GO-2022-0969",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2022-27664",
-        "CVE-2022-27664",
-        "GHSA-69cg-p879-7622"
-      ],
+      "aliases": ["BIT-golang-2022-27664", "CVE-2022-27664", "GHSA-69cg-p879-7622"],
       "severity": "MEDIUM",
       "summary": "Denial of service in net/http and golang.org/x/net/http2",
       "ranges": [
@@ -3054,11 +2672,7 @@
       "id": "GO-2022-1144",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2022-41717",
-        "CVE-2022-41717",
-        "GHSA-xrjj-mj9h-534m"
-      ],
+      "aliases": ["BIT-golang-2022-41717", "CVE-2022-41717", "GHSA-xrjj-mj9h-534m"],
       "severity": "MEDIUM",
       "summary": "Excessive memory growth in net/http and golang.org/x/net/http2",
       "ranges": [
@@ -3079,10 +2693,7 @@
       "id": "GO-2023-1495",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2022-41721",
-        "GHSA-fxg5-wq6x-vr4w"
-      ],
+      "aliases": ["CVE-2022-41721", "GHSA-fxg5-wq6x-vr4w"],
       "severity": "MEDIUM",
       "summary": "Request smuggling due to improper request handling in golang.org/x/net/http2/h2c",
       "ranges": [
@@ -3103,11 +2714,7 @@
       "id": "GO-2023-1571",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2022-41723",
-        "CVE-2022-41723",
-        "GHSA-vvpx-j8f3-3w6h"
-      ],
+      "aliases": ["BIT-golang-2022-41723", "CVE-2022-41723", "GHSA-vvpx-j8f3-3w6h"],
       "severity": "MEDIUM",
       "summary": "Denial of service via crafted HTTP/2 stream in net/http and golang.org/x/net",
       "ranges": [
@@ -3128,10 +2735,7 @@
       "id": "GO-2023-1988",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2023-3978",
-        "GHSA-2wrh-6pvc-2jm9"
-      ],
+      "aliases": ["CVE-2023-3978", "GHSA-2wrh-6pvc-2jm9"],
       "severity": "MEDIUM",
       "summary": "Improper rendering of text nodes in golang.org/x/net/html",
       "ranges": [
@@ -3152,11 +2756,7 @@
       "id": "GO-2023-2102",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2023-39325",
-        "CVE-2023-39325",
-        "GHSA-4374-p667-p6c8"
-      ],
+      "aliases": ["BIT-golang-2023-39325", "CVE-2023-39325", "GHSA-4374-p667-p6c8"],
       "severity": "MEDIUM",
       "summary": "HTTP/2 rapid reset can cause excessive work in net/http",
       "ranges": [
@@ -3177,11 +2777,7 @@
       "id": "GO-2024-2687",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2023-45288",
-        "CVE-2023-45288",
-        "GHSA-4v7x-pqxf-cx7m"
-      ],
+      "aliases": ["BIT-golang-2023-45288", "CVE-2023-45288", "GHSA-4v7x-pqxf-cx7m"],
       "severity": "MEDIUM",
       "summary": "HTTP/2 CONTINUATION flood in net/http",
       "ranges": [
@@ -3202,10 +2798,7 @@
       "id": "GO-2024-3333",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2024-45338",
-        "GHSA-w32m-9786-jp63"
-      ],
+      "aliases": ["CVE-2024-45338", "GHSA-w32m-9786-jp63"],
       "severity": "MEDIUM",
       "summary": "Non-linear parsing of case-insensitive content in golang.org/x/net/html",
       "ranges": [
@@ -3226,10 +2819,7 @@
       "id": "GO-2025-3503",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2025-22870",
-        "GHSA-qxp5-gwg8-xv66"
-      ],
+      "aliases": ["CVE-2025-22870", "GHSA-qxp5-gwg8-xv66"],
       "severity": "MEDIUM",
       "summary": "HTTP Proxy bypass using IPv6 Zone IDs in golang.org/x/net",
       "ranges": [
@@ -3250,10 +2840,7 @@
       "id": "GO-2025-3595",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2025-22872",
-        "GHSA-vvgc-356p-c3xw"
-      ],
+      "aliases": ["CVE-2025-22872", "GHSA-vvgc-356p-c3xw"],
       "severity": "MEDIUM",
       "summary": "Incorrect Neutralization of Input During Web Page Generation in x/net in golang.org/x/net",
       "ranges": [
@@ -3274,10 +2861,7 @@
       "id": "GO-2026-4440",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2025-47911",
-        "GHSA-w4gw-w5jq-g9jh"
-      ],
+      "aliases": ["CVE-2025-47911", "GHSA-w4gw-w5jq-g9jh"],
       "severity": "MEDIUM",
       "summary": "Quadratic parsing complexity in golang.org/x/net/html",
       "ranges": [
@@ -3298,9 +2882,7 @@
       "id": "GO-2026-4441",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2025-58190"
-      ],
+      "aliases": ["CVE-2025-58190"],
       "severity": "MEDIUM",
       "summary": "Infinite parsing loop in golang.org/x/net",
       "ranges": [
@@ -3321,9 +2903,7 @@
       "id": "GO-2026-4559",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-27141"
-      ],
+      "aliases": ["CVE-2026-27141"],
       "severity": "MEDIUM",
       "summary": "Sending certain HTTP/2 frames can cause a server to panic in golang.org/x/net",
       "ranges": [
@@ -3344,10 +2924,7 @@
       "id": "GO-2026-4918",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-33814",
-        "CVE-2026-33814"
-      ],
+      "aliases": ["BIT-golang-2026-33814", "CVE-2026-33814"],
       "severity": "MEDIUM",
       "summary": "Infinite loop in HTTP/2 transport when given bad SETTINGS_MAX_FRAME_SIZE in net/http/internal/http2 in golang.org/x/net",
       "ranges": [
@@ -3368,9 +2945,7 @@
       "id": "GO-2026-5025",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-42506"
-      ],
+      "aliases": ["CVE-2026-42506"],
       "severity": "MEDIUM",
       "summary": "Invoking incorrect handling of namespaced elements in foreign content in golang.org/x/net/html",
       "ranges": [
@@ -3391,9 +2966,7 @@
       "id": "GO-2026-5026",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-39821"
-      ],
+      "aliases": ["CVE-2026-39821"],
       "severity": "MEDIUM",
       "summary": "Invoking failure to reject ASCII-only Punycode-encoded labels in golang.org/x/net/idna",
       "ranges": [
@@ -3414,9 +2987,7 @@
       "id": "GO-2026-5027",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-42502"
-      ],
+      "aliases": ["CVE-2026-42502"],
       "severity": "MEDIUM",
       "summary": "Invoking incorrect handling of HTML elements in foreign content in golang.org/x/net/html",
       "ranges": [
@@ -3437,10 +3008,7 @@
       "id": "GO-2026-5028",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-25680",
-        "GHSA-5cv4-jp36-h3mw"
-      ],
+      "aliases": ["CVE-2026-25680", "GHSA-5cv4-jp36-h3mw"],
       "severity": "MEDIUM",
       "summary": "Invoking denial of service when parsing arbitrary HTML in golang.org/x/net/html",
       "ranges": [
@@ -3461,9 +3029,7 @@
       "id": "GO-2026-5029",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-25681"
-      ],
+      "aliases": ["CVE-2026-25681"],
       "severity": "MEDIUM",
       "summary": "Invoking incorrect handling of character references in DOCTYPE nodes in golang.org/x/net/html",
       "ranges": [
@@ -3484,9 +3050,7 @@
       "id": "GO-2026-5030",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-27136"
-      ],
+      "aliases": ["CVE-2026-27136"],
       "severity": "MEDIUM",
       "summary": "Invoking duplicate attributes can cause XSS in golang.org/x/net/html",
       "ranges": [
@@ -3507,10 +3071,7 @@
       "id": "GO-2026-5942",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-46600",
-        "CVE-2026-46600"
-      ],
+      "aliases": ["BIT-golang-2026-46600", "CVE-2026-46600"],
       "severity": "MEDIUM",
       "summary": "Parsing an invalid SVCB or HTTPS RR can panic in golang.org/x/net/dns/dnsmessage",
       "ranges": [
@@ -3531,10 +3092,7 @@
       "id": "GO-2026-6603",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-78659",
-        "CVE-2026-78659"
-      ],
+      "aliases": ["BIT-golang-2026-78659", "CVE-2026-78659"],
       "severity": "MEDIUM",
       "summary": "HTTP/2 server memory exhaustion due to Trailer headers in net/http",
       "ranges": [
@@ -3555,10 +3113,7 @@
       "id": "GO-2026-6610",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-78660",
-        "CVE-2026-78660"
-      ],
+      "aliases": ["BIT-golang-2026-78660", "CVE-2026-78660"],
       "severity": "MEDIUM",
       "summary": "HTTP/2 transport accepts malformed framing-related headers in net/http",
       "ranges": [
@@ -3579,10 +3134,7 @@
       "id": "GO-2026-6611",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-78669",
-        "CVE-2026-78669"
-      ],
+      "aliases": ["BIT-golang-2026-78669", "CVE-2026-78669"],
       "severity": "MEDIUM",
       "summary": "Excessive CPU consumption from repeated initial window changes in net/http",
       "ranges": [
@@ -3603,10 +3155,7 @@
       "id": "GO-2026-6612",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-78663",
-        "CVE-2026-78663"
-      ],
+      "aliases": ["BIT-golang-2026-78663", "CVE-2026-78663"],
       "severity": "MEDIUM",
       "summary": "Double flow control refund on HTTP/2 server streams in net/http",
       "ranges": [
@@ -3627,10 +3176,7 @@
       "id": "GO-2026-6617",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-97032",
-        "CVE-2026-97032"
-      ],
+      "aliases": ["BIT-golang-2026-97032", "CVE-2026-97032"],
       "severity": "MEDIUM",
       "summary": "HTTP/2 server crash due to HPACK encoder race in net/http",
       "ranges": [
@@ -3651,10 +3197,7 @@
       "id": "GO-2026-6860",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-78661",
-        "GHSA-75pg-wvh3-34jr"
-      ],
+      "aliases": ["CVE-2026-78661", "GHSA-75pg-wvh3-34jr"],
       "severity": "MEDIUM",
       "summary": "Avoid quadratic complexity when coalescing text nodes in html in golang.org/x/net",
       "ranges": [
@@ -3675,9 +3218,7 @@
       "id": "GO-2026-6866",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "CVE-2026-97045"
-      ],
+      "aliases": ["CVE-2026-97045"],
       "severity": "MEDIUM",
       "summary": "Check all ancestor namespace transitions when rendering raw text in html in golang.org/x/net",
       "ranges": [
@@ -3698,10 +3239,7 @@
       "id": "GO-2026-7051",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-97044",
-        "CVE-2026-97044"
-      ],
+      "aliases": ["BIT-golang-2026-97044", "CVE-2026-97044"],
       "severity": "MEDIUM",
       "summary": "Excessive CPU consumption in IDNA processing in net/http",
       "ranges": [
@@ -3722,10 +3260,7 @@
       "id": "GO-2026-7052",
       "ecosystem": "Go",
       "packageName": "golang.org/x/net",
-      "aliases": [
-        "BIT-golang-2026-97047",
-        "CVE-2026-97047"
-      ],
+      "aliases": ["BIT-golang-2026-97047", "CVE-2026-97047"],
       "severity": "MEDIUM",
       "summary": "Excessive CPU usage in ReverseProxy when forwarding many trailers in net/http/httputil",
       "ranges": [
@@ -3746,9 +3281,7 @@
       "id": "GHSA-3pxv-7cmr-fjr4",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2026-34480"
-      ],
+      "aliases": ["CVE-2026-34480"],
       "severity": "MEDIUM",
       "summary": "Apache Log4j Core: Silent log event loss in XmlLayout due to unescaped XML 1.0 forbidden characters",
       "ranges": [
@@ -3769,9 +3302,7 @@
       "id": "GHSA-445c-vh5m-36rj",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2026-34478"
-      ],
+      "aliases": ["CVE-2026-34478"],
       "severity": "MEDIUM",
       "summary": "Apache Log4j Core: log injection in `Rfc5424Layout` due to silent configuration incompatibility",
       "ranges": [
@@ -3792,9 +3323,7 @@
       "id": "GHSA-6hg6-v5c8-fphq",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2026-34477"
-      ],
+      "aliases": ["CVE-2026-34477"],
       "severity": "MEDIUM",
       "summary": "Apache Log4j Core: `verifyHostName` attribute silently ignored in TLS configuration",
       "ranges": [
@@ -3815,9 +3344,7 @@
       "id": "GHSA-7rjr-3q55-vv33",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2021-45046"
-      ],
+      "aliases": ["CVE-2021-45046"],
       "severity": "CRITICAL",
       "summary": "Incomplete fix for Apache Log4j vulnerability",
       "ranges": [
@@ -3838,9 +3365,7 @@
       "id": "GHSA-8489-44mv-ggj8",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2021-44832"
-      ],
+      "aliases": ["CVE-2021-44832"],
       "severity": "MEDIUM",
       "summary": "Improper Input Validation and Injection in Apache Log4j2",
       "ranges": [
@@ -3861,9 +3386,7 @@
       "id": "GHSA-fxph-q3j8-mv87",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2017-5645"
-      ],
+      "aliases": ["CVE-2017-5645"],
       "severity": "CRITICAL",
       "summary": "Deserialization of Untrusted Data in Log4j",
       "ranges": [
@@ -3884,9 +3407,7 @@
       "id": "GHSA-h383-gmxw-35v2",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2026-34479"
-      ],
+      "aliases": ["CVE-2026-34479"],
       "severity": "MEDIUM",
       "summary": "Apache Log4j 1 to Log4j 2 bridge: silent log event loss in Log4j1XmlLayout due to unescaped XML 1.0 forbidden characters",
       "ranges": [
@@ -3907,9 +3428,7 @@
       "id": "GHSA-jfh8-c2jp-5v3q",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2021-44228"
-      ],
+      "aliases": ["CVE-2021-44228"],
       "severity": "CRITICAL",
       "summary": "Remote code injection in Log4j",
       "ranges": [
@@ -3930,9 +3449,7 @@
       "id": "GHSA-p6xc-xr62-6r2g",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2021-45105"
-      ],
+      "aliases": ["CVE-2021-45105"],
       "severity": "HIGH",
       "summary": "Apache Log4j2 vulnerable to Improper Input Validation and Uncontrolled Recursion",
       "ranges": [
@@ -3953,9 +3470,7 @@
       "id": "GHSA-vc5p-v9hr-52mj",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2025-68161"
-      ],
+      "aliases": ["CVE-2025-68161"],
       "severity": "MEDIUM",
       "summary": "Apache Log4j does not verify the TLS hostname in its Socket Appender",
       "ranges": [
@@ -3976,9 +3491,7 @@
       "id": "GHSA-vp98-w2p3-mv35",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2023-26464"
-      ],
+      "aliases": ["CVE-2023-26464"],
       "severity": "HIGH",
       "summary": "Apache Log4j 1.x (EOL) allows Denial of Service (DoS)",
       "ranges": [
@@ -3999,9 +3512,7 @@
       "id": "GHSA-vwqq-5vrc-xw9h",
       "ecosystem": "Maven",
       "packageName": "org.apache.logging.log4j:log4j-core",
-      "aliases": [
-        "CVE-2020-9488"
-      ],
+      "aliases": ["CVE-2020-9488"],
       "severity": "LOW",
       "summary": "Improper validation of certificate with host mismatch in Apache Log4j SMTP appender",
       "ranges": [
@@ -4022,9 +3533,7 @@
       "id": "GHSA-26pv-57r2-4g6r",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-144616"
-      ],
+      "aliases": ["CVE-2026-144616"],
       "severity": "MEDIUM",
       "summary": "Axios: allowAbsoluteUrls bypass can redirect requests from a slash-only baseURL",
       "ranges": [
@@ -4045,9 +3554,7 @@
       "id": "GHSA-35jp-ww65-95wh",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44494"
-      ],
+      "aliases": ["CVE-2026-44494"],
       "severity": "HIGH",
       "summary": "axios Vulnerable to Full Man-in-the-Middle via Prototype Pollution Gadget in `config.proxy`",
       "ranges": [
@@ -4068,9 +3575,7 @@
       "id": "GHSA-3g43-6gmg-66jw",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44495"
-      ],
+      "aliases": ["CVE-2026-44495"],
       "severity": "HIGH",
       "summary": "axios Vulnerable to Credential Theft and Response Hijacking via Prototype Pollution Gadget in Config Merge",
       "ranges": [
@@ -4091,9 +3596,7 @@
       "id": "GHSA-3p68-rc4w-qgx5",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2025-62718"
-      ],
+      "aliases": ["CVE-2025-62718"],
       "severity": "MEDIUM",
       "summary": "Axios has a NO_PROXY Hostname Normalization Bypass that Leads to SSRF",
       "ranges": [
@@ -4114,9 +3617,7 @@
       "id": "GHSA-3pq3-5fj3-cg6v",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101898"
-      ],
+      "aliases": ["CVE-2026-101898"],
       "severity": "HIGH",
       "summary": "Axios: HTTP/2 adapter bypasses configured DNS lookup and proxy controls",
       "ranges": [
@@ -4137,9 +3638,7 @@
       "id": "GHSA-3w6x-2g7m-8v23",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42044"
-      ],
+      "aliases": ["CVE-2026-42044"],
       "severity": "MEDIUM",
       "summary": "Axios: Invisible JSON Response Tampering via Prototype Pollution Gadget in `parseReviver`",
       "ranges": [
@@ -4160,9 +3659,7 @@
       "id": "GHSA-42h9-826w-cgv3",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67313"
-      ],
+      "aliases": ["CVE-2026-67313"],
       "severity": "MEDIUM",
       "summary": "Axios: Excessive recursion in formDataToJSON can cause denial of service",
       "ranges": [
@@ -4183,9 +3680,7 @@
       "id": "GHSA-42xw-2xvc-qx8m",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2019-10742"
-      ],
+      "aliases": ["CVE-2019-10742"],
       "severity": "HIGH",
       "summary": "Denial of Service in axios",
       "ranges": [
@@ -4206,9 +3701,7 @@
       "id": "GHSA-43fc-jf86-j433",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-25639"
-      ],
+      "aliases": ["CVE-2026-25639"],
       "severity": "HIGH",
       "summary": "Axios is Vulnerable to Denial of Service via __proto__ Key in mergeConfig",
       "ranges": [
@@ -4229,9 +3722,7 @@
       "id": "GHSA-445q-vr5w-6q77",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42037"
-      ],
+      "aliases": ["CVE-2026-42037"],
       "severity": "MEDIUM",
       "summary": "Axios: CRLF Injection in multipart/form-data body via unsanitized blob.type in formDataToStream",
       "ranges": [
@@ -4252,9 +3743,7 @@
       "id": "GHSA-44g4-m2mj-wpvx",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101899"
-      ],
+      "aliases": ["CVE-2026-101899"],
       "severity": "MEDIUM",
       "summary": "Axios: CIDR-form NO_PROXY entries are ignored, causing proxy exclusion bypass for internal IP ranges",
       "ranges": [
@@ -4275,9 +3764,7 @@
       "id": "GHSA-4hjh-wcwx-xvwj",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2025-58754"
-      ],
+      "aliases": ["CVE-2025-58754"],
       "severity": "HIGH",
       "summary": "Axios is vulnerable to DoS attack through lack of data size check",
       "ranges": [
@@ -4298,9 +3785,7 @@
       "id": "GHSA-4hqw-qxg8-jxx2",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101900"
-      ],
+      "aliases": ["CVE-2026-101900"],
       "severity": "MEDIUM",
       "summary": "Axios: Fetch Adapter Header Injection via Inherited FormData getHeaders",
       "ranges": [
@@ -4321,9 +3806,7 @@
       "id": "GHSA-4w2v-q235-vp99",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2020-28168"
-      ],
+      "aliases": ["CVE-2020-28168"],
       "severity": "MEDIUM",
       "summary": "Axios vulnerable to Server-Side Request Forgery",
       "ranges": [
@@ -4344,9 +3827,7 @@
       "id": "GHSA-542g-h47m-68v8",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101901"
-      ],
+      "aliases": ["CVE-2026-101901"],
       "severity": "HIGH",
       "summary": "Axios: Denial of Service via Unhandled 'error' Event in HTTP/2 ClientHttp2Session Initialization",
       "ranges": [
@@ -4367,9 +3848,7 @@
       "id": "GHSA-5c9x-8gcm-mpgx",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42034"
-      ],
+      "aliases": ["CVE-2026-42034"],
       "severity": "MEDIUM",
       "summary": "Axios' HTTP adapter-streamed uploads bypass maxBodyLength when maxRedirects: 0",
       "ranges": [
@@ -4390,9 +3869,7 @@
       "id": "GHSA-62hf-57xw-28j9",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42039"
-      ],
+      "aliases": ["CVE-2026-42039"],
       "severity": "MEDIUM",
       "summary": "Axios: unbounded recursion in toFormData causes DoS via deeply nested request data",
       "ranges": [
@@ -4413,9 +3890,7 @@
       "id": "GHSA-654m-c8p4-x5fp",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44489"
-      ],
+      "aliases": ["CVE-2026-44489"],
       "severity": "LOW",
       "summary": "Axios has a Patch Bypass: Proxy-Authorization Header Injection via Prototype Pollution — Incomplete Null-Prototype Fix",
       "ranges": [
@@ -4436,9 +3911,7 @@
       "id": "GHSA-6746-99mh-37fc",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-139876"
-      ],
+      "aliases": ["CVE-2026-139876"],
       "severity": "HIGH",
       "summary": "axios: Prototype-polluted unsubscribe causes an uncaught exception in fetch signal cleanup",
       "ranges": [
@@ -4459,9 +3932,7 @@
       "id": "GHSA-6chq-wfr3-2hj9",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42035"
-      ],
+      "aliases": ["CVE-2026-42035"],
       "severity": "HIGH",
       "summary": "Axios: Header Injection via Prototype Pollution",
       "ranges": [
@@ -4482,9 +3953,7 @@
       "id": "GHSA-777c-7fjr-54vf",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44488"
-      ],
+      "aliases": ["CVE-2026-44488"],
       "severity": "HIGH",
       "summary": "Allocation of Resources Without Limits or Throttling in Axios",
       "ranges": [
@@ -4505,9 +3974,7 @@
       "id": "GHSA-7q8q-rj6j-mhjq",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67319"
-      ],
+      "aliases": ["CVE-2026-67319"],
       "severity": "MEDIUM",
       "summary": "Axios: Nested axios option objects can consume polluted prototype values",
       "ranges": [
@@ -4528,9 +3995,7 @@
       "id": "GHSA-898c-q2cr-xwhg",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44490"
-      ],
+      "aliases": ["CVE-2026-44490"],
       "severity": "MEDIUM",
       "summary": "axios has DoS & Header Injection via Prototype Pollution Read-Side Gadgets in axios merge functions",
       "ranges": [
@@ -4551,9 +4016,7 @@
       "id": "GHSA-8hc4-vh64-cxmj",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2024-39338"
-      ],
+      "aliases": ["CVE-2024-39338"],
       "severity": "HIGH",
       "summary": "Server-Side Request Forgery in axios",
       "ranges": [
@@ -4574,9 +4037,7 @@
       "id": "GHSA-9fr6-4gfg-395g",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101902"
-      ],
+      "aliases": ["CVE-2026-101902"],
       "severity": "MEDIUM",
       "summary": "Axios: Prototype-Pollution Gadget in the Default Instance Allows Inherited Object.prototype.method to Override HTTP Method",
       "ranges": [
@@ -4597,9 +4058,7 @@
       "id": "GHSA-c29m-xwm3-cm6r",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101903"
-      ],
+      "aliases": ["CVE-2026-101903"],
       "severity": "HIGH",
       "summary": "Axios: ReDoS in fromDataURI data: URL parser freezes the Node event loop (DoS)",
       "ranges": [
@@ -4620,9 +4079,7 @@
       "id": "GHSA-cph5-m8f7-6c5x",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2021-3749"
-      ],
+      "aliases": ["CVE-2021-3749"],
       "severity": "HIGH",
       "summary": "axios Inefficient Regular Expression Complexity vulnerability",
       "ranges": [
@@ -4643,9 +4100,7 @@
       "id": "GHSA-f4gw-2p7v-4548",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67315"
-      ],
+      "aliases": ["CVE-2026-67315"],
       "severity": "MEDIUM",
       "summary": "Axios: NO_PROXY bypass for 0.0.0.0 local addresses in axios",
       "ranges": [
@@ -4666,9 +4121,7 @@
       "id": "GHSA-fvcv-3m26-pcqx",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-40175"
-      ],
+      "aliases": ["CVE-2026-40175"],
       "severity": "MEDIUM",
       "summary": "Axios has Unrestricted Cloud Metadata Exfiltration via Header Injection Chain",
       "ranges": [
@@ -4689,9 +4142,7 @@
       "id": "GHSA-gcfj-64vw-6mp9",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67320"
-      ],
+      "aliases": ["CVE-2026-67320"],
       "severity": "HIGH",
       "summary": "Axios Node HTTP adapter can use an inherited proxy after interceptor config cloning",
       "ranges": [
@@ -4712,9 +4163,7 @@
       "id": "GHSA-hcpx-6fm6-wx23",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67321"
-      ],
+      "aliases": ["CVE-2026-67321"],
       "severity": "MEDIUM",
       "summary": "Axios form serializer maxDepth bypass via {} metatoken",
       "ranges": [
@@ -4735,9 +4184,7 @@
       "id": "GHSA-hfxv-24rg-xrqf",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44496"
-      ],
+      "aliases": ["CVE-2026-44496"],
       "severity": "HIGH",
       "summary": "Axios: Regular Expression Denial of Service (ReDoS) via Cookie Name Injection",
       "ranges": [
@@ -4758,9 +4205,7 @@
       "id": "GHSA-j5f8-grm9-p9fc",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44486"
-      ],
+      "aliases": ["CVE-2026-44486"],
       "severity": "HIGH",
       "summary": "Axios: Proxy-Authorization header leaks to redirect target when proxy is re-evaluated to direct connection",
       "ranges": [
@@ -4781,9 +4226,7 @@
       "id": "GHSA-j8rh-479h-cp32",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101904"
-      ],
+      "aliases": ["CVE-2026-101904"],
       "severity": "MEDIUM",
       "summary": "Axios: Header Injection via Inherited headers After Minimal Interceptor",
       "ranges": [
@@ -4804,9 +4247,7 @@
       "id": "GHSA-jqh4-m9w3-8hp9",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67317"
-      ],
+      "aliases": ["CVE-2026-67317"],
       "severity": "MEDIUM",
       "summary": "Axios: Fetch adapter `ReadableStream` uploads bypass `maxBodyLength`",
       "ranges": [
@@ -4827,9 +4268,7 @@
       "id": "GHSA-jr5f-v2jv-69x6",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2025-27152"
-      ],
+      "aliases": ["CVE-2025-27152"],
       "severity": "HIGH",
       "summary": "axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL",
       "ranges": [
@@ -4850,9 +4289,7 @@
       "id": "GHSA-m7pr-hjqh-92cm",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42038"
-      ],
+      "aliases": ["CVE-2026-42038"],
       "severity": "MEDIUM",
       "summary": "Axios: no_proxy bypass via IP alias allows SSRF",
       "ranges": [
@@ -4873,9 +4310,7 @@
       "id": "GHSA-m8m8-qj5v-23w3",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101905"
-      ],
+      "aliases": ["CVE-2026-101905"],
       "severity": "HIGH",
       "summary": "Axios: Node HTTP adapter prototype-pollution gadget allows request socket hijack via inherited createConnection",
       "ranges": [
@@ -4896,9 +4331,7 @@
       "id": "GHSA-mghh-pgcx-3jjj",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101906"
-      ],
+      "aliases": ["CVE-2026-101906"],
       "severity": "HIGH",
       "summary": "Axios: ReDoS (O(N²)) in shouldBypassProxy host normalization, reachable via untrusted redirect Location",
       "ranges": [
@@ -4919,9 +4352,7 @@
       "id": "GHSA-mmx7-hfxf-jppx",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67316"
-      ],
+      "aliases": ["CVE-2026-67316"],
       "severity": "MEDIUM",
       "summary": "Axios: Prototype pollution gadgets can alter axios request construction",
       "ranges": [
@@ -4942,9 +4373,7 @@
       "id": "GHSA-mwf2-3pr3-8698",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67318"
-      ],
+      "aliases": ["CVE-2026-67318"],
       "severity": "MEDIUM",
       "summary": "Axios: HTTP/2 streamed uploads bypass `maxBodyLength`",
       "ranges": [
@@ -4965,9 +4394,7 @@
       "id": "GHSA-p92q-9vqr-4j8v",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44487"
-      ],
+      "aliases": ["CVE-2026-44487"],
       "severity": "HIGH",
       "summary": "Axios: Proxy-Authorization Credential Leak to Origin Server Across HTTP-to-HTTPS Redirect in Axios Node.js HTTP Adapter",
       "ranges": [
@@ -4988,9 +4415,7 @@
       "id": "GHSA-pf86-5x62-jrwf",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42033"
-      ],
+      "aliases": ["CVE-2026-42033"],
       "severity": "HIGH",
       "summary": "Axios: Prototype Pollution Gadgets - Response Tampering, Data Exfiltration, and Request Hijacking",
       "ranges": [
@@ -5011,9 +4436,7 @@
       "id": "GHSA-pjwm-pj3p-43mv",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-44492"
-      ],
+      "aliases": ["CVE-2026-44492"],
       "severity": "HIGH",
       "summary": "axios's shouldBypassProxy does not recognize IPv4-mapped IPv6 addresses, allowing NO_PROXY bypass (incomplete fix for CVE-2025-62718)",
       "ranges": [
@@ -5034,9 +4457,7 @@
       "id": "GHSA-pmv8-rq9r-6j72",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67312"
-      ],
+      "aliases": ["CVE-2026-67312"],
       "severity": "MEDIUM",
       "summary": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service",
       "ranges": [
@@ -5057,9 +4478,7 @@
       "id": "GHSA-pmwg-cvhr-8vh7",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42043"
-      ],
+      "aliases": ["CVE-2026-42043"],
       "severity": "HIGH",
       "summary": "Axios: Incomplete Fix for CVE-2025-62718 — NO_PROXY Protection Bypassed via RFC 1122 Loopback Subnet (127.0.0.0/8) in Axios 1.15.0",
       "ranges": [
@@ -5080,9 +4499,7 @@
       "id": "GHSA-q8qp-cvcw-x6jj",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42264"
-      ],
+      "aliases": ["CVE-2026-42264"],
       "severity": "HIGH",
       "summary": "Axios has prototype pollution read-side gadgets in HTTP adapter that allow credential injection and request hijacking",
       "ranges": [
@@ -5103,9 +4520,7 @@
       "id": "GHSA-qj83-cq47-w5f8",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-39865"
-      ],
+      "aliases": ["CVE-2026-39865"],
       "severity": "MEDIUM",
       "summary": "Axios HTTP/2 Session Cleanup State Corruption Vulnerability",
       "ranges": [
@@ -5126,9 +4541,7 @@
       "id": "GHSA-r4gj-5m52-g5wh",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101907"
-      ],
+      "aliases": ["CVE-2026-101907"],
       "severity": "HIGH",
       "summary": "Axios: maxRedirects: 0 is not enforced by the fetch adapter, allowing redirect-based SSRF",
       "ranges": [
@@ -5149,9 +4562,7 @@
       "id": "GHSA-vf2m-468p-8v99",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42036"
-      ],
+      "aliases": ["CVE-2026-42036"],
       "severity": "MEDIUM",
       "summary": "Axios: HTTP adapter streamed responses bypass maxContentLength",
       "ranges": [
@@ -5172,9 +4583,7 @@
       "id": "GHSA-vh66-26gq-q6x8",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101908"
-      ],
+      "aliases": ["CVE-2026-101908"],
       "severity": "MEDIUM",
       "summary": "Axios: Prototype pollution gadget in fetch adapter can alter outbound requests",
       "ranges": [
@@ -5195,9 +4604,7 @@
       "id": "GHSA-w9j2-pvgh-6h63",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42041"
-      ],
+      "aliases": ["CVE-2026-42041"],
       "severity": "MEDIUM",
       "summary": "Axios: Authentication Bypass via Prototype Pollution Gadget in `validateStatus` Merge Strategy",
       "ranges": [
@@ -5218,9 +4625,7 @@
       "id": "GHSA-wf5p-g6vw-rhxx",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2023-45857"
-      ],
+      "aliases": ["CVE-2023-45857"],
       "severity": "MEDIUM",
       "summary": "Axios Cross-Site Request Forgery Vulnerability",
       "ranges": [
@@ -5241,9 +4646,7 @@
       "id": "GHSA-x97p-jq2g-jp4f",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-101909"
-      ],
+      "aliases": ["CVE-2026-101909"],
       "severity": "HIGH",
       "summary": "Axios: Prototype Pollution Gadget in axios toFormData Options",
       "ranges": [
@@ -5264,9 +4667,7 @@
       "id": "GHSA-xhjh-pmcv-23jw",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42040"
-      ],
+      "aliases": ["CVE-2026-42040"],
       "severity": "LOW",
       "summary": "Axios: Null Byte Injection via Reverse-Encoding in AxiosURLSearchParams",
       "ranges": [
@@ -5287,9 +4688,7 @@
       "id": "GHSA-xj6q-8x83-jv6g",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-67314"
-      ],
+      "aliases": ["CVE-2026-67314"],
       "severity": "MEDIUM",
       "summary": "Axios: Prototype pollution auth subfields can inject Basic auth",
       "ranges": [
@@ -5310,9 +4709,7 @@
       "id": "GHSA-xx6v-rp6x-q39c",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "CVE-2026-42042"
-      ],
+      "aliases": ["CVE-2026-42042"],
       "severity": "MEDIUM",
       "summary": "Axios: XSRF Token Cross-Origin Leakage via Prototype Pollution Gadget in `withXSRFToken` Boolean Coercion",
       "ranges": [
@@ -5333,9 +4730,7 @@
       "id": "MAL-2026-2307",
       "ecosystem": "npm",
       "packageName": "axios",
-      "aliases": [
-        "GHSA-fw8c-xr5c-95f9"
-      ],
+      "aliases": ["GHSA-fw8c-xr5c-95f9"],
       "severity": "MEDIUM",
       "summary": "Malicious code in axios (npm)",
       "ranges": []
@@ -5344,9 +4739,7 @@
       "id": "GHSA-cm5g-3pgc-8rg4",
       "ecosystem": "npm",
       "packageName": "express",
-      "aliases": [
-        "CVE-2024-10491"
-      ],
+      "aliases": ["CVE-2024-10491"],
       "severity": "MEDIUM",
       "summary": "Express ressource injection",
       "ranges": [
@@ -5367,9 +4760,7 @@
       "id": "GHSA-gpvr-g6gh-9mc2",
       "ecosystem": "npm",
       "packageName": "express",
-      "aliases": [
-        "CVE-2014-6393"
-      ],
+      "aliases": ["CVE-2014-6393"],
       "severity": "MEDIUM",
       "summary": "No Charset in Content-Type Header in express",
       "ranges": [
@@ -5390,9 +4781,7 @@
       "id": "GHSA-jj78-5fmv-mv28",
       "ecosystem": "npm",
       "packageName": "express",
-      "aliases": [
-        "CVE-2024-9266"
-      ],
+      "aliases": ["CVE-2024-9266"],
       "severity": "LOW",
       "summary": "Express Open Redirect vulnerability",
       "ranges": [
@@ -5413,9 +4802,7 @@
       "id": "GHSA-qw6h-vgh9-j6wx",
       "ecosystem": "npm",
       "packageName": "express",
-      "aliases": [
-        "CVE-2024-43796"
-      ],
+      "aliases": ["CVE-2024-43796"],
       "severity": "LOW",
       "summary": "express vulnerable to XSS via response.redirect()",
       "ranges": [
@@ -5436,9 +4823,7 @@
       "id": "GHSA-rv95-896h-c2vc",
       "ecosystem": "npm",
       "packageName": "express",
-      "aliases": [
-        "CVE-2024-29041"
-      ],
+      "aliases": ["CVE-2024-29041"],
       "severity": "MEDIUM",
       "summary": "Express.js Open Redirect in malformed URLs",
       "ranges": [
@@ -5459,9 +4844,7 @@
       "id": "GHSA-27h2-hvpr-p74q",
       "ecosystem": "npm",
       "packageName": "jsonwebtoken",
-      "aliases": [
-        "CVE-2022-23529"
-      ],
+      "aliases": ["CVE-2022-23529"],
       "severity": "HIGH",
       "summary": "Improper restriction of secretOrPublicKey validation in jsonwebtoken",
       "ranges": [
@@ -5482,9 +4865,7 @@
       "id": "GHSA-8cf7-32gw-wr33",
       "ecosystem": "npm",
       "packageName": "jsonwebtoken",
-      "aliases": [
-        "CVE-2022-23539"
-      ],
+      "aliases": ["CVE-2022-23539"],
       "severity": "HIGH",
       "summary": "jsonwebtoken unrestricted key type could lead to legacy keys usage ",
       "ranges": [
@@ -5505,9 +4886,7 @@
       "id": "GHSA-c7hr-j4mj-j2w6",
       "ecosystem": "npm",
       "packageName": "jsonwebtoken",
-      "aliases": [
-        "CVE-2015-9235"
-      ],
+      "aliases": ["CVE-2015-9235"],
       "severity": "CRITICAL",
       "summary": "Verification Bypass in jsonwebtoken",
       "ranges": [
@@ -5528,9 +4907,7 @@
       "id": "GHSA-hjrf-2m68-5959",
       "ecosystem": "npm",
       "packageName": "jsonwebtoken",
-      "aliases": [
-        "CVE-2022-23541"
-      ],
+      "aliases": ["CVE-2022-23541"],
       "severity": "MEDIUM",
       "summary": "jsonwebtoken's insecure implementation of key retrieval function could lead to Forgeable Public/Private Tokens from RSA to HMAC",
       "ranges": [
@@ -5551,9 +4928,7 @@
       "id": "GHSA-qwph-4952-7xr6",
       "ecosystem": "npm",
       "packageName": "jsonwebtoken",
-      "aliases": [
-        "CVE-2022-23540"
-      ],
+      "aliases": ["CVE-2022-23540"],
       "severity": "MEDIUM",
       "summary": "jsonwebtoken vulnerable to signature validation bypass due to insecure default algorithm in jwt.verify()",
       "ranges": [
@@ -5574,9 +4949,7 @@
       "id": "GHSA-29mw-wpgm-hmr9",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2020-28500"
-      ],
+      "aliases": ["CVE-2020-28500"],
       "severity": "MEDIUM",
       "summary": "Regular Expression Denial of Service (ReDoS) in lodash",
       "ranges": [
@@ -5597,9 +4970,7 @@
       "id": "GHSA-35jh-r3h4-6jhm",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2021-23337"
-      ],
+      "aliases": ["CVE-2021-23337"],
       "severity": "HIGH",
       "summary": "Command Injection in lodash",
       "ranges": [
@@ -5620,9 +4991,7 @@
       "id": "GHSA-4xc9-xhrj-v574",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2018-16487"
-      ],
+      "aliases": ["CVE-2018-16487"],
       "severity": "HIGH",
       "summary": "Prototype Pollution in lodash",
       "ranges": [
@@ -5643,9 +5012,7 @@
       "id": "GHSA-f23m-r3pf-42rh",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2026-2950"
-      ],
+      "aliases": ["CVE-2026-2950"],
       "severity": "MEDIUM",
       "summary": "lodash vulnerable to prototype pollution via array-path bypass in `_.unset`, `_.omit`, and `_.pullAt",
       "ranges": [
@@ -5666,9 +5033,7 @@
       "id": "GHSA-fvqr-27wr-82fm",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2018-3721"
-      ],
+      "aliases": ["CVE-2018-3721"],
       "severity": "MEDIUM",
       "summary": "Prototype Pollution in lodash",
       "ranges": [
@@ -5689,10 +5054,7 @@
       "id": "GHSA-jf85-cpcp-j695",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2019-10744",
-        "SNYK-JS-LODASH-450202"
-      ],
+      "aliases": ["CVE-2019-10744", "SNYK-JS-LODASH-450202"],
       "severity": "CRITICAL",
       "summary": "Prototype Pollution in lodash",
       "ranges": [
@@ -5713,9 +5075,7 @@
       "id": "GHSA-p6mc-m468-83gw",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2020-8203"
-      ],
+      "aliases": ["CVE-2020-8203"],
       "severity": "HIGH",
       "summary": "Prototype Pollution in lodash",
       "ranges": [
@@ -5736,9 +5096,7 @@
       "id": "GHSA-r5fr-rjxr-66jc",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2026-4800"
-      ],
+      "aliases": ["CVE-2026-4800"],
       "severity": "HIGH",
       "summary": "lodash vulnerable to Code Injection via `_.template` imports key names",
       "ranges": [
@@ -5759,10 +5117,7 @@
       "id": "GHSA-x5rq-j2xg-h7qm",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2019-1010266",
-        "SNYK-JS-LODASH-73639"
-      ],
+      "aliases": ["CVE-2019-1010266", "SNYK-JS-LODASH-73639"],
       "severity": "MEDIUM",
       "summary": "Regular Expression Denial of Service (ReDoS) in lodash",
       "ranges": [
@@ -5783,9 +5138,7 @@
       "id": "GHSA-xxjr-mmjv-4gpg",
       "ecosystem": "npm",
       "packageName": "lodash",
-      "aliases": [
-        "CVE-2025-13465"
-      ],
+      "aliases": ["CVE-2025-13465"],
       "severity": "MEDIUM",
       "summary": "Lodash has Prototype Pollution Vulnerability in `_.unset`, `_.omit`, and `_.pullAt` functions",
       "ranges": [
@@ -5806,9 +5159,7 @@
       "id": "GHSA-vh95-rmgr-6w4m",
       "ecosystem": "npm",
       "packageName": "minimist",
-      "aliases": [
-        "CVE-2020-7598"
-      ],
+      "aliases": ["CVE-2020-7598"],
       "severity": "MEDIUM",
       "summary": "Prototype Pollution in minimist",
       "ranges": [
@@ -5829,9 +5180,7 @@
       "id": "GHSA-xvch-5gv4-984h",
       "ecosystem": "npm",
       "packageName": "minimist",
-      "aliases": [
-        "CVE-2021-44906"
-      ],
+      "aliases": ["CVE-2021-44906"],
       "severity": "CRITICAL",
       "summary": "Prototype Pollution in minimist",
       "ranges": [
@@ -5852,9 +5201,7 @@
       "id": "GHSA-c2qf-rxjj-qqgw",
       "ecosystem": "npm",
       "packageName": "semver",
-      "aliases": [
-        "CVE-2022-25883"
-      ],
+      "aliases": ["CVE-2022-25883"],
       "severity": "HIGH",
       "summary": "semver vulnerable to Regular Expression Denial of Service",
       "ranges": [
@@ -5875,9 +5222,7 @@
       "id": "GHSA-rfgr-cjwv-66j6",
       "ecosystem": "npm",
       "packageName": "semver",
-      "aliases": [
-        "CVE-2026-137201"
-      ],
+      "aliases": ["CVE-2026-137201"],
       "severity": "MEDIUM",
       "summary": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
       "ranges": [
@@ -5898,9 +5243,7 @@
       "id": "GHSA-x6fg-f45m-jf5q",
       "ecosystem": "npm",
       "packageName": "semver",
-      "aliases": [
-        "CVE-2015-8855"
-      ],
+      "aliases": ["CVE-2015-8855"],
       "severity": "HIGH",
       "summary": "Regular Expression Denial of Service in semver",
       "ranges": [
@@ -5921,9 +5264,7 @@
       "id": "GHSA-2mhh-w6q8-5hxw",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2016-10518"
-      ],
+      "aliases": ["CVE-2016-10518"],
       "severity": "LOW",
       "summary": "Remote Memory Disclosure in ws",
       "ranges": [
@@ -5944,9 +5285,7 @@
       "id": "GHSA-37g9-w4hg-h9qr",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2026-140009"
-      ],
+      "aliases": ["CVE-2026-140009"],
       "severity": "HIGH",
       "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
       "ranges": [
@@ -5967,9 +5306,7 @@
       "id": "GHSA-3h5v-q93c-6h6q",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2024-37890"
-      ],
+      "aliases": ["CVE-2024-37890"],
       "severity": "HIGH",
       "summary": "ws affected by a DoS when handling a request with many HTTP headers",
       "ranges": [
@@ -5990,9 +5327,7 @@
       "id": "GHSA-58qx-3vcg-4xpx",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2026-45736"
-      ],
+      "aliases": ["CVE-2026-45736"],
       "severity": "MEDIUM",
       "summary": "ws: Uninitialized memory disclosure",
       "ranges": [
@@ -6033,9 +5368,7 @@
       "id": "GHSA-6663-c963-2gqg",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2016-10542"
-      ],
+      "aliases": ["CVE-2016-10542"],
       "severity": "HIGH",
       "summary": "DoS due to excessively large websocket message in ws",
       "ranges": [
@@ -6056,9 +5389,7 @@
       "id": "GHSA-6fc8-4gx4-v693",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2021-32640"
-      ],
+      "aliases": ["CVE-2021-32640"],
       "severity": "MEDIUM",
       "summary": "ReDoS in Sec-Websocket-Protocol header",
       "ranges": [
@@ -6079,9 +5410,7 @@
       "id": "GHSA-96hv-2xvq-fx4p",
       "ecosystem": "npm",
       "packageName": "ws",
-      "aliases": [
-        "CVE-2026-48779"
-      ],
+      "aliases": ["CVE-2026-48779"],
       "severity": "HIGH",
       "summary": "ws: Memory exhaustion DoS from tiny fragments and data chunks",
       "ranges": [
@@ -6122,10 +5451,7 @@
       "id": "GHSA-3ww4-gg4f-jr7f",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-50782",
-        "PYSEC-2026-1283"
-      ],
+      "aliases": ["CVE-2023-50782", "PYSEC-2026-1283"],
       "severity": "HIGH",
       "summary": "Python Cryptography package vulnerable to Bleichenbacher timing oracle attack",
       "ranges": [
@@ -6186,10 +5512,7 @@
       "id": "GHSA-6vqw-3v5j-54x4",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2024-26130",
-        "PYSEC-2024-225"
-      ],
+      "aliases": ["CVE-2024-26130", "PYSEC-2024-225"],
       "severity": "HIGH",
       "summary": "cryptography NULL pointer dereference with pkcs12.serialize_key_and_certificates when called with a non-matching certificate and private key and an hmac_hash override",
       "ranges": [
@@ -6210,10 +5533,7 @@
       "id": "GHSA-79v4-65xg-pq4g",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2024-12797",
-        "PYSEC-2026-1284"
-      ],
+      "aliases": ["CVE-2024-12797", "PYSEC-2026-1284"],
       "severity": "LOW",
       "summary": "Vulnerable OpenSSL included in cryptography wheels",
       "ranges": [
@@ -6234,10 +5554,7 @@
       "id": "GHSA-9v9h-cgj8-h64p",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2024-0727",
-        "PYSEC-2026-1285"
-      ],
+      "aliases": ["CVE-2024-0727", "PYSEC-2026-1285"],
       "severity": "MEDIUM",
       "summary": "Null pointer dereference in PKCS12 parsing",
       "ranges": [
@@ -6258,10 +5575,7 @@
       "id": "GHSA-cf7p-gm2m-833m",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-38325",
-        "PYSEC-2023-112"
-      ],
+      "aliases": ["CVE-2023-38325", "PYSEC-2023-112"],
       "severity": "HIGH",
       "summary": "cryptography mishandles SSH certificates",
       "ranges": [
@@ -6282,10 +5596,7 @@
       "id": "GHSA-fcf9-3qw3-gxmj",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2018-10903",
-        "PYSEC-2018-52"
-      ],
+      "aliases": ["CVE-2018-10903", "PYSEC-2018-52"],
       "severity": "HIGH",
       "summary": "PyCA Cryptography vulnerable to GCM tag forgery",
       "ranges": [
@@ -6306,10 +5617,7 @@
       "id": "GHSA-g6cj-pr64-35w5",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-69247",
-        "PYSEC-2026-3552"
-      ],
+      "aliases": ["CVE-2026-69247", "PYSEC-2026-3552"],
       "severity": "HIGH",
       "summary": "cryptography: PKCS#7 EnvelopedData decryption exposes a Bleichenbacher oracle through distinguishable errors and timing",
       "ranges": [
@@ -6350,10 +5658,7 @@
       "id": "GHSA-hggm-jpg3-v476",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2020-25659",
-        "PYSEC-2021-62"
-      ],
+      "aliases": ["CVE-2020-25659", "PYSEC-2021-62"],
       "severity": "HIGH",
       "summary": "RSA decryption vulnerable to Bleichenbacher timing vulnerability",
       "ranges": [
@@ -6374,10 +5679,7 @@
       "id": "GHSA-jfhm-5ghh-2f97",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-49083",
-        "PYSEC-2023-254"
-      ],
+      "aliases": ["CVE-2023-49083", "PYSEC-2023-254"],
       "severity": "MEDIUM",
       "summary": "cryptography vulnerable to NULL-dereference when loading PKCS7 certificates",
       "ranges": [
@@ -6418,10 +5720,7 @@
       "id": "GHSA-jwv3-5hgf-82ww",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-69249",
-        "PYSEC-2026-3553"
-      ],
+      "aliases": ["CVE-2026-69249", "PYSEC-2026-3553"],
       "severity": "HIGH",
       "summary": "python-cryptography: Duplicate self-signed intermediates can cause exponential path-building",
       "ranges": [
@@ -6442,10 +5741,7 @@
       "id": "GHSA-m2h6-j472-rp4c",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-69248",
-        "PYSEC-2026-3554"
-      ],
+      "aliases": ["CVE-2026-69248", "PYSEC-2026-3554"],
       "severity": "MEDIUM",
       "summary": "python-cryptography verifier accepts wildcard DNS names allowing escape from permittedSubtrees",
       "ranges": [
@@ -6466,10 +5762,7 @@
       "id": "GHSA-m959-cc7f-wv43",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-34073",
-        "PYSEC-2026-35"
-      ],
+      "aliases": ["CVE-2026-34073", "PYSEC-2026-35"],
       "severity": "LOW",
       "summary": "cryptography has incomplete DNS name constraint enforcement on peer names",
       "ranges": [
@@ -6490,10 +5783,7 @@
       "id": "GHSA-p423-j2cm-9vmq",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-39892",
-        "PYSEC-2026-36"
-      ],
+      "aliases": ["CVE-2026-39892", "PYSEC-2026-36"],
       "severity": "MEDIUM",
       "summary": "Cryptography vulnerable to buffer overflow if non-contiguous buffers were passed to APIs",
       "ranges": [
@@ -6514,10 +5804,7 @@
       "id": "GHSA-q3cj-2r34-2cwc",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2016-9243",
-        "PYSEC-2017-8"
-      ],
+      "aliases": ["CVE-2016-9243", "PYSEC-2017-8"],
       "severity": "HIGH",
       "summary": "Improper input validation in cryptography",
       "ranges": [
@@ -6538,10 +5825,7 @@
       "id": "GHSA-r6ph-v2qm-q3c2",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-26007",
-        "PYSEC-2026-2141"
-      ],
+      "aliases": ["CVE-2026-26007", "PYSEC-2026-2141"],
       "severity": "HIGH",
       "summary": "cryptography Vulnerable to a Subgroup Attack Due to Missing Subgroup Validation for SECT Curves",
       "ranges": [
@@ -6562,10 +5846,7 @@
       "id": "GHSA-rhm9-p9w5-fwm7",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2020-36242",
-        "PYSEC-2021-63"
-      ],
+      "aliases": ["CVE-2020-36242", "PYSEC-2021-63"],
       "severity": "HIGH",
       "summary": "PyCA Cryptography symmetrically encrypting large values can lead to integer overflow",
       "ranges": [
@@ -6606,10 +5887,7 @@
       "id": "GHSA-w7pp-m8wf-vj6r",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-23931",
-        "PYSEC-2023-11"
-      ],
+      "aliases": ["CVE-2023-23931", "PYSEC-2023-11"],
       "severity": "MEDIUM",
       "summary": "Cipher.update_into can corrupt memory if passed an immutable python object as the outbuf",
       "ranges": [
@@ -6630,11 +5908,7 @@
       "id": "GHSA-x4qr-2fvf-3mr5",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-0286",
-        "PYSEC-2026-800",
-        "RUSTSEC-2023-0006"
-      ],
+      "aliases": ["CVE-2023-0286", "PYSEC-2026-800", "RUSTSEC-2023-0006"],
       "severity": "HIGH",
       "summary": "Vulnerable OpenSSL included in cryptography wheels",
       "ranges": [
@@ -6655,10 +5929,7 @@
       "id": "PYSEC-2017-8",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2016-9243",
-        "GHSA-q3cj-2r34-2cwc"
-      ],
+      "aliases": ["CVE-2016-9243", "GHSA-q3cj-2r34-2cwc"],
       "severity": "MEDIUM",
       "summary": "HKDF in cryptography before 1.5.2 returns an empty byte-string if used with a length less than algorithm.digest_size.",
       "ranges": [
@@ -6690,10 +5961,7 @@
       "id": "PYSEC-2018-52",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2018-10903",
-        "GHSA-fcf9-3qw3-gxmj"
-      ],
+      "aliases": ["CVE-2018-10903", "GHSA-fcf9-3qw3-gxmj"],
       "severity": "MEDIUM",
       "summary": "A flaw was found in python-cryptography versions between >=1.9.0 and <2.3. The finalize_with_tag API did not enforce a minimum tag length. If a user did not validate the input leng",
       "ranges": [
@@ -6714,10 +5982,7 @@
       "id": "PYSEC-2021-62",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2020-25659",
-        "GHSA-hggm-jpg3-v476"
-      ],
+      "aliases": ["CVE-2020-25659", "GHSA-hggm-jpg3-v476"],
       "severity": "MEDIUM",
       "summary": "python-cryptography 3.2 is vulnerable to Bleichenbacher timing attacks in the RSA decryption API, via timed processing of valid PKCS#1 v1.5 ciphertext.",
       "ranges": [
@@ -6738,10 +6003,7 @@
       "id": "PYSEC-2021-63",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2020-36242",
-        "GHSA-rhm9-p9w5-fwm7"
-      ],
+      "aliases": ["CVE-2020-36242", "GHSA-rhm9-p9w5-fwm7"],
       "severity": "MEDIUM",
       "summary": "In the cryptography package before 3.3.2 for Python, certain sequences of update calls to symmetrically encrypt multi-GB values could result in an integer overflow and buffer overf",
       "ranges": [
@@ -6762,10 +6024,7 @@
       "id": "PYSEC-2023-11",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-23931",
-        "GHSA-w7pp-m8wf-vj6r"
-      ],
+      "aliases": ["CVE-2023-23931", "GHSA-w7pp-m8wf-vj6r"],
       "severity": "MEDIUM",
       "summary": "cryptography is a package designed to expose cryptographic primitives and recipes to Python developers. In affected versions `Cipher.update_into` would accept Python objects which ",
       "ranges": [
@@ -6797,10 +6056,7 @@
       "id": "PYSEC-2023-112",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-38325",
-        "GHSA-cf7p-gm2m-833m"
-      ],
+      "aliases": ["CVE-2023-38325", "GHSA-cf7p-gm2m-833m"],
       "severity": "MEDIUM",
       "summary": "The cryptography package before 41.0.2 for Python mishandles SSH certificates that have critical options.",
       "ranges": [
@@ -6821,10 +6077,7 @@
       "id": "PYSEC-2023-254",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-49083",
-        "GHSA-jfhm-5ghh-2f97"
-      ],
+      "aliases": ["CVE-2023-49083", "GHSA-jfhm-5ghh-2f97"],
       "severity": "HIGH",
       "summary": "cryptography is a package designed to expose cryptographic primitives and recipes to Python developers. Calling `load_pem_pkcs7_certificates` or `load_der_pkcs7_certificates` could",
       "ranges": [
@@ -6856,10 +6109,7 @@
       "id": "PYSEC-2024-225",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2024-26130",
-        "GHSA-6vqw-3v5j-54x4"
-      ],
+      "aliases": ["CVE-2024-26130", "GHSA-6vqw-3v5j-54x4"],
       "severity": "HIGH",
       "summary": "cryptography is a package designed to expose cryptographic primitives and recipes to Python developers. Starting in version 38.0.0 and prior to version 42.0.4, if `pkcs12.serialize",
       "ranges": [
@@ -6891,10 +6141,7 @@
       "id": "PYSEC-2026-1283",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-50782",
-        "GHSA-3ww4-gg4f-jr7f"
-      ],
+      "aliases": ["CVE-2023-50782", "GHSA-3ww4-gg4f-jr7f"],
       "severity": "HIGH",
       "summary": "Python Cryptography package vulnerable to Bleichenbacher timing oracle attack",
       "ranges": [
@@ -6915,10 +6162,7 @@
       "id": "PYSEC-2026-1284",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2024-12797",
-        "GHSA-79v4-65xg-pq4g"
-      ],
+      "aliases": ["CVE-2024-12797", "GHSA-79v4-65xg-pq4g"],
       "severity": "MEDIUM",
       "summary": "Vulnerable OpenSSL included in cryptography wheels",
       "ranges": [
@@ -6939,10 +6183,7 @@
       "id": "PYSEC-2026-1285",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2024-0727",
-        "GHSA-9v9h-cgj8-h64p"
-      ],
+      "aliases": ["CVE-2024-0727", "GHSA-9v9h-cgj8-h64p"],
       "severity": "MEDIUM",
       "summary": "Null pointer dereference in PKCS12 parsing",
       "ranges": [
@@ -6963,10 +6204,7 @@
       "id": "PYSEC-2026-2141",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-26007",
-        "GHSA-r6ph-v2qm-q3c2"
-      ],
+      "aliases": ["CVE-2026-26007", "GHSA-r6ph-v2qm-q3c2"],
       "severity": "MEDIUM",
       "summary": "cryptography is a package designed to expose cryptographic primitives and recipes to Python developers. Prior to 46.0.5, the public_key_from_numbers (or EllipticCurvePublicNumbers.",
       "ranges": [
@@ -6987,10 +6225,7 @@
       "id": "PYSEC-2026-35",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-34073",
-        "GHSA-m959-cc7f-wv43"
-      ],
+      "aliases": ["CVE-2026-34073", "GHSA-m959-cc7f-wv43"],
       "severity": "MEDIUM",
       "summary": "cryptography is a package designed to expose cryptographic primitives and recipes to Python developers. Prior to version 46.0.6, DNS name constraints were only validated against SA",
       "ranges": [
@@ -7011,10 +6246,7 @@
       "id": "PYSEC-2026-3552",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-69247",
-        "GHSA-g6cj-pr64-35w5"
-      ],
+      "aliases": ["CVE-2026-69247", "GHSA-g6cj-pr64-35w5"],
       "severity": "MEDIUM",
       "summary": "cryptography: PKCS#7 EnvelopedData decryption exposes a Bleichenbacher oracle through distinguishable errors and timing",
       "ranges": [
@@ -7035,10 +6267,7 @@
       "id": "PYSEC-2026-3553",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-69249",
-        "GHSA-jwv3-5hgf-82ww"
-      ],
+      "aliases": ["CVE-2026-69249", "GHSA-jwv3-5hgf-82ww"],
       "severity": "MEDIUM",
       "summary": "python-cryptography: Duplicate self-signed intermediates can cause exponential path-building",
       "ranges": [
@@ -7059,10 +6288,7 @@
       "id": "PYSEC-2026-3554",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-69248",
-        "GHSA-m2h6-j472-rp4c"
-      ],
+      "aliases": ["CVE-2026-69248", "GHSA-m2h6-j472-rp4c"],
       "severity": "MEDIUM",
       "summary": "python-cryptography verifier accepts wildcard DNS names allowing escape from permittedSubtrees",
       "ranges": [
@@ -7083,10 +6309,7 @@
       "id": "PYSEC-2026-36",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2026-39892",
-        "GHSA-p423-j2cm-9vmq"
-      ],
+      "aliases": ["CVE-2026-39892", "GHSA-p423-j2cm-9vmq"],
       "severity": "CRITICAL",
       "summary": "cryptography is a package designed to expose cryptographic primitives and recipes to Python developers. From 45.0.0 to before 46.0.7, if a non-contiguous buffer was passed to APIs ",
       "ranges": [
@@ -7107,11 +6330,7 @@
       "id": "PYSEC-2026-800",
       "ecosystem": "PyPI",
       "packageName": "cryptography",
-      "aliases": [
-        "CVE-2023-0286",
-        "GHSA-x4qr-2fvf-3mr5",
-        "RUSTSEC-2023-0006"
-      ],
+      "aliases": ["CVE-2023-0286", "GHSA-x4qr-2fvf-3mr5", "RUSTSEC-2023-0006"],
       "severity": "HIGH",
       "summary": "Vulnerable OpenSSL included in cryptography wheels",
       "ranges": [
@@ -7132,10 +6351,7 @@
       "id": "GHSA-462w-v97r-4m45",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2019-10906",
-        "PYSEC-2019-217"
-      ],
+      "aliases": ["CVE-2019-10906", "PYSEC-2019-217"],
       "severity": "HIGH",
       "summary": "Jinja2 sandbox escape via string formatting",
       "ranges": [
@@ -7156,10 +6372,7 @@
       "id": "GHSA-8r7q-cvjq-x353",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2014-1402",
-        "PYSEC-2014-8"
-      ],
+      "aliases": ["CVE-2014-1402", "PYSEC-2014-8"],
       "severity": "HIGH",
       "summary": "Incorrect Privilege Assignment in Jinja2",
       "ranges": [
@@ -7180,10 +6393,7 @@
       "id": "GHSA-cpwx-vrp4-4pq7",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2025-27516",
-        "PYSEC-2026-1471"
-      ],
+      "aliases": ["CVE-2025-27516", "PYSEC-2026-1471"],
       "severity": "MEDIUM",
       "summary": "Jinja2 vulnerable to sandbox breakout through attr filter selecting format method",
       "ranges": [
@@ -7204,10 +6414,7 @@
       "id": "GHSA-fqh9-2qgg-h84h",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2014-0012",
-        "PYSEC-2014-82"
-      ],
+      "aliases": ["CVE-2014-0012", "PYSEC-2014-82"],
       "severity": "MEDIUM",
       "summary": "Insecure Temporary File in Jinja2",
       "ranges": [
@@ -7228,11 +6435,7 @@
       "id": "GHSA-g3rq-g295-4j3m",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2020-28493",
-        "PYSEC-2021-66",
-        "SNYK-PYTHON-JINJA2-1012994"
-      ],
+      "aliases": ["CVE-2020-28493", "PYSEC-2021-66", "SNYK-PYTHON-JINJA2-1012994"],
       "severity": "MEDIUM",
       "summary": "Regular Expression Denial of Service (ReDoS) in Jinja2",
       "ranges": [
@@ -7253,10 +6456,7 @@
       "id": "GHSA-gmj6-6f8f-6699",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-56201",
-        "PYSEC-2026-1472"
-      ],
+      "aliases": ["CVE-2024-56201", "PYSEC-2026-1472"],
       "severity": "MEDIUM",
       "summary": "Jinja has a sandbox breakout through malicious filenames",
       "ranges": [
@@ -7277,10 +6477,7 @@
       "id": "GHSA-h5c8-rqwp-cp95",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-22195",
-        "PYSEC-2026-1473"
-      ],
+      "aliases": ["CVE-2024-22195", "PYSEC-2026-1473"],
       "severity": "MEDIUM",
       "summary": "Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter",
       "ranges": [
@@ -7301,10 +6498,7 @@
       "id": "GHSA-h75v-3vvj-5mfj",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-34064",
-        "PYSEC-2026-1474"
-      ],
+      "aliases": ["CVE-2024-34064", "PYSEC-2026-1474"],
       "severity": "MEDIUM",
       "summary": "Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter",
       "ranges": [
@@ -7325,10 +6519,7 @@
       "id": "GHSA-hj2j-77xm-mc5v",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2016-10745",
-        "PYSEC-2019-220"
-      ],
+      "aliases": ["CVE-2016-10745", "PYSEC-2019-220"],
       "severity": "HIGH",
       "summary": "Jinja2 sandbox escape vulnerability",
       "ranges": [
@@ -7349,10 +6540,7 @@
       "id": "GHSA-q2x7-8rv6-6q7h",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-56326",
-        "PYSEC-2026-1475"
-      ],
+      "aliases": ["CVE-2024-56326", "PYSEC-2026-1475"],
       "severity": "MEDIUM",
       "summary": "Jinja has a sandbox breakout through indirect reference to format method",
       "ranges": [
@@ -7373,10 +6561,7 @@
       "id": "PYSEC-2014-8",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2014-1402",
-        "GHSA-8r7q-cvjq-x353"
-      ],
+      "aliases": ["CVE-2014-1402", "GHSA-8r7q-cvjq-x353"],
       "severity": "MEDIUM",
       "summary": "The default configuration for bccache.FileSystemBytecodeCache in Jinja2 before 2.7.2 does not properly create temporary files, which allows local users to gain privileges via a cra",
       "ranges": [
@@ -7397,10 +6582,7 @@
       "id": "PYSEC-2014-82",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2014-0012",
-        "GHSA-fqh9-2qgg-h84h"
-      ],
+      "aliases": ["CVE-2014-0012", "GHSA-fqh9-2qgg-h84h"],
       "severity": "MEDIUM",
       "summary": "FileSystemBytecodeCache in Jinja2 2.7.2 does not properly create temporary directories, which allows local users to gain privileges by pre-creating a temporary directory with a use",
       "ranges": [
@@ -7432,10 +6614,7 @@
       "id": "PYSEC-2019-217",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2019-10906",
-        "GHSA-462w-v97r-4m45"
-      ],
+      "aliases": ["CVE-2019-10906", "GHSA-462w-v97r-4m45"],
       "severity": "MEDIUM",
       "summary": "In Pallets Jinja before 2.10.1, str.format_map allows a sandbox escape.",
       "ranges": [
@@ -7456,10 +6635,7 @@
       "id": "PYSEC-2019-220",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2016-10745",
-        "GHSA-hj2j-77xm-mc5v"
-      ],
+      "aliases": ["CVE-2016-10745", "GHSA-hj2j-77xm-mc5v"],
       "severity": "MEDIUM",
       "summary": "In Pallets Jinja before 2.8.1, str.format allows a sandbox escape.",
       "ranges": [
@@ -7491,11 +6667,7 @@
       "id": "PYSEC-2021-66",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2020-28493",
-        "GHSA-g3rq-g295-4j3m",
-        "SNYK-PYTHON-JINJA2-1012994"
-      ],
+      "aliases": ["CVE-2020-28493", "GHSA-g3rq-g295-4j3m", "SNYK-PYTHON-JINJA2-1012994"],
       "severity": "MEDIUM",
       "summary": "This affects the package jinja2 from 0.0.0 and before 2.11.3. The ReDoS vulnerability is mainly due to the `_punctuation_re regex` operator and its use of multiple wildcards. The l",
       "ranges": [
@@ -7516,10 +6688,7 @@
       "id": "PYSEC-2026-1471",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2025-27516",
-        "GHSA-cpwx-vrp4-4pq7"
-      ],
+      "aliases": ["CVE-2025-27516", "GHSA-cpwx-vrp4-4pq7"],
       "severity": "MEDIUM",
       "summary": "Jinja2 vulnerable to sandbox breakout through attr filter selecting format method",
       "ranges": [
@@ -7540,10 +6709,7 @@
       "id": "PYSEC-2026-1472",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-56201",
-        "GHSA-gmj6-6f8f-6699"
-      ],
+      "aliases": ["CVE-2024-56201", "GHSA-gmj6-6f8f-6699"],
       "severity": "HIGH",
       "summary": "Jinja has a sandbox breakout through malicious filenames",
       "ranges": [
@@ -7564,10 +6730,7 @@
       "id": "PYSEC-2026-1473",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-22195",
-        "GHSA-h5c8-rqwp-cp95"
-      ],
+      "aliases": ["CVE-2024-22195", "GHSA-h5c8-rqwp-cp95"],
       "severity": "MEDIUM",
       "summary": "Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter",
       "ranges": [
@@ -7588,10 +6751,7 @@
       "id": "PYSEC-2026-1474",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-34064",
-        "GHSA-h75v-3vvj-5mfj"
-      ],
+      "aliases": ["CVE-2024-34064", "GHSA-h75v-3vvj-5mfj"],
       "severity": "MEDIUM",
       "summary": "Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter",
       "ranges": [
@@ -7612,10 +6772,7 @@
       "id": "PYSEC-2026-1475",
       "ecosystem": "PyPI",
       "packageName": "Jinja2",
-      "aliases": [
-        "CVE-2024-56326",
-        "GHSA-q2x7-8rv6-6q7h"
-      ],
+      "aliases": ["CVE-2024-56326", "GHSA-q2x7-8rv6-6q7h"],
       "severity": "HIGH",
       "summary": "Jinja has a sandbox breakout through indirect reference to format method",
       "ranges": [
@@ -7636,10 +6793,7 @@
       "id": "GHSA-3pqx-4fqf-j49f",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2019-20477",
-        "PYSEC-2020-176"
-      ],
+      "aliases": ["CVE-2019-20477", "PYSEC-2020-176"],
       "severity": "CRITICAL",
       "summary": "Deserialization of Untrusted Data in PyYAML",
       "ranges": [
@@ -7660,10 +6814,7 @@
       "id": "GHSA-6757-jp84-gxfx",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2020-1747",
-        "PYSEC-2020-96"
-      ],
+      "aliases": ["CVE-2020-1747", "PYSEC-2020-96"],
       "severity": "CRITICAL",
       "summary": "Improper Input Validation in PyYAML",
       "ranges": [
@@ -7684,10 +6835,7 @@
       "id": "GHSA-8q59-q68h-6hv4",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2020-14343",
-        "PYSEC-2021-142"
-      ],
+      "aliases": ["CVE-2020-14343", "PYSEC-2021-142"],
       "severity": "CRITICAL",
       "summary": "Improper Input Validation in PyYAML",
       "ranges": [
@@ -7708,10 +6856,7 @@
       "id": "GHSA-rprw-h62v-c2w7",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2017-18342",
-        "PYSEC-2018-49"
-      ],
+      "aliases": ["CVE-2017-18342", "PYSEC-2018-49"],
       "severity": "CRITICAL",
       "summary": "PyYAML insecurely deserializes YAML strings leading to arbitrary code execution",
       "ranges": [
@@ -7732,10 +6877,7 @@
       "id": "PYSEC-2018-49",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2017-18342",
-        "GHSA-rprw-h62v-c2w7"
-      ],
+      "aliases": ["CVE-2017-18342", "GHSA-rprw-h62v-c2w7"],
       "severity": "MEDIUM",
       "summary": "In PyYAML before 5.1, the yaml.load() API could execute arbitrary code if used with untrusted data. The load() function has been deprecated in version 5.1 and the 'UnsafeLoader' ha",
       "ranges": [
@@ -7756,10 +6898,7 @@
       "id": "PYSEC-2020-176",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2019-20477",
-        "GHSA-3pqx-4fqf-j49f"
-      ],
+      "aliases": ["CVE-2019-20477", "GHSA-3pqx-4fqf-j49f"],
       "severity": "MEDIUM",
       "summary": "PyYAML 5.1 through 5.1.2 has insufficient restrictions on the load and load_all functions because of a class deserialization issue, e.g., Popen is a class in the subprocess module.",
       "ranges": [
@@ -7780,10 +6919,7 @@
       "id": "PYSEC-2020-96",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2020-1747",
-        "GHSA-6757-jp84-gxfx"
-      ],
+      "aliases": ["CVE-2020-1747", "GHSA-6757-jp84-gxfx"],
       "severity": "MEDIUM",
       "summary": "A vulnerability was discovered in the PyYAML library in versions before 5.3.1, where it is susceptible to arbitrary code execution when it processes untrusted YAML files through th",
       "ranges": [
@@ -7804,10 +6940,7 @@
       "id": "PYSEC-2021-142",
       "ecosystem": "PyPI",
       "packageName": "PyYAML",
-      "aliases": [
-        "CVE-2020-14343",
-        "GHSA-8q59-q68h-6hv4"
-      ],
+      "aliases": ["CVE-2020-14343", "GHSA-8q59-q68h-6hv4"],
       "severity": "MEDIUM",
       "summary": "A vulnerability was discovered in the PyYAML library in versions before 5.4, where it is susceptible to arbitrary code execution when it processes untrusted YAML files through the ",
       "ranges": [
@@ -7828,10 +6961,7 @@
       "id": "GHSA-652x-xj99-gmcc",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2014-1830",
-        "PYSEC-2014-14"
-      ],
+      "aliases": ["CVE-2014-1830", "PYSEC-2014-14"],
       "severity": "MEDIUM",
       "summary": "Exposure of Sensitive Information to an Unauthorized Actor in Requests",
       "ranges": [
@@ -7852,10 +6982,7 @@
       "id": "GHSA-9hjg-9r4m-mvj7",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2024-47081",
-        "PYSEC-2026-1872"
-      ],
+      "aliases": ["CVE-2024-47081", "PYSEC-2026-1872"],
       "severity": "MEDIUM",
       "summary": "Requests vulnerable to .netrc credentials leak via malicious URLs",
       "ranges": [
@@ -7876,10 +7003,7 @@
       "id": "GHSA-9wx4-h78v-vm56",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2024-35195",
-        "PYSEC-2026-1873"
-      ],
+      "aliases": ["CVE-2024-35195", "PYSEC-2026-1873"],
       "severity": "MEDIUM",
       "summary": "Requests `Session` object does not verify requests after making first request with verify=False",
       "ranges": [
@@ -7900,10 +7024,7 @@
       "id": "GHSA-cfj3-7x9c-4p3h",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2014-1829",
-        "PYSEC-2014-13"
-      ],
+      "aliases": ["CVE-2014-1829", "PYSEC-2014-13"],
       "severity": "MEDIUM",
       "summary": "Exposure of Sensitive Information to an Unauthorized Actor in Requests",
       "ranges": [
@@ -7924,10 +7045,7 @@
       "id": "GHSA-gc5v-m9x4-r6x2",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2026-25645",
-        "PYSEC-2026-2275"
-      ],
+      "aliases": ["CVE-2026-25645", "PYSEC-2026-2275"],
       "severity": "MEDIUM",
       "summary": "Requests has Insecure Temp File Reuse in its extract_zipped_paths() utility function",
       "ranges": [
@@ -7948,10 +7066,7 @@
       "id": "GHSA-j8r2-6x86-q33q",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2023-32681",
-        "PYSEC-2023-74"
-      ],
+      "aliases": ["CVE-2023-32681", "PYSEC-2023-74"],
       "severity": "MEDIUM",
       "summary": "Unintended leak of Proxy-Authorization header in requests",
       "ranges": [
@@ -7972,10 +7087,7 @@
       "id": "GHSA-pg2w-x9wp-vw92",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2015-2296",
-        "PYSEC-2015-17"
-      ],
+      "aliases": ["CVE-2015-2296", "PYSEC-2015-17"],
       "severity": "MEDIUM",
       "summary": "Python Requests Session Fixation",
       "ranges": [
@@ -7996,10 +7108,7 @@
       "id": "GHSA-x84v-xcm2-53pg",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2018-18074",
-        "PYSEC-2018-28"
-      ],
+      "aliases": ["CVE-2018-18074", "PYSEC-2018-28"],
       "severity": "HIGH",
       "summary": "Insufficiently Protected Credentials in Requests",
       "ranges": [
@@ -8020,10 +7129,7 @@
       "id": "PYSEC-2014-13",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2014-1829",
-        "GHSA-cfj3-7x9c-4p3h"
-      ],
+      "aliases": ["CVE-2014-1829", "GHSA-cfj3-7x9c-4p3h"],
       "severity": "MEDIUM",
       "summary": "Requests (aka python-requests) before 2.3.0 allows remote servers to obtain a netrc password by reading the Authorization header in a redirected request.",
       "ranges": [
@@ -8044,10 +7150,7 @@
       "id": "PYSEC-2014-14",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2014-1830",
-        "GHSA-652x-xj99-gmcc"
-      ],
+      "aliases": ["CVE-2014-1830", "GHSA-652x-xj99-gmcc"],
       "severity": "MEDIUM",
       "summary": "Requests (aka python-requests) before 2.3.0 allows remote servers to obtain sensitive information by reading the Proxy-Authorization header in a redirected request.",
       "ranges": [
@@ -8068,10 +7171,7 @@
       "id": "PYSEC-2015-17",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2015-2296",
-        "GHSA-pg2w-x9wp-vw92"
-      ],
+      "aliases": ["CVE-2015-2296", "GHSA-pg2w-x9wp-vw92"],
       "severity": "MEDIUM",
       "summary": "The resolve_redirects function in sessions.py in requests 2.1.0 through 2.5.3 allows remote attackers to conduct session fixation attacks via a cookie without a host value in a red",
       "ranges": [
@@ -8103,10 +7203,7 @@
       "id": "PYSEC-2018-28",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2018-18074",
-        "GHSA-x84v-xcm2-53pg"
-      ],
+      "aliases": ["CVE-2018-18074", "GHSA-x84v-xcm2-53pg"],
       "severity": "MEDIUM",
       "summary": "The Requests package before 2.20.0 for Python sends an HTTP Authorization header to an http URI upon receiving a same-hostname https-to-http redirect, which makes it easier for rem",
       "ranges": [
@@ -8138,10 +7235,7 @@
       "id": "PYSEC-2023-74",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2023-32681",
-        "GHSA-j8r2-6x86-q33q"
-      ],
+      "aliases": ["CVE-2023-32681", "GHSA-j8r2-6x86-q33q"],
       "severity": "MEDIUM",
       "summary": "Requests is a HTTP library. Since Requests 2.3.0, Requests has been leaking Proxy-Authorization headers to destination servers when redirected to an HTTPS endpoint. This is a produ",
       "ranges": [
@@ -8173,10 +7267,7 @@
       "id": "PYSEC-2026-1872",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2024-47081",
-        "GHSA-9hjg-9r4m-mvj7"
-      ],
+      "aliases": ["CVE-2024-47081", "GHSA-9hjg-9r4m-mvj7"],
       "severity": "MEDIUM",
       "summary": "Requests vulnerable to .netrc credentials leak via malicious URLs",
       "ranges": [
@@ -8197,10 +7288,7 @@
       "id": "PYSEC-2026-1873",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2024-35195",
-        "GHSA-9wx4-h78v-vm56"
-      ],
+      "aliases": ["CVE-2024-35195", "GHSA-9wx4-h78v-vm56"],
       "severity": "MEDIUM",
       "summary": "Requests `Session` object does not verify requests after making first request with verify=False",
       "ranges": [
@@ -8221,10 +7309,7 @@
       "id": "PYSEC-2026-2275",
       "ecosystem": "PyPI",
       "packageName": "requests",
-      "aliases": [
-        "CVE-2026-25645",
-        "GHSA-gc5v-m9x4-r6x2"
-      ],
+      "aliases": ["CVE-2026-25645", "GHSA-gc5v-m9x4-r6x2"],
       "severity": "MEDIUM",
       "summary": "Requests is a HTTP library. Prior to version 2.33.0, the `requests.utils.extract_zipped_paths()` utility function uses a predictable filename when extracting files from zip archive",
       "ranges": [
@@ -8245,10 +7330,7 @@
       "id": "GHSA-2xpw-w6gg-jr37",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-66471",
-        "PYSEC-2026-1994"
-      ],
+      "aliases": ["CVE-2025-66471", "PYSEC-2026-1994"],
       "severity": "HIGH",
       "summary": "urllib3 streaming API improperly handles highly compressed data",
       "ranges": [
@@ -8269,10 +7351,7 @@
       "id": "GHSA-34jh-p97f-mpxf",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2024-37891",
-        "PYSEC-2026-1995"
-      ],
+      "aliases": ["CVE-2024-37891", "PYSEC-2026-1995"],
       "severity": "MEDIUM",
       "summary": "urllib3's Proxy-Authorization request header isn't stripped during cross-origin redirects",
       "ranges": [
@@ -8293,10 +7372,7 @@
       "id": "GHSA-38jv-5279-wg99",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-21441",
-        "PYSEC-2026-1996"
-      ],
+      "aliases": ["CVE-2026-21441", "PYSEC-2026-1996"],
       "severity": "HIGH",
       "summary": "Decompression-bomb safeguards bypassed when following HTTP redirects (streaming API)",
       "ranges": [
@@ -8317,10 +7393,7 @@
       "id": "GHSA-48p4-8xcf-vxj5",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-50182",
-        "PYSEC-2026-1997"
-      ],
+      "aliases": ["CVE-2025-50182", "PYSEC-2026-1997"],
       "severity": "MEDIUM",
       "summary": "urllib3 does not control redirects in browsers and Node.js",
       "ranges": [
@@ -8341,10 +7414,7 @@
       "id": "GHSA-5phf-pp7p-vc2r",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2021-28363",
-        "PYSEC-2021-59"
-      ],
+      "aliases": ["CVE-2021-28363", "PYSEC-2021-59"],
       "severity": "MEDIUM",
       "summary": "Using default SSLContext for HTTPS requests in an HTTPS proxy doesn't verify certificate hostname for proxy connection",
       "ranges": [
@@ -8365,10 +7435,7 @@
       "id": "GHSA-8988-9cw3-xx77",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-97687",
-        "PYSEC-2026-4175"
-      ],
+      "aliases": ["CVE-2026-97687", "PYSEC-2026-4175"],
       "severity": "HIGH",
       "summary": "urllib3: HTTPS proxy TLS configuration may be ignored or overridden",
       "ranges": [
@@ -8389,9 +7456,7 @@
       "id": "GHSA-f5x9-8j94-p4j7",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2024-37891"
-      ],
+      "aliases": ["CVE-2024-37891"],
       "severity": "MEDIUM",
       "summary": "Proxy-Authorization header not stripped on cross-origin redirects in urllib3",
       "ranges": [
@@ -8412,10 +7477,7 @@
       "id": "GHSA-g4mx-q9vg-27p4",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2023-45803",
-        "PYSEC-2023-212"
-      ],
+      "aliases": ["CVE-2023-45803", "PYSEC-2023-212"],
       "severity": "MEDIUM",
       "summary": "urllib3's request body not stripped after redirect from 303 status changes request method to GET",
       "ranges": [
@@ -8436,10 +7498,7 @@
       "id": "GHSA-gh4c-6fx4-qh6g",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-97688",
-        "PYSEC-2026-4176"
-      ],
+      "aliases": ["CVE-2026-97688", "PYSEC-2026-4176"],
       "severity": "MEDIUM",
       "summary": "urllib3: Chunked Deflate streaming can enter an infinite loop",
       "ranges": [
@@ -8460,10 +7519,7 @@
       "id": "GHSA-gm62-xv2j-4w53",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-66418",
-        "PYSEC-2026-1998"
-      ],
+      "aliases": ["CVE-2025-66418", "PYSEC-2026-1998"],
       "severity": "HIGH",
       "summary": "urllib3 allows an unbounded number of links in the decompression chain",
       "ranges": [
@@ -8484,10 +7540,7 @@
       "id": "GHSA-gwvm-45gx-3cf8",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2018-25091",
-        "PYSEC-2023-207"
-      ],
+      "aliases": ["CVE-2018-25091", "PYSEC-2023-207"],
       "severity": "MEDIUM",
       "summary": "Authorization Header forwarded on redirect",
       "ranges": [
@@ -8508,10 +7561,7 @@
       "id": "GHSA-hmv2-79q8-fv6g",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2020-7212",
-        "PYSEC-2020-149"
-      ],
+      "aliases": ["CVE-2020-7212", "PYSEC-2020-149"],
       "severity": "HIGH",
       "summary": "Uncontrolled Resource Consumption in urllib3",
       "ranges": [
@@ -8532,10 +7582,7 @@
       "id": "GHSA-mf9v-mfxr-j63j",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-44432",
-        "PYSEC-2026-142"
-      ],
+      "aliases": ["CVE-2026-44432", "PYSEC-2026-142"],
       "severity": "HIGH",
       "summary": "urllib3: Decompression-bomb safeguards bypassed in parts of the streaming API",
       "ranges": [
@@ -8556,10 +7603,7 @@
       "id": "GHSA-mh33-7rrq-662w",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2019-11324",
-        "PYSEC-2019-133"
-      ],
+      "aliases": ["CVE-2019-11324", "PYSEC-2019-133"],
       "severity": "HIGH",
       "summary": "Improper Certificate Validation in urllib3",
       "ranges": [
@@ -8580,10 +7624,7 @@
       "id": "GHSA-pq67-6m6q-mj2v",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-50181",
-        "PYSEC-2026-1999"
-      ],
+      "aliases": ["CVE-2025-50181", "PYSEC-2026-1999"],
       "severity": "MEDIUM",
       "summary": "urllib3 redirects are not disabled when retries are disabled on PoolManager instantiation",
       "ranges": [
@@ -8604,10 +7645,7 @@
       "id": "GHSA-q2q7-5pp4-w6pg",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2021-33503",
-        "PYSEC-2021-108"
-      ],
+      "aliases": ["CVE-2021-33503", "PYSEC-2021-108"],
       "severity": "HIGH",
       "summary": "Catastrophic backtracking in URL authority parser when passed URL containing many @ characters",
       "ranges": [
@@ -8628,10 +7666,7 @@
       "id": "GHSA-qccp-gfcp-xxvc",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-44431",
-        "PYSEC-2026-141"
-      ],
+      "aliases": ["CVE-2026-44431", "PYSEC-2026-141"],
       "severity": "HIGH",
       "summary": "urllib3: Sensitive headers forwarded across origins in proxied low-level redirects",
       "ranges": [
@@ -8652,10 +7687,7 @@
       "id": "GHSA-r64q-w8jr-g9qp",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2019-11236",
-        "PYSEC-2019-132"
-      ],
+      "aliases": ["CVE-2019-11236", "PYSEC-2019-132"],
       "severity": "MEDIUM",
       "summary": "Improper Neutralization of CRLF Sequences in urllib3 library for Python",
       "ranges": [
@@ -8676,10 +7708,7 @@
       "id": "GHSA-v4w5-p2hg-8fh6",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2016-9015",
-        "PYSEC-2017-98"
-      ],
+      "aliases": ["CVE-2016-9015", "PYSEC-2017-98"],
       "severity": "MEDIUM",
       "summary": "Urllib3 Incorrect Certificate Validation",
       "ranges": [
@@ -8700,10 +7729,7 @@
       "id": "GHSA-v845-jxx5-vc9f",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2023-43804",
-        "PYSEC-2023-192"
-      ],
+      "aliases": ["CVE-2023-43804", "PYSEC-2023-192"],
       "severity": "HIGH",
       "summary": "`Cookie` HTTP header isn't stripped on cross-origin redirects",
       "ranges": [
@@ -8724,10 +7750,7 @@
       "id": "GHSA-vxq7-64xx-v4gw",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-97689",
-        "PYSEC-2026-4177"
-      ],
+      "aliases": ["CVE-2026-97689", "PYSEC-2026-4177"],
       "severity": "HIGH",
       "summary": "urllib3: HTTPResponse.stream()/read_chunked() buffers an unbounded chunk-size line into memory",
       "ranges": [
@@ -8748,10 +7771,7 @@
       "id": "GHSA-wqvq-5m8c-6g24",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2020-26137",
-        "PYSEC-2020-148"
-      ],
+      "aliases": ["CVE-2020-26137", "PYSEC-2020-148"],
       "severity": "MEDIUM",
       "summary": "CRLF injection in urllib3",
       "ranges": [
@@ -8772,10 +7792,7 @@
       "id": "GHSA-www2-v7xj-xrc6",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2018-20060",
-        "PYSEC-2018-32"
-      ],
+      "aliases": ["CVE-2018-20060", "PYSEC-2018-32"],
       "severity": "CRITICAL",
       "summary": "Exposure of Sensitive Information to an Unauthorized Actor in urllib3",
       "ranges": [
@@ -8796,10 +7813,7 @@
       "id": "PYSEC-2017-98",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2016-9015",
-        "GHSA-v4w5-p2hg-8fh6"
-      ],
+      "aliases": ["CVE-2016-9015", "GHSA-v4w5-p2hg-8fh6"],
       "severity": "MEDIUM",
       "summary": "Versions 1.17 and 1.18 of the Python urllib3 library suffer from a vulnerability that can cause them, in certain configurations, to not correctly validate TLS certificates. This pl",
       "ranges": [
@@ -8820,10 +7834,7 @@
       "id": "PYSEC-2018-32",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2018-20060",
-        "GHSA-www2-v7xj-xrc6"
-      ],
+      "aliases": ["CVE-2018-20060", "GHSA-www2-v7xj-xrc6"],
       "severity": "MEDIUM",
       "summary": "urllib3 before version 1.23 does not remove the Authorization HTTP header when following a cross-origin redirect (i.e., a redirect that differs in host, port, or scheme). This can ",
       "ranges": [
@@ -8844,10 +7855,7 @@
       "id": "PYSEC-2019-132",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2019-11236",
-        "GHSA-r64q-w8jr-g9qp"
-      ],
+      "aliases": ["CVE-2019-11236", "GHSA-r64q-w8jr-g9qp"],
       "severity": "MEDIUM",
       "summary": "In the urllib3 library through 1.24.1 for Python, CRLF injection is possible if the attacker controls the request parameter.",
       "ranges": [
@@ -8868,10 +7876,7 @@
       "id": "PYSEC-2019-133",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2019-11324",
-        "GHSA-mh33-7rrq-662w"
-      ],
+      "aliases": ["CVE-2019-11324", "GHSA-mh33-7rrq-662w"],
       "severity": "MEDIUM",
       "summary": "The urllib3 library before 1.24.2 for Python mishandles certain cases where the desired set of CA certificates is different from the OS store of CA certificates, which results in S",
       "ranges": [
@@ -8892,10 +7897,7 @@
       "id": "PYSEC-2020-148",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2020-26137",
-        "GHSA-wqvq-5m8c-6g24"
-      ],
+      "aliases": ["CVE-2020-26137", "GHSA-wqvq-5m8c-6g24"],
       "severity": "MEDIUM",
       "summary": "urllib3 before 1.25.9 allows CRLF injection if the attacker controls the HTTP request method, as demonstrated by inserting CR and LF control characters in the first argument of put",
       "ranges": [
@@ -8927,10 +7929,7 @@
       "id": "PYSEC-2020-149",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2020-7212",
-        "GHSA-hmv2-79q8-fv6g"
-      ],
+      "aliases": ["CVE-2020-7212", "GHSA-hmv2-79q8-fv6g"],
       "severity": "MEDIUM",
       "summary": "The _encode_invalid_chars function in util/url.py in the urllib3 library 1.25.2 through 1.25.7 for Python allows a denial of service (CPU consumption) because of an inefficient alg",
       "ranges": [
@@ -8962,10 +7961,7 @@
       "id": "PYSEC-2021-108",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2021-33503",
-        "GHSA-q2q7-5pp4-w6pg"
-      ],
+      "aliases": ["CVE-2021-33503", "GHSA-q2q7-5pp4-w6pg"],
       "severity": "MEDIUM",
       "summary": "An issue was discovered in urllib3 before 1.26.5. When provided with a URL containing many @ characters in the authority component, the authority regular expression exhibits catast",
       "ranges": [
@@ -8997,10 +7993,7 @@
       "id": "PYSEC-2021-59",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2021-28363",
-        "GHSA-5phf-pp7p-vc2r"
-      ],
+      "aliases": ["CVE-2021-28363", "GHSA-5phf-pp7p-vc2r"],
       "severity": "MEDIUM",
       "summary": "The urllib3 library 1.26.x before 1.26.4 for Python omits SSL certificate validation in some cases involving HTTPS to HTTPS proxies. The initial connection to the HTTPS proxy (if a",
       "ranges": [
@@ -9032,10 +8025,7 @@
       "id": "PYSEC-2023-192",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2023-43804",
-        "GHSA-v845-jxx5-vc9f"
-      ],
+      "aliases": ["CVE-2023-43804", "GHSA-v845-jxx5-vc9f"],
       "severity": "HIGH",
       "summary": "urllib3 is a user-friendly HTTP client library for Python. urllib3 doesn't treat the `Cookie` HTTP header special or provide any helpers for managing cookies over HTTP, that is the",
       "ranges": [
@@ -9076,10 +8066,7 @@
       "id": "PYSEC-2023-207",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2018-25091",
-        "GHSA-gwvm-45gx-3cf8"
-      ],
+      "aliases": ["CVE-2018-25091", "GHSA-gwvm-45gx-3cf8"],
       "severity": "MEDIUM",
       "summary": "urllib3 before 1.24.2 does not remove the authorization HTTP header when following a cross-origin redirect (i.e., a redirect that differs in host, port, or scheme). This can allow ",
       "ranges": [
@@ -9111,10 +8098,7 @@
       "id": "PYSEC-2023-212",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2023-45803",
-        "GHSA-g4mx-q9vg-27p4"
-      ],
+      "aliases": ["CVE-2023-45803", "GHSA-g4mx-q9vg-27p4"],
       "severity": "MEDIUM",
       "summary": "urllib3 is a user-friendly HTTP client library for Python. urllib3 previously wouldn't remove the HTTP request body when an HTTP redirect response using status 301, 302, or 303 aft",
       "ranges": [
@@ -9152,10 +8136,7 @@
       "id": "PYSEC-2026-141",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-44431",
-        "GHSA-qccp-gfcp-xxvc"
-      ],
+      "aliases": ["CVE-2026-44431", "GHSA-qccp-gfcp-xxvc"],
       "severity": "MEDIUM",
       "summary": "urllib3 is an HTTP client library for Python. From 1.23 to before 2.7.0, cross-origin redirects followed from the low-level API via ProxyManager.connection_from_url().urlopen(..., ",
       "ranges": [
@@ -9176,10 +8157,7 @@
       "id": "PYSEC-2026-142",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-44432",
-        "GHSA-mf9v-mfxr-j63j"
-      ],
+      "aliases": ["CVE-2026-44432", "GHSA-mf9v-mfxr-j63j"],
       "severity": "HIGH",
       "summary": "urllib3 is an HTTP client library for Python. From 2.6.0 to before 2.7.0, urllib3 could decompress the whole response instead of the requested portion (1) during the second HTTPRes",
       "ranges": [
@@ -9200,10 +8178,7 @@
       "id": "PYSEC-2026-1994",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-66471",
-        "GHSA-2xpw-w6gg-jr37"
-      ],
+      "aliases": ["CVE-2025-66471", "GHSA-2xpw-w6gg-jr37"],
       "severity": "MEDIUM",
       "summary": "urllib3 streaming API improperly handles highly compressed data",
       "ranges": [
@@ -9224,10 +8199,7 @@
       "id": "PYSEC-2026-1995",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2024-37891",
-        "GHSA-34jh-p97f-mpxf"
-      ],
+      "aliases": ["CVE-2024-37891", "GHSA-34jh-p97f-mpxf"],
       "severity": "MEDIUM",
       "summary": "urllib3's Proxy-Authorization request header isn't stripped during cross-origin redirects",
       "ranges": [
@@ -9254,10 +8226,7 @@
       "id": "PYSEC-2026-1996",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-21441",
-        "GHSA-38jv-5279-wg99"
-      ],
+      "aliases": ["CVE-2026-21441", "GHSA-38jv-5279-wg99"],
       "severity": "HIGH",
       "summary": "Decompression-bomb safeguards bypassed when following HTTP redirects (streaming API)",
       "ranges": [
@@ -9278,10 +8247,7 @@
       "id": "PYSEC-2026-1997",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-50182",
-        "GHSA-48p4-8xcf-vxj5"
-      ],
+      "aliases": ["CVE-2025-50182", "GHSA-48p4-8xcf-vxj5"],
       "severity": "MEDIUM",
       "summary": "urllib3 does not control redirects in browsers and Node.js",
       "ranges": [
@@ -9302,10 +8268,7 @@
       "id": "PYSEC-2026-1998",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-66418",
-        "GHSA-gm62-xv2j-4w53"
-      ],
+      "aliases": ["CVE-2025-66418", "GHSA-gm62-xv2j-4w53"],
       "severity": "MEDIUM",
       "summary": "urllib3 allows an unbounded number of links in the decompression chain",
       "ranges": [
@@ -9326,10 +8289,7 @@
       "id": "PYSEC-2026-1999",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2025-50181",
-        "GHSA-pq67-6m6q-mj2v"
-      ],
+      "aliases": ["CVE-2025-50181", "GHSA-pq67-6m6q-mj2v"],
       "severity": "MEDIUM",
       "summary": "urllib3 redirects are not disabled when retries are disabled on PoolManager instantiation",
       "ranges": [
@@ -9350,10 +8310,7 @@
       "id": "PYSEC-2026-4175",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-97687",
-        "GHSA-8988-9cw3-xx77"
-      ],
+      "aliases": ["CVE-2026-97687", "GHSA-8988-9cw3-xx77"],
       "severity": "MEDIUM",
       "summary": "urllib3: HTTPS proxy TLS configuration may be ignored or overridden",
       "ranges": [
@@ -9374,10 +8331,7 @@
       "id": "PYSEC-2026-4176",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-97688",
-        "GHSA-gh4c-6fx4-qh6g"
-      ],
+      "aliases": ["CVE-2026-97688", "GHSA-gh4c-6fx4-qh6g"],
       "severity": "MEDIUM",
       "summary": "urllib3: Chunked Deflate streaming can enter an infinite loop",
       "ranges": [
@@ -9398,10 +8352,7 @@
       "id": "PYSEC-2026-4177",
       "ecosystem": "PyPI",
       "packageName": "urllib3",
-      "aliases": [
-        "CVE-2026-97689",
-        "GHSA-vxq7-64xx-v4gw"
-      ],
+      "aliases": ["CVE-2026-97689", "GHSA-vxq7-64xx-v4gw"],
       "severity": "MEDIUM",
       "summary": "urllib3: HTTPResponse.stream()/read_chunked() buffers an unbounded chunk-size line into memory",
       "ranges": [
@@ -9422,9 +8373,7 @@
       "id": "GHSA-22f2-v57c-j9cx",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2024-25126"
-      ],
+      "aliases": ["CVE-2024-25126"],
       "severity": "MEDIUM",
       "summary": "Rack vulnerable to ReDoS in content type parsing (2nd degree polynomial)",
       "ranges": [
@@ -9445,9 +8394,7 @@
       "id": "GHSA-2j8w-xcrc-x985",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-125109"
-      ],
+      "aliases": ["CVE-2026-125109"],
       "severity": "MEDIUM",
       "summary": "Rack: Rack::Request#host_with_port (and #base_url / #url) return the raw invalid Host header — incomplete fix of CVE-2026-34835",
       "ranges": [
@@ -9468,9 +8415,7 @@
       "id": "GHSA-3h57-hmj3-gj3p",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2023-27530"
-      ],
+      "aliases": ["CVE-2023-27530"],
       "severity": "HIGH",
       "summary": "Rack has possible DoS Vulnerability in Multipart MIME parsing",
       "ranges": [
@@ -9491,9 +8436,7 @@
       "id": "GHSA-3pxh-h8hw-mj8w",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2013-0183"
-      ],
+      "aliases": ["CVE-2013-0183"],
       "severity": "MEDIUM",
       "summary": "Rack rubygems receiving excessively long lines triggers out-of-memory error",
       "ranges": [
@@ -9514,9 +8457,7 @@
       "id": "GHSA-47m2-26rw-j2jw",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-49007"
-      ],
+      "aliases": ["CVE-2025-49007"],
       "severity": "MEDIUM",
       "summary": "ReDoS Vulnerability in Rack::Multipart handle_mime_head",
       "ranges": [
@@ -9537,9 +8478,7 @@
       "id": "GHSA-54rr-7fvw-6x8f",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2024-26146"
-      ],
+      "aliases": ["CVE-2024-26146"],
       "severity": "LOW",
       "summary": "Rack Header Parsing leads to Possible Denial of Service Vulnerability",
       "ranges": [
@@ -9560,9 +8499,7 @@
       "id": "GHSA-58mf-c3jj-277p",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-142592"
-      ],
+      "aliases": ["CVE-2026-142592"],
       "severity": "HIGH",
       "summary": "Rack: Multipart parser searches the load path for every unknown part `charset`, allowing denial of service via CPU exhaustion",
       "ranges": [
@@ -9583,9 +8520,7 @@
       "id": "GHSA-5f9h-9pjv-v6j7",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2020-8161"
-      ],
+      "aliases": ["CVE-2020-8161"],
       "severity": "HIGH",
       "summary": "Directory traversal in Rack::Directory app bundled with Rack",
       "ranges": [
@@ -9606,9 +8541,7 @@
       "id": "GHSA-5r2p-j47h-mhpg",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2018-16471"
-      ],
+      "aliases": ["CVE-2018-16471"],
       "severity": "MEDIUM",
       "summary": "Rack vulnerable to Cross-site Scripting",
       "ranges": [
@@ -9629,9 +8562,7 @@
       "id": "GHSA-5v64-555j-wjxm",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-125111"
-      ],
+      "aliases": ["CVE-2026-125111"],
       "severity": "HIGH",
       "summary": "Rack: Multipart parsing allows DoS via unbounded scan buffer growth",
       "ranges": [
@@ -9652,9 +8583,7 @@
       "id": "GHSA-625h-95r8-8xpm",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-59830"
-      ],
+      "aliases": ["CVE-2025-59830"],
       "severity": "HIGH",
       "summary": "Rack has an unsafe default in Rack::QueryParser allows params_limit bypass via semicolon-separated parameters",
       "ranges": [
@@ -9675,9 +8604,7 @@
       "id": "GHSA-65f5-mfpf-vfhj",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2022-44570"
-      ],
+      "aliases": ["CVE-2022-44570"],
       "severity": "HIGH",
       "summary": "Denial of service via header parsing in Rack",
       "ranges": [
@@ -9698,9 +8625,7 @@
       "id": "GHSA-6xw4-3v39-52mm",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-61919"
-      ],
+      "aliases": ["CVE-2025-61919"],
       "severity": "HIGH",
       "summary": "Rack is vulnerable to a memory-exhaustion DoS through unbounded URL-encoded body parsing",
       "ranges": [
@@ -9721,9 +8646,7 @@
       "id": "GHSA-7g2v-jj9q-g3rg",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-25184"
-      ],
+      "aliases": ["CVE-2025-25184"],
       "severity": "MEDIUM",
       "summary": "Possible Log Injection in Rack::CommonLogger",
       "ranges": [
@@ -9744,9 +8667,7 @@
       "id": "GHSA-7mqq-6cf9-v2qp",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34763"
-      ],
+      "aliases": ["CVE-2026-34763"],
       "severity": "MEDIUM",
       "summary": "Rack has a root directory disclosure via unescaped regex interpolation in Rack::Directory",
       "ranges": [
@@ -9767,9 +8688,7 @@
       "id": "GHSA-7wqh-767x-r66v",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-27610"
-      ],
+      "aliases": ["CVE-2025-27610"],
       "severity": "HIGH",
       "summary": "Local File Inclusion in Rack::Static",
       "ranges": [
@@ -9790,9 +8709,7 @@
       "id": "GHSA-85r7-w5mv-c849",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2013-0262"
-      ],
+      "aliases": ["CVE-2013-0262"],
       "severity": "MEDIUM",
       "summary": "Rack Vulnerable to Path Traversal",
       "ranges": [
@@ -9813,9 +8730,7 @@
       "id": "GHSA-8cgq-6mh2-7j6v",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-27111"
-      ],
+      "aliases": ["CVE-2025-27111"],
       "severity": "MEDIUM",
       "summary": "Escape Sequence Injection vulnerability in Rack lead to Possible Log Injection",
       "ranges": [
@@ -9836,9 +8751,7 @@
       "id": "GHSA-8vqr-qjwx-82mw",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34829"
-      ],
+      "aliases": ["CVE-2026-34829"],
       "severity": "HIGH",
       "summary": "Rack's multipart parsing without Content-Length header allows unbounded chunked file uploads",
       "ranges": [
@@ -9859,9 +8772,7 @@
       "id": "GHSA-93pm-5p5f-3ghx",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2022-44571"
-      ],
+      "aliases": ["CVE-2022-44571"],
       "severity": "LOW",
       "summary": "Denial of Service Vulnerability in Rack Content-Disposition parsing",
       "ranges": [
@@ -9882,9 +8793,7 @@
       "id": "GHSA-c6qg-cjj8-47qp",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2023-27539"
-      ],
+      "aliases": ["CVE-2023-27539"],
       "severity": "LOW",
       "summary": "Possible Denial of Service Vulnerability in Rack's header parsing",
       "ranges": [
@@ -9905,9 +8814,7 @@
       "id": "GHSA-cj83-2ww7-mvq7",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2024-39316"
-      ],
+      "aliases": ["CVE-2024-39316"],
       "severity": "MEDIUM",
       "summary": "Rack ReDoS Vulnerability in HTTP Accept Headers Parsing",
       "ranges": [
@@ -9928,9 +8835,7 @@
       "id": "GHSA-f7cc-57h7-qrcg",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-142591"
-      ],
+      "aliases": ["CVE-2026-142591"],
       "severity": "MEDIUM",
       "summary": "Rack: `Rack::QueryParser` separator pattern allocates ~48 bytes per space after `&`, allowing denial of service via memory amplification",
       "ranges": [
@@ -9951,9 +8856,7 @@
       "id": "GHSA-frgv-948x-h96g",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-142590"
-      ],
+      "aliases": ["CVE-2026-142590"],
       "severity": "MEDIUM",
       "summary": "Rack: `Rack::Multipart::Parser` preserves CRLF from multipart part headers in parsed parameter names (incomplete fix for CVE-2026-26962)",
       "ranges": [
@@ -9974,9 +8877,7 @@
       "id": "GHSA-g2pf-xv49-m2h5",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34835"
-      ],
+      "aliases": ["CVE-2026-34835"],
       "severity": "MEDIUM",
       "summary": "Rack::Request accepts invalid Host characters, enabling host allowlist bypass",
       "ranges": [
@@ -9997,9 +8898,7 @@
       "id": "GHSA-gjh7-p2fx-99vx",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-46727"
-      ],
+      "aliases": ["CVE-2025-46727"],
       "severity": "HIGH",
       "summary": "Rack has an Unbounded-Parameter DoS in Rack::QueryParser",
       "ranges": [
@@ -10020,9 +8919,7 @@
       "id": "GHSA-h2jq-g4cq-5ppq",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34785"
-      ],
+      "aliases": ["CVE-2026-34785"],
       "severity": "HIGH",
       "summary": "Rack::Static prefix matching can expose unintended files under the static root",
       "ranges": [
@@ -10043,9 +8940,7 @@
       "id": "GHSA-h77x-m5q8-c29h",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2012-6109"
-      ],
+      "aliases": ["CVE-2012-6109"],
       "severity": "MEDIUM",
       "summary": "Rack vulnerable to REDoS",
       "ranges": [
@@ -10066,9 +8961,7 @@
       "id": "GHSA-hg78-4f6x-99wq",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2018-16470"
-      ],
+      "aliases": ["CVE-2018-16470"],
       "severity": "HIGH",
       "summary": "Rack vulnerable to Denial of Service",
       "ranges": [
@@ -10089,9 +8982,7 @@
       "id": "GHSA-hrqr-hxpp-chr3",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2019-16782"
-      ],
+      "aliases": ["CVE-2019-16782"],
       "severity": "MEDIUM",
       "summary": "Possible Information Leak / Session Hijack Vulnerability in Rack",
       "ranges": [
@@ -10112,9 +9003,7 @@
       "id": "GHSA-hxqx-xwvh-44m2",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2022-30122"
-      ],
+      "aliases": ["CVE-2022-30122"],
       "severity": "HIGH",
       "summary": "Denial of Service Vulnerability in Rack Multipart Parsing",
       "ranges": [
@@ -10135,9 +9024,7 @@
       "id": "GHSA-j6w9-fv6q-3q52",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2020-8184"
-      ],
+      "aliases": ["CVE-2020-8184"],
       "severity": "HIGH",
       "summary": "Rack allows Percent-encoded cookies to overwrite existing prefixed cookie names",
       "ranges": [
@@ -10158,9 +9045,7 @@
       "id": "GHSA-mhj6-xc86-54m8",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-142593"
-      ],
+      "aliases": ["CVE-2026-142593"],
       "severity": "MEDIUM",
       "summary": "Rack: `Rack::Directory` lists directories outside the root when `..` follows a symbolic link",
       "ranges": [
@@ -10181,9 +9066,7 @@
       "id": "GHSA-mxw3-3hh2-x2mh",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-22860"
-      ],
+      "aliases": ["CVE-2026-22860"],
       "severity": "HIGH",
       "summary": "Rack has a Directory Traversal via Rack:Directory",
       "ranges": [
@@ -10204,9 +9087,7 @@
       "id": "GHSA-p543-xpfm-54cp",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-61770"
-      ],
+      "aliases": ["CVE-2025-61770"],
       "severity": "HIGH",
       "summary": "Rack's unbounded multipart preamble buffering enables DoS (memory exhaustion)",
       "ranges": [
@@ -10227,9 +9108,7 @@
       "id": "GHSA-p8x9-v4hv-2w4g",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-125108"
-      ],
+      "aliases": ["CVE-2026-125108"],
       "severity": "LOW",
       "summary": "Rack: Multipart boundary ambiguity guard in Rack::Multipart::Parser can be bypassed with a quoted boundary value, allowing WAF bypass",
       "ranges": [
@@ -10250,9 +9129,7 @@
       "id": "GHSA-q2ww-5357-x388",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34831"
-      ],
+      "aliases": ["CVE-2026-34831"],
       "severity": "MEDIUM",
       "summary": "Rack has Content-Length mismatch in Rack::Files error responses",
       "ranges": [
@@ -10273,9 +9150,7 @@
       "id": "GHSA-q4qf-9j86-f5mh",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34786"
-      ],
+      "aliases": ["CVE-2026-34786"],
       "severity": "MEDIUM",
       "summary": "Rack:: Static header_rules bypass via URL-encoded paths",
       "ranges": [
@@ -10296,9 +9171,7 @@
       "id": "GHSA-qfgr-crr9-7r49",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-32762"
-      ],
+      "aliases": ["CVE-2026-32762"],
       "severity": "MEDIUM",
       "summary": "Rack: Forwarded Header semicolon injection enables Host and Scheme spoofing",
       "ranges": [
@@ -10319,9 +9192,7 @@
       "id": "GHSA-qv7j-4883-hwh7",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34830"
-      ],
+      "aliases": ["CVE-2026-34830"],
       "severity": "MEDIUM",
       "summary": "Rack::Sendfile header-based X-Accel-Mapping regex injection enables unauthorized X-Accel-Redirect",
       "ranges": [
@@ -10342,9 +9213,7 @@
       "id": "GHSA-r243-pfwh-7rpx",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-142594"
-      ],
+      "aliases": ["CVE-2026-142594"],
       "severity": "LOW",
       "summary": "Rack: `Rack::Multipart` extracts the boundary by substring match rather than parameter parsing, allowing parser differentials and WAF bypass",
       "ranges": [
@@ -10365,9 +9234,7 @@
       "id": "GHSA-r657-rxjc-j557",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-61780"
-      ],
+      "aliases": ["CVE-2025-61780"],
       "severity": "MEDIUM",
       "summary": "Rack has a Possible Information Disclosure Vulnerability",
       "ranges": [
@@ -10388,9 +9255,7 @@
       "id": "GHSA-rgr4-9jh5-j4j6",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2015-3225"
-      ],
+      "aliases": ["CVE-2015-3225"],
       "severity": "MEDIUM",
       "summary": "Rack vulnerable to Denial of Service via large parameter depth request",
       "ranges": [
@@ -10411,9 +9276,7 @@
       "id": "GHSA-rqv2-275x-2jq5",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2022-44572"
-      ],
+      "aliases": ["CVE-2022-44572"],
       "severity": "LOW",
       "summary": "Denial of service via multipart parsing in Rack",
       "ranges": [
@@ -10434,9 +9297,7 @@
       "id": "GHSA-rx22-g9mx-qrhv",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-26962"
-      ],
+      "aliases": ["CVE-2026-26962"],
       "severity": "MEDIUM",
       "summary": "Rack's improper unfolding of folded multipart headers preserves CRLF in parsed parameter values",
       "ranges": [
@@ -10457,9 +9318,7 @@
       "id": "GHSA-v569-hp3g-36wr",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34230"
-      ],
+      "aliases": ["CVE-2026-34230"],
       "severity": "HIGH",
       "summary": "Rack has quadratic complexity in Rack::Utils.select_best_encoding via wildcard Accept-Encoding header",
       "ranges": [
@@ -10480,9 +9339,7 @@
       "id": "GHSA-v6j3-7jrw-hq2p",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2011-5036"
-      ],
+      "aliases": ["CVE-2011-5036"],
       "severity": "MEDIUM",
       "summary": "Rack Gem Subject to Denial of Service via Hash Collisions",
       "ranges": [
@@ -10503,9 +9360,7 @@
       "id": "GHSA-v6x5-cg8r-vv6x",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34827"
-      ],
+      "aliases": ["CVE-2026-34827"],
       "severity": "HIGH",
       "summary": "Rack's multipart header parsing allows Denial of Service via escape-heavy quoted parameters",
       "ranges": [
@@ -10526,9 +9381,7 @@
       "id": "GHSA-v882-ccj6-jc48",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2013-0184"
-      ],
+      "aliases": ["CVE-2013-0184"],
       "severity": "MEDIUM",
       "summary": "Rack vulnerable to Denial of Service",
       "ranges": [
@@ -10549,9 +9402,7 @@
       "id": "GHSA-vgpv-f759-9wx3",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-26961"
-      ],
+      "aliases": ["CVE-2026-26961"],
       "severity": "MEDIUM",
       "summary": "Rack's greedy multipart boundary parsing can cause parser differentials and WAF bypass.",
       "ranges": [
@@ -10572,9 +9423,7 @@
       "id": "GHSA-vpfw-47h7-xj4g",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-32441"
-      ],
+      "aliases": ["CVE-2025-32441"],
       "severity": "MEDIUM",
       "summary": "Rack session gets restored after deletion",
       "ranges": [
@@ -10595,9 +9444,7 @@
       "id": "GHSA-w9pc-fmgc-vxvw",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-61771"
-      ],
+      "aliases": ["CVE-2025-61771"],
       "severity": "HIGH",
       "summary": "Rack: Multipart parser buffers large non‑file fields entirely in memory, enabling DoS (memory exhaustion)",
       "ranges": [
@@ -10618,9 +9465,7 @@
       "id": "GHSA-whrj-4476-wvmp",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-25500"
-      ],
+      "aliases": ["CVE-2026-25500"],
       "severity": "MEDIUM",
       "summary": "Stored XSS in Rack::Directory via javascript: filenames rendered into anchor href",
       "ranges": [
@@ -10641,9 +9486,7 @@
       "id": "GHSA-wpv5-97wm-hp9c",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2025-61772"
-      ],
+      "aliases": ["CVE-2025-61772"],
       "severity": "HIGH",
       "summary": "Rack's multipart parser buffers unbounded per-part headers, enabling DoS (memory exhaustion)",
       "ranges": [
@@ -10664,9 +9507,7 @@
       "id": "GHSA-wq4h-7r42-5hrr",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2022-30123"
-      ],
+      "aliases": ["CVE-2022-30123"],
       "severity": "CRITICAL",
       "summary": "Possible shell escape sequence injection vulnerability in Rack",
       "ranges": [
@@ -10687,9 +9528,7 @@
       "id": "GHSA-wvg4-6p58-3gh3",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-125110"
-      ],
+      "aliases": ["CVE-2026-125110"],
       "severity": "MEDIUM",
       "summary": "Rack: Rack::Static header_rules bypass via dot-segment normalization mismatch",
       "ranges": [
@@ -10710,9 +9549,7 @@
       "id": "GHSA-x8cg-fq8g-mxfx",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2026-34826"
-      ],
+      "aliases": ["CVE-2026-34826"],
       "severity": "MEDIUM",
       "summary": "Rack's multipart byte range processing allows denial of service via excessive overlapping ranges",
       "ranges": [
@@ -10733,9 +9570,7 @@
       "id": "GHSA-xc85-32mf-xpv8",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2013-0263"
-      ],
+      "aliases": ["CVE-2013-0263"],
       "severity": "MEDIUM",
       "summary": "Rack arbitrary code execution via timing attack",
       "ranges": [
@@ -10756,9 +9591,7 @@
       "id": "GHSA-xj5v-6v4g-jfw6",
       "ecosystem": "RubyGems",
       "packageName": "rack",
-      "aliases": [
-        "CVE-2024-26141"
-      ],
+      "aliases": ["CVE-2024-26141"],
       "severity": "LOW",
       "summary": "Rack has possible DoS Vulnerability with Range Header",
       "ranges": [

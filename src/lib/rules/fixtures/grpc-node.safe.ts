@@ -18,7 +18,11 @@ export function startServer(
   const server = new grpc.Server({ interceptors: [authInterceptor] } as any);
   server.bindAsync(
     "0.0.0.0:443",
-    grpc.ServerCredentials.createSsl(rootCert, [{ private_key: privateKey, cert_chain: certChain }], true),
+    grpc.ServerCredentials.createSsl(
+      rootCert,
+      [{ private_key: privateKey, cert_chain: certChain }],
+      true,
+    ),
     callback,
   );
   return server;

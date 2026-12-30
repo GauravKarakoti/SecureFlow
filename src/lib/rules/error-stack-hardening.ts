@@ -6,9 +6,7 @@ import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
 export type ErrorStackHardeningKind =
-  | "http-stack-leak"
-  | "debug-flag-enabled"
-  | "diagnostic-endpoint";
+  "http-stack-leak" | "debug-flag-enabled" | "diagnostic-endpoint";
 
 export interface ErrorStackHardeningMatch {
   kind: ErrorStackHardeningKind;
@@ -68,17 +66,14 @@ export function analyzeErrorStackLine(
       severity: "HIGH",
       lineNumber,
       snippet: trimmed,
-      message:
-        "Unauthenticated or sensitive diagnostic debug endpoint exposed.",
+      message: "Unauthenticated or sensitive diagnostic debug endpoint exposed.",
     });
   }
 
   return matches;
 }
 
-export function analyzeErrorStackPatch(
-  patch: string,
-): ErrorStackHardeningMatch[] {
+export function analyzeErrorStackPatch(patch: string): ErrorStackHardeningMatch[] {
   const hunks = parseUnifiedPatch(patch);
   const added = addedLines(hunks);
   const results: ErrorStackHardeningMatch[] = [];

@@ -40,8 +40,7 @@ export function containsSvgInjectionVector(raw: string): boolean {
 }
 
 const DANGEROUS_TAG_RE = /^<\s*(?:script|foreignObject|iframe)\b/i;
-const TAG_EVENT_HANDLER_RE =
-  /(?:^|\s)on(?:load|error|click|mouseover|focus|animationstart)\s*=/i;
+const TAG_EVENT_HANDLER_RE = /(?:^|\s)on(?:load|error|click|mouseover|focus|animationstart)\s*=/i;
 const DANGEROUS_HREF_RE =
   /(?:^|\s)(?:xlink:)?href\s*=\s*["']?\s*(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/i;
 

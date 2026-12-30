@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  LeaseFencedIdempotencyGuard,
-  computeCanonicalPayloadDigest,
-} from "./lease-fenced-guard";
+import { LeaseFencedIdempotencyGuard, computeCanonicalPayloadDigest } from "./lease-fenced-guard";
 import { acquireFencedRequest } from "./request-guard";
 import { classifyFencedIdempotencyOutcome } from "./replay-classifier";
 
@@ -66,14 +63,16 @@ describe("lease-fenced-guard", () => {
     expect(takeover.fencingToken).toBeGreaterThan(first.fencingToken);
 
     // Stale first worker tries to commit -> rejected!
-    expect(guard.complete(first.compositeKey, first.fencingToken, 200, { scanId: "stale" })).toEqual({
+    expect(
+      guard.complete(first.compositeKey, first.fencingToken, 200, { scanId: "stale" }),
+    ).toEqual({
       committed: false,
       reason: "STALE_FENCING_TOKEN",
     });
 
     // Active takeover worker commits -> succeeds & replays!
     expect(
-      guard.complete(takeover.compositeKey, takeover.fencingToken, 201, { scanId: "fresh" })
+      guard.complete(takeover.compositeKey, takeover.fencingToken, 201, { scanId: "fresh" }),
     ).toEqual({ committed: true });
 
     const replay = guard.acquire({
@@ -108,7 +107,7 @@ describe("lease-fenced-guard", () => {
         idempotencyKey: "k-2",
         body: { status: "FIXED" },
         nowMs: 11_000,
-      })
+      }),
     );
     expect(inFlight.category).toBe("IN_FLIGHT_CONFLICT");
     expect(inFlight.httpStatus).toBe(409);

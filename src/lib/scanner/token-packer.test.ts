@@ -4,10 +4,7 @@ import {
   packDiffHunksWithinBudget,
   scoreHunkSecurityRelevance,
 } from "./token-packer";
-import {
-  allocateScanPhaseBudget,
-  planLlmTokenBudget,
-} from "./budget-planner";
+import { allocateScanPhaseBudget, planLlmTokenBudget } from "./budget-planner";
 
 describe("token-packer (#2696)", () => {
   it("estimates tokens deterministically", () => {
@@ -21,10 +18,7 @@ describe("token-packer (#2696)", () => {
       "src/lib/auth/jwt.ts",
       "const res = eval(userInput);",
     );
-    const docsScore = scoreHunkSecurityRelevance(
-      "README.md",
-      "Updated installation instructions.",
-    );
+    const docsScore = scoreHunkSecurityRelevance("README.md", "Updated installation instructions.");
     expect(authScore).toBeGreaterThan(docsScore);
 
     const hunks = [

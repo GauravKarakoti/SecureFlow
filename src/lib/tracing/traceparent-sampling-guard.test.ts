@@ -14,9 +14,15 @@ describe("traceparent-sampling-guard", () => {
       sampled: true,
     });
 
-    expect(parseW3cTraceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01")).toBeNull();
-    expect(parseW3cTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")).toBeNull();
-    expect(parseW3cTraceparent("00-UPPERCASE000000000000000000000000-00f067aa0ba902b7-01")).toBeNull();
+    expect(
+      parseW3cTraceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01"),
+    ).toBeNull();
+    expect(
+      parseW3cTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01"),
+    ).toBeNull();
+    expect(
+      parseW3cTraceparent("00-UPPERCASE000000000000000000000000-00f067aa0ba902b7-01"),
+    ).toBeNull();
   });
 
   it("wires extractOrMintChildTraceparent into tracing/index", () => {
@@ -41,7 +47,7 @@ describe("traceparent-sampling-guard", () => {
         { scanId: "s4", traceId: "t4", stage: "llm-review", durationMs: 500, status: "ERROR" }, // kept!
       ],
       guard,
-      { nowMs: 100_000 }
+      { nowMs: 100_000 },
     );
 
     expect(res.droppedNormalSpanCount).toBe(1);

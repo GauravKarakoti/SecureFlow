@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeOutboundWebhookSignature } from "./outbound-signature";
-import {
-  planOutboundRetryOrDlq,
-  verifyDeliveredWebhookSignature,
-} from "./outbound-dispatcher";
+import { planOutboundRetryOrDlq, verifyDeliveredWebhookSignature } from "./outbound-dispatcher";
 
 describe("outbound-backoff-verifier", () => {
   it("distinguishes DELIVERED, retryable 429/5xx backoff, and permanent 4xx/exhausted DLQ", () => {

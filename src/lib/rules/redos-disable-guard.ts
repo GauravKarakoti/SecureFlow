@@ -59,8 +59,7 @@ export function auditRuleDisableDirectives(
   criticalRuleIds: ReadonlySet<string> | readonly string[],
   options: { requireReason?: boolean; nowMs?: number } = {},
 ): RuleDisableAuditReport {
-  const criticalSet =
-    criticalRuleIds instanceof Set ? criticalRuleIds : new Set(criticalRuleIds);
+  const criticalSet = criticalRuleIds instanceof Set ? criticalRuleIds : new Set(criticalRuleIds);
   const requireReason = options.requireReason ?? true;
   const nowMs = options.nowMs ?? Date.now();
 

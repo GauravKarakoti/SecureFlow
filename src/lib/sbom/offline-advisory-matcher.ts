@@ -117,7 +117,7 @@ export function verifyOfflineAdvisoryDataset(dataset: OfflineAdvisoryMirrorDatas
 export function loadOfflineAdvisoryMirror(
   mirrorPath: string = DEFAULT_OFFLINE_MIRROR_PATH,
 ): OfflineAdvisoryMirrorDataset {
-  const stat = fs.statSync(mirrorPath);
+  const stat = fs.statSync(/*turbopackIgnore: true*/ mirrorPath);
   if (
     cachedDefaultDataset &&
     cachedDefaultDataset.filePath === mirrorPath &&
@@ -126,7 +126,7 @@ export function loadOfflineAdvisoryMirror(
     return cachedDefaultDataset.dataset;
   }
 
-  const raw = fs.readFileSync(mirrorPath, "utf8");
+  const raw = fs.readFileSync(/*turbopackIgnore: true*/ mirrorPath, "utf8");
   const parsed = JSON.parse(raw) as OfflineAdvisoryMirrorDataset;
   const check = verifyOfflineAdvisoryDataset(parsed);
   if (!check.valid) {

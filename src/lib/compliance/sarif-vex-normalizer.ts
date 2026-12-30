@@ -77,9 +77,7 @@ export function computeDeterministicSarifFingerprints(input: {
 } {
   const normalizedUri = normalizeArtifactUri(input.uri);
   const rawBasis =
-    input.codeSnippet ||
-    input.explanation ||
-    `${input.ruleId}:${normalizedUri}:${input.lineStart}`;
+    input.codeSnippet || input.explanation || `${input.ruleId}:${normalizedUri}:${input.lineStart}`;
   const canonicalBasis = normalizeSnippetForFingerprint(rawBasis);
 
   const lineHash = createHash("sha256").update(canonicalBasis, "utf8").digest("hex");

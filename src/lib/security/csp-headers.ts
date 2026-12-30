@@ -1,8 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {
-  validateCspNonceEntropy,
-  type StrictCspNonceResult,
-} from "./csp-csrf-guard";
+import { validateCspNonceEntropy, type StrictCspNonceResult } from "./csp-csrf-guard";
 
 export type SecurityHeaderProfile = "ui" | "api";
 
@@ -159,7 +156,8 @@ export function applySecurityHeaders<T extends HeaderMutableResponse>(
   const built = buildStrictSecurityHeaders(options);
   if (response?.headers && typeof response.headers.set === "function") {
     for (const [key, value] of Object.entries(built.headers)) {
-      const existing = typeof response.headers.get === "function" ? response.headers.get(key) : null;
+      const existing =
+        typeof response.headers.get === "function" ? response.headers.get(key) : null;
       if (!existing) {
         response.headers.set(key, value);
       }

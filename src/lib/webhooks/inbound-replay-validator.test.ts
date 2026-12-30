@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseTimestampMs,
-  validateInboundWebhookEnvelope,
-} from "./inbound-handler";
+import { parseTimestampMs, validateInboundWebhookEnvelope } from "./inbound-handler";
 
 describe("inbound-replay-validator (#2746)", () => {
   it("rejects oversized payloads with PAYLOAD_TOO_LARGE", () => {

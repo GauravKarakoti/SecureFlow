@@ -7,10 +7,13 @@ export interface OpenRedirectHardeningFinding extends ScanFinding {
 }
 
 const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rb)$/i;
-const REDIRECT_SINK_RE = /\b(?:NextResponse\.redirect|res\.redirect|redirect)\s*\(|window\.location(?:\.href)?\s*=/;
-const USER_REDIRECT_PARAM_RE = /\b(?:req\.(?:query|body|params)|searchParams\.get|next|returnTo|redirectUrl|callbackUrl)\b/i;
+const REDIRECT_SINK_RE =
+  /\b(?:NextResponse\.redirect|res\.redirect|redirect)\s*\(|window\.location(?:\.href)?\s*=/;
+const USER_REDIRECT_PARAM_RE =
+  /\b(?:req\.(?:query|body|params)|searchParams\.get|next|returnTo|redirectUrl|callbackUrl)\b/i;
 const NAIVE_SLASH_CHECK_RE = /\.startsWith\s*\(\s*["']\/["']\s*\)/;
-const STRICT_RELATIVE_GUARD_RE = /startsWith\s*\(\s*["']\/\/["']\s*\)|startsWith\s*\(\s*["']\/\\\\["']\s*\)|isSafeRelativeRedirect/;
+const STRICT_RELATIVE_GUARD_RE =
+  /startsWith\s*\(\s*["']\/\/["']\s*\)|startsWith\s*\(\s*["']\/\\\\["']\s*\)|isSafeRelativeRedirect/;
 
 export function analyzeOpenRedirectHardening(
   files: readonly FileChange[],
@@ -42,7 +45,8 @@ export function analyzeOpenRedirectHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["OPEN_REDIRECT_UNVALIDATED_SINK"],
-          remediation: "Validate redirect targets against an allowlist or ensure single-leading-slash relative paths rejecting '//' and '/\\'.",
+          remediation:
+            "Validate redirect targets against an allowlist or ensure single-leading-slash relative paths rejecting '//' and '/\\'.",
         });
       }
 

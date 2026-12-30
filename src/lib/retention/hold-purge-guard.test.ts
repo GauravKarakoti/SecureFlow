@@ -10,8 +10,18 @@ describe("hold-purge-guard", () => {
   it("enforces active TENANT/REPO/RECORD holds over TTL purge eligibility and ignores expired holds", () => {
     const records = [
       { id: "r1", tenantId: "t-held", repositoryId: "repo-1", createdAt: "2024-01-01T00:00:00Z" },
-      { id: "r2", tenantId: "t-free", repositoryId: "repo-held", createdAt: "2024-01-01T00:00:00Z" },
-      { id: "r3", tenantId: "t-free", repositoryId: "repo-free", createdAt: "2024-01-01T00:00:00Z" },
+      {
+        id: "r2",
+        tenantId: "t-free",
+        repositoryId: "repo-held",
+        createdAt: "2024-01-01T00:00:00Z",
+      },
+      {
+        id: "r3",
+        tenantId: "t-free",
+        repositoryId: "repo-free",
+        createdAt: "2024-01-01T00:00:00Z",
+      },
     ];
 
     const res = partitionWithScopedLegalHolds(
@@ -22,7 +32,7 @@ describe("hold-purge-guard", () => {
         { holdId: "h2", scope: "REPO", targetId: "repo-held", expiresAtMs: now.getTime() + 60_000 },
         { holdId: "h3", scope: "RECORD", targetId: "r3", expiresAtMs: now.getTime() - 1000 }, // expired!
       ],
-      { now }
+      { now },
     );
 
     expect(res.eligibleForPurge.map((r) => r.id)).toEqual(["r3"]);
@@ -37,7 +47,7 @@ describe("hold-purge-guard", () => {
       ],
       cutoff,
       secret,
-      { now }
+      { now },
     );
 
     expect(plan.receipt.purgedRecordIds).toEqual(["r2"]);
@@ -46,8 +56,8 @@ describe("hold-purge-guard", () => {
       verifySignedPurgeReceipt(
         { ...plan.receipt, purgedRecordIds: ["r2", "r1"] },
         plan.signature,
-        secret
-      )
+        secret,
+      ),
     ).toBe(false);
   });
 });

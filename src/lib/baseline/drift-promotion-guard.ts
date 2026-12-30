@@ -46,7 +46,11 @@ export function classifyBaselineLineDrift<T extends BaselineFindingLike = Baseli
   }
 
   const unchanged: T[] = [];
-  const lineShifted: Array<{ finding: T; previousLine: number | null; currentLine: number | null }> = [];
+  const lineShifted: Array<{
+    finding: T;
+    previousLine: number | null;
+    currentLine: number | null;
+  }> = [];
   const newRegressions: T[] = [];
   const seenKeys = new Set<string>();
 

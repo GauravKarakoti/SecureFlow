@@ -1,13 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  auditLockfileSha512Coverage,
-  validateSriIntegrityHash,
-} from "./integrity-spdx-gate";
-import {
-  auditPackageLockSha512Coverage,
-  verifyPackageLockIntegrity,
-} from "./lockfile-integrity";
+import { auditLockfileSha512Coverage, validateSriIntegrityHash } from "./integrity-spdx-gate";
+import { auditPackageLockSha512Coverage, verifyPackageLockIntegrity } from "./lockfile-integrity";
 import { gateSbomReleasePolicy, PERMISSIVE_ONLY_POLICY } from "./spdx-license-policy";
 
 function makeSha512Sri(seed: string): string {
@@ -22,7 +16,9 @@ describe("lockfile SHA-512 integrity-hash auditor & copyleft SPDX license-compat
     expect(valid.meetsSha512Policy).toBe(true);
     expect(valid.isWeak).toBe(false);
 
-    const weak = validateSriIntegrityHash(`sha1-${createHash("sha1").update("x").digest("base64")}`);
+    const weak = validateSriIntegrityHash(
+      `sha1-${createHash("sha1").update("x").digest("base64")}`,
+    );
     expect(weak.validFormat).toBe(true);
     expect(weak.isWeak).toBe(true);
     expect(weak.meetsSha512Policy).toBe(false);
@@ -80,7 +76,13 @@ describe("lockfile SHA-512 integrity-hash auditor & copyleft SPDX license-compat
 
     const passGate = gateSbomReleasePolicy({
       dependencies: [
-        { name: "mit-lib", version: "1.0.0", license: "MIT" },
+        {
+          name: "mit-lib",
+          version: "1.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+          license: "MIT",
+        },
       ],
       lockfileContent: cleanLock,
       policy: PERMISSIVE_ONLY_POLICY,
@@ -91,7 +93,13 @@ describe("lockfile SHA-512 integrity-hash auditor & copyleft SPDX license-compat
 
     const blockedGate = gateSbomReleasePolicy({
       dependencies: [
-        { name: "copyleft-lib", version: "2.0.0", license: "GPL-3.0-only" },
+        {
+          name: "copyleft-lib",
+          version: "2.0.0",
+          manifestFile: "package.json",
+          ecosystem: "npm",
+          license: "GPL-3.0-only",
+        },
       ],
       lockfileContent: cleanLock,
       policy: PERMISSIVE_ONLY_POLICY,

@@ -59,9 +59,30 @@ describe("superseded-PR scan coalescer & stalled-worker priority-aging watchdog"
 
     const sweep = evaluateWatchdogSweepBatch(
       [
-        { id: "ok", status: "PROCESSING", startedAtMs: 90_000, leaseTtlMs: 30_000, attemptsMade: 0 },
-        { id: "stalled", status: "PROCESSING", startedAtMs: 10_000, leaseTtlMs: 30_000, attemptsMade: 1, maxAttempts: 3, basePriority: 8 },
-        { id: "dead", status: "PROCESSING", startedAtMs: 10_000, leaseTtlMs: 30_000, attemptsMade: 3, maxAttempts: 3 },
+        {
+          id: "ok",
+          status: "PROCESSING",
+          startedAtMs: 90_000,
+          leaseTtlMs: 30_000,
+          attemptsMade: 0,
+        },
+        {
+          id: "stalled",
+          status: "PROCESSING",
+          startedAtMs: 10_000,
+          leaseTtlMs: 30_000,
+          attemptsMade: 1,
+          maxAttempts: 3,
+          basePriority: 8,
+        },
+        {
+          id: "dead",
+          status: "PROCESSING",
+          startedAtMs: 10_000,
+          leaseTtlMs: 30_000,
+          attemptsMade: 3,
+          maxAttempts: 3,
+        },
       ],
       100_000,
     );
@@ -74,8 +95,22 @@ describe("superseded-PR scan coalescer & stalled-worker priority-aging watchdog"
 
   it("integrates into job-coalescer.ts and priority-watchdog.ts helpers", () => {
     const coalescePlan = coalesceSupersededPrBatch([
-      { id: "a", repositoryFullName: "Org/Svc", prNumber: 7, headSha: "111", status: "PENDING", queuedAtMs: 100 },
-      { id: "b", repositoryFullName: "org/svc", prNumber: 7, headSha: "222", status: "PENDING", queuedAtMs: 200 },
+      {
+        id: "a",
+        repositoryFullName: "Org/Svc",
+        prNumber: 7,
+        headSha: "111",
+        status: "PENDING",
+        queuedAtMs: 100,
+      },
+      {
+        id: "b",
+        repositoryFullName: "org/svc",
+        prNumber: 7,
+        headSha: "222",
+        status: "PENDING",
+        queuedAtMs: 200,
+      },
     ]);
     expect(coalescePlan.retained.map((j) => j.id)).toEqual(["b"]);
     expect(coalescePlan.superseded.map((j) => j.id)).toEqual(["a"]);
@@ -86,9 +121,9 @@ describe("superseded-PR scan coalescer & stalled-worker priority-aging watchdog"
     );
     expect(decision.decision).toBe("SUPERSEDE_PRIOR");
 
-    expect(
-      calculateScanJobPriority({ fileCount: 5, baseRef: "main", queuedWaitMs: 240_000 }),
-    ).toBe(1);
+    expect(calculateScanJobPriority({ fileCount: 5, baseRef: "main", queuedWaitMs: 240_000 })).toBe(
+      1,
+    );
 
     const swept = sweepStalledScanJobs(
       [{ id: "s1", status: "PROCESSING", startedAtMs: 1000, leaseTtlMs: 5000, attemptsMade: 0 }],

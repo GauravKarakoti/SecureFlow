@@ -44,18 +44,12 @@ export interface SocialGamingRuleOptions {
 }
 
 export const SOCIAL_GAMING_REVOCATION_URLS: Record<SocialGamingRuleId, string> = {
-  [SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET]:
-    "https://developers.facebook.com/apps/",
-  [SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS]:
-    "https://developer.x.com/en/portal/projects-and-apps",
-  [SOCIAL_GAMING_RULE_IDS.LINKEDIN_CLIENT_SECRET]:
-    "https://www.linkedin.com/developers/apps",
-  [SOCIAL_GAMING_RULE_IDS.TWITCH_CLIENT_SECRET]:
-    "https://dev.twitch.tv/console/apps",
-  [SOCIAL_GAMING_RULE_IDS.STEAM_API_KEY]:
-    "https://steamcommunity.com/dev/apikey",
-  [SOCIAL_GAMING_RULE_IDS.DISCORD_CLIENT_SECRET]:
-    "https://discord.com/developers/applications",
+  [SOCIAL_GAMING_RULE_IDS.FACEBOOK_APP_SECRET]: "https://developers.facebook.com/apps/",
+  [SOCIAL_GAMING_RULE_IDS.X_API_CREDENTIALS]: "https://developer.x.com/en/portal/projects-and-apps",
+  [SOCIAL_GAMING_RULE_IDS.LINKEDIN_CLIENT_SECRET]: "https://www.linkedin.com/developers/apps",
+  [SOCIAL_GAMING_RULE_IDS.TWITCH_CLIENT_SECRET]: "https://dev.twitch.tv/console/apps",
+  [SOCIAL_GAMING_RULE_IDS.STEAM_API_KEY]: "https://steamcommunity.com/dev/apikey",
+  [SOCIAL_GAMING_RULE_IDS.DISCORD_CLIENT_SECRET]: "https://discord.com/developers/applications",
 };
 
 interface AnalyzedLine {
@@ -191,7 +185,8 @@ const STEAM_QUERY_KEY_RE = /[?&]key=([A-F0-9]{32})/g;
 const STEAM_CTX_PROP_RE = /\b(apiKey|webApiKey|key)\b["']?[ \t]*:[ \t]*["']([A-F0-9]{32})["']/g;
 
 // 6. Discord OAuth Client Secrets
-const DISCORD_CTX_RE = /\b(?:discord|discord\.com\/api|discordapp\.com|passport-discord|DISCORD_)\b/i;
+const DISCORD_CTX_RE =
+  /\b(?:discord|discord\.com\/api|discordapp\.com|passport-discord|DISCORD_)\b/i;
 const DISCORD_EXPLICIT_RE =
   /\b(DISCORD_(?:CLIENT_SECRET|OAUTH_SECRET)|discord(?:ClientSecret|OAuthSecret))\b["']?[ \t]*[:=][ \t]*["']?([A-Za-z0-9_-]{24,80})["']?/gi;
 const DISCORD_CTX_PROP_RE =

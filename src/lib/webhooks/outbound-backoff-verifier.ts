@@ -7,10 +7,7 @@ import {
   type BackoffScheduleVerificationResult,
 } from "./dlq-jitter-guard";
 
-export type OutboundDeliveryDisposition =
-  | "DELIVERED"
-  | "RETRY_SCHEDULED"
-  | "PERMANENT_DLQ";
+export type OutboundDeliveryDisposition = "DELIVERED" | "RETRY_SCHEDULED" | "PERMANENT_DLQ";
 
 export interface OutboundDeliveryClassificationInput {
   statusCode?: number | null;

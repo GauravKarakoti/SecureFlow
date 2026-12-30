@@ -3,9 +3,7 @@
  */
 
 export type PromptHardeningSignalKind =
-  | "delimiter-breakout"
-  | "role-tag-spoofing"
-  | "instruction-override";
+  "delimiter-breakout" | "role-tag-spoofing" | "instruction-override";
 
 export interface PromptHardeningFinding {
   kind: PromptHardeningSignalKind;

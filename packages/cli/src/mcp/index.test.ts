@@ -116,10 +116,7 @@ describe("packages/cli/src/mcp (SecureFlow Threat Intelligence MCP Server)", () 
     });
 
     it("blocks attempts referencing internal secret token variable names", () => {
-      const attempts = [
-        { key: "armor_iq_intent_token" },
-        { auth: "ARMORIQ_API_KEY" },
-      ];
+      const attempts = [{ key: "armor_iq_intent_token" }, { auth: "ARMORIQ_API_KEY" }];
 
       for (const args of attempts) {
         const result = evaluateMcpInputGuard("query_threat_intelligence", args);

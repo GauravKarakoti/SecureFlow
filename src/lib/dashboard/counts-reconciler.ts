@@ -96,7 +96,13 @@ export function reconcileDashboardFindingCounts(input: {
       reconciled.dismissed += 1;
     } else {
       reconciled.open += 1;
-      if (sev === "CRITICAL" || sev === "HIGH" || sev === "MEDIUM" || sev === "LOW" || sev === "INFO") {
+      if (
+        sev === "CRITICAL" ||
+        sev === "HIGH" ||
+        sev === "MEDIUM" ||
+        sev === "LOW" ||
+        sev === "INFO"
+      ) {
         reconciled.bySeverity[sev] += 1;
       } else {
         reconciled.bySeverity.INFO += 1;

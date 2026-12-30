@@ -6,6 +6,19 @@ import {
 } from "./cross-pass-dedup";
 import { deduplicateFindings } from "./finding-dedup";
 
+type CrossPassTestFinding = {
+  severity: string;
+  confidence?: number;
+  crossPassMeta?: {
+    clusterSize: number;
+    equivalenceGroup: string;
+    minLine: number;
+    maxLine: number;
+    mergedSources: string[];
+    mergedSignatures: string[];
+  };
+};
+
 describe("cross-pass-dedup", () => {
   it("recognizes CWE equivalence groups across related weaknesses", () => {
     expect(getCweEquivalenceGroup("CWE-89")).toBe("CWE-GROUP-SQLI");
@@ -42,16 +55,18 @@ describe("cross-pass-dedup", () => {
     expect(result.findings).toHaveLength(1);
     expect(result.telemetry.collapsedCount).toBe(1);
     expect(result.telemetry.clustersMerged).toBe(1);
-    expect(result.findings[0].severity).toBe("CRITICAL");
-    expect(result.findings[0].confidence).toBe(0.96);
-    expect(result.findings[0].crossPassMeta).toMatchObject({
+
+    const first = result.findings[0] as unknown as CrossPassTestFinding;
+    expect(first.severity).toBe("CRITICAL");
+    expect(first.confidence).toBe(0.96);
+    expect(first.crossPassMeta).toMatchObject({
       clusterSize: 2,
       equivalenceGroup: "CWE-GROUP-SQLI",
       minLine: 42,
       maxLine: 44,
     });
-    expect(result.findings[0].crossPassMeta?.mergedSources).toEqual(["llm", "deterministic"]);
-    expect(result.findings[0].crossPassMeta?.mergedSignatures).toHaveLength(2);
+    expect(first.crossPassMeta?.mergedSources).toEqual(["llm", "deterministic"]);
+    expect(first.crossPassMeta?.mergedSignatures).toHaveLength(2);
   });
 
   it("preserves distinct vulnerabilities outside the line window or with unrelated CWEs", () => {
@@ -113,6 +128,6 @@ describe("cross-pass-dedup", () => {
 
     expect(result.findings).toHaveLength(1);
     expect(result.telemetry.collapsedCount).toBe(1);
-    expect(result.findings[0].severity).toBe("HIGH");
+    expect((result.findings[0] as unknown as { severity: string }).severity).toBe("HIGH");
   });
 });

@@ -64,7 +64,9 @@ export function computeCycleSafeReachability(
     }
   }
 
-  reachable.sort((a, b) => a.depth - b.depth || a.vulnerablePackage.localeCompare(b.vulnerablePackage));
+  reachable.sort(
+    (a, b) => a.depth - b.depth || a.vulnerablePackage.localeCompare(b.vulnerablePackage),
+  );
   unreachablePackages.sort((a, b) => a.localeCompare(b));
 
   return {
@@ -89,11 +91,7 @@ export function boundedDamerauLevenshtein(a: string, b: string): number {
   for (let i = 1; i <= lenA; i++) {
     for (let j = 1; j <= lenB; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      let val = Math.min(
-        dp[i - 1]![j]! + 1,
-        dp[i]![j - 1]! + 1,
-        dp[i - 1]![j - 1]! + cost,
-      );
+      let val = Math.min(dp[i - 1]![j]! + 1, dp[i]![j - 1]! + 1, dp[i - 1]![j - 1]! + cost);
       if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
         val = Math.min(val, dp[i - 2]![j - 2]! + cost);
       }

@@ -19,7 +19,7 @@ describe("intake-confidence-guard", () => {
           repositoryName: "acme/web",
           dependencies: [{ ecosystem: "npm", name: "lodash", version: "4.17.20" }],
         },
-      ]
+      ],
     );
 
     expect(res.redaction.redactedCount).toBe(3);
@@ -37,7 +37,7 @@ describe("intake-confidence-guard", () => {
         rationale: "CVE matched",
         metadata: {},
       } as never,
-      { cveExactMatch: true, packageEcosystemMatch: true, cweAligned: true }
+      { cveExactMatch: true, packageEcosystemMatch: true, cweAligned: true },
     );
     expect(high.calibration.tier).toBe("AUTO_ESCALATE");
     expect(high.action.action).toBe("ISOLATE_SYSTEM");
@@ -49,7 +49,7 @@ describe("intake-confidence-guard", () => {
         rationale: "Weak keyword match",
         metadata: {},
       } as never,
-      { cveExactMatch: false, packageEcosystemMatch: false, cweAligned: true }
+      { cveExactMatch: false, packageEcosystemMatch: false, cweAligned: true },
     );
     expect(low.calibration.tier).toBe("LOW_CONFIDENCE_ARCHIVE");
     expect(low.action.action).toBe("MONITOR");

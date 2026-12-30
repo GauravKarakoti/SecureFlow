@@ -14,8 +14,7 @@ export interface UpgradeAdvice {
   breakingChangeLikely: boolean;
 }
 
-const SEMVER_RE =
-  /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER_RE = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
 export function parseSemver(raw: string): ParsedSemver | null {
   if (!raw || typeof raw !== "string") return null;
@@ -121,7 +120,10 @@ function matchesConjunction(ver: ParsedSemver, clause: string): boolean {
 export function satisfiesSemverRange(version: string, rangeExpr: string): boolean {
   const ver = parseSemver(version);
   if (!ver) return false;
-  const clauses = rangeExpr.split("||").map((c) => c.trim()).filter(Boolean);
+  const clauses = rangeExpr
+    .split("||")
+    .map((c) => c.trim())
+    .filter(Boolean);
   if (clauses.length === 0) return false;
   return clauses.some((c) => matchesConjunction(ver, c));
 }

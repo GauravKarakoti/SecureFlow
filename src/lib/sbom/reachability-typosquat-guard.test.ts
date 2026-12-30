@@ -38,10 +38,10 @@ describe("reachability-typosquat-guard", () => {
 
     const risks = detectReachableTyposquatRisks(
       [
-        { name: "lodahs", version: "1.0.0", ecosystem: "npm" },
-        { name: "axois", version: "1.0.0", ecosystem: "npm" },
+        { name: "lodahs", version: "1.0.0", manifestFile: "package.json", ecosystem: "npm" },
+        { name: "axois", version: "1.0.0", manifestFile: "package.json", ecosystem: "npm" },
       ],
-      graph
+      graph,
     );
 
     const lodahsRisk = risks.find((r) => r.dependency.name === "lodahs");

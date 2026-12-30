@@ -120,9 +120,7 @@ export function coalesceTenantScanQueue<T extends TenantQueuedScanJob>(
  * Classifies DLQ jobs hitting fatal non-retryable errors or exhausted retry
  * attempts as QUARANTINED so poison pills do not loop indefinitely.
  */
-export function classifyDlqPoisonPill(
-  input: DlqPoisonPillInput,
-): DlqPoisonPillClassification {
+export function classifyDlqPoisonPill(input: DlqPoisonPillInput): DlqPoisonPillClassification {
   const maxAttempts = Math.max(1, input.maxAttempts ?? 5);
   const code = (input.errorCode ?? "").trim().toUpperCase();
   const msg = (input.errorMessage ?? "").trim();
