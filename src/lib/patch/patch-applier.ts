@@ -60,6 +60,8 @@ export interface FuzzyPatchApplyOptions {
   expectedFilePath?: string;
   maxFuzzyOffset?: number;
   dryRun?: boolean;
+  allowWhitespaceTolerance?: boolean;
+  preserveEol?: boolean;
 }
 
 export interface FuzzyPatchApplyResult {
@@ -161,13 +163,24 @@ export function parseUnifiedDiff(patch: string): ParsedUnifiedDiff {
   return { oldPath, newPath, hunks };
 }
 
-function matchesAt(sourceLines: string[], startIndex: number, hunk: ParsedDiffHunk): boolean {
+function matchesAt(
+  sourceLines: string[],
+  startIndex: number,
+  hunk: ParsedDiffHunk,
+  allowWhitespaceTolerance = false,
+): boolean {
   const expectedOldLines = hunk.lines.filter((l) => l.type !== "add");
   if (startIndex < 0 || startIndex + expectedOldLines.length > sourceLines.length) {
     return false;
   }
   for (let i = 0; i < expectedOldLines.length; i++) {
-    if (sourceLines[startIndex + i] !== expectedOldLines[i].text) {
+    if (
+      !matchContextLineNormalized(
+        sourceLines[startIndex + i]!,
+        expectedOldLines[i]!.text,
+        allowWhitespaceTolerance,
+      )
+    ) {
       return false;
     }
   }
@@ -180,18 +193,28 @@ function findMatchingIndex(
   minIndex: number,
   hunk: ParsedDiffHunk,
   maxFuzzyOffset: number,
+  allowWhitespaceTolerance = false,
 ): { matchedIndex: number; offset: number } | null {
-  if (targetIndex >= minIndex && matchesAt(sourceLines, targetIndex, hunk)) {
+  if (
+    targetIndex >= minIndex &&
+    matchesAt(sourceLines, targetIndex, hunk, allowWhitespaceTolerance)
+  ) {
     return { matchedIndex: targetIndex, offset: 0 };
   }
 
   for (let delta = 1; delta <= maxFuzzyOffset; delta++) {
     const forward = targetIndex + delta;
-    if (forward >= minIndex && matchesAt(sourceLines, forward, hunk)) {
+    if (
+      forward >= minIndex &&
+      matchesAt(sourceLines, forward, hunk, allowWhitespaceTolerance)
+    ) {
       return { matchedIndex: forward, offset: delta };
     }
     const backward = targetIndex - delta;
-    if (backward >= minIndex && matchesAt(sourceLines, backward, hunk)) {
+    if (
+      backward >= minIndex &&
+      matchesAt(sourceLines, backward, hunk, allowWhitespaceTolerance)
+    ) {
       return { matchedIndex: backward, offset: -delta };
     }
   }
@@ -266,6 +289,8 @@ export function applyUnifiedPatchWithConflictDetection(
   if (sourceHasTrailingNewline) {
     sourceLines.pop();
   }
+  const allowWhitespaceTolerance = options.allowWhitespaceTolerance ?? false;
+  const preserveEol = options.preserveEol ?? true;
 
   // Pre-check for overlapping hunk ranges in the diff itself
   for (let i = 1; i < parsed.hunks.length; i++) {
@@ -306,7 +331,14 @@ export function applyUnifiedPatchWithConflictDetection(
       continue;
     }
 
-    const match = findMatchingIndex(sourceLines, targetIndex, sourceCursor, hunk, maxFuzzyOffset);
+    const match = findMatchingIndex(
+      sourceLines,
+      targetIndex,
+      sourceCursor,
+      hunk,
+      maxFuzzyOffset,
+      allowWhitespaceTolerance,
+    );
     if (!match) {
       conflicts.push({
         hunkIndex: hunk.index,
@@ -355,10 +387,14 @@ export function applyUnifiedPatchWithConflictDetection(
     sourceCursor++;
   }
 
-  let patchedContent = outputLines.join("\n");
-  if (sourceHasTrailingNewline || (outputLines.length > 0 && patch.endsWith("\n"))) {
-    patchedContent += "\n";
-  }
+  const patchDisablesEofNewline = patch.includes("\\ No newline at end of file");
+  const patchedContent = preserveEol
+    ? applyEolPreservingReplacement(source, outputLines, {
+        stripTrailingNewline: patchDisablesEofNewline,
+        forceTrailingNewline: !patchDisablesEofNewline && (sourceHasTrailingNewline || (outputLines.length > 0 && patch.endsWith("\n"))),
+      })
+    : outputLines.join("\n") +
+      (sourceHasTrailingNewline || (outputLines.length > 0 && patch.endsWith("\n")) ? "\n" : "");
 
   return {
     success: true,
@@ -368,6 +404,11 @@ export function applyUnifiedPatchWithConflictDetection(
     conflicts: [],
   };
 }
+
+import {
+  applyEolPreservingReplacement,
+  matchContextLineNormalized,
+} from "./eol-atomic-batch-guard";
 
 export interface GuardedPatchApplyResult extends FuzzyPatchApplyResult {
   blockedReason?: PathGuardReason;
