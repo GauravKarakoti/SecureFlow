@@ -836,7 +836,7 @@ export function generateShareableReportHtml(options: ShareableReportOptions): st
       <div class="metric-card heist-risk">
         <div class="metric-label">Heist Risk Score</div>
         <div class="metric-value-row">
-          <div class="metric-value" style="color: ${heistRisk.color};">${heistRisk.score}</div>
+          <div class="metric-value" style="color: ${sanitizeReportCssColor(heistRisk.color, "#10B981")};">${heistRisk.score}</div>
           <span style="font-size: 16px; color: var(--text-muted); font-family: monospace;">/100</span>
         </div>
         <div class="metric-sub">
@@ -848,7 +848,7 @@ export function generateShareableReportHtml(options: ShareableReportOptions): st
       <div class="metric-card vault-integrity">
         <div class="metric-label">Vault Integrity Status</div>
         <div class="metric-value-row">
-          <div class="metric-value" style="color: ${vaultIntegrity.accentColor};">${vaultIntegrity.percentage}%</div>
+          <div class="metric-value" style="color: ${sanitizeReportCssColor(vaultIntegrity.accentColor, "#10B981")};">${vaultIntegrity.percentage}%</div>
         </div>
         <div class="metric-sub">
           <span class="vault-status-pill">${escapeHtml(vaultIntegrity.status)}</span>
@@ -962,6 +962,30 @@ export function verifyShareableReportAccess(
 }
 
 import { renderExecutivePostureHtml, type ExecutivePostureSummary } from "./executive-posture";
+import {
+  neutralizeSpreadsheetFormulaCell,
+  sanitizeReportCssColor,
+  verifyRenderedDossierSafety,
+  type DossierSafetyReport,
+} from "./dossier-sanitization-diff";
+
+export function renderVerifiedShareableDossier(options: ShareableReportOptions): {
+  html: string;
+  safety: DossierSafetyReport;
+} {
+  const html = generateShareableReportHtml(options);
+  const safety = verifyRenderedDossierSafety(html);
+  return { html, safety };
+}
+
+export function formatSanitizedDossierCsvRow(cells: readonly unknown[]): string {
+  return cells
+    .map((cell) => {
+      const safe = neutralizeSpreadsheetFormulaCell(cell);
+      return `"${safe.replace(/"/g, '""')}"`;
+    })
+    .join(",");
+}
 
 export function generateExecutivePostureReport(options: ShareableReportOptions): {
   html: string;
