@@ -10,6 +10,11 @@ import {
   type BenchmarkCorpusEntry,
   type ScanBenchmarkCorpus,
 } from "./benchmark-corpus";
+import {
+  evaluateRuleThroughputRegression,
+  type RuleThroughputRegressionResult,
+  type ThroughputSampleInput,
+} from "./recall-latency-gate";
 
 export const SCAN_BENCHMARK_SCHEMA_VERSION = "1.0.0";
 export const PARSER_BENCHMARK_RULE_ID = "unified-diff-parser";
@@ -671,4 +676,18 @@ export function computeBenchmarkRunHash(report: ScanBenchmarkReport): string {
       "utf8",
     )
     .digest("hex");
+}
+
+/**
+ * Verifies normalized per-rule `us/KB` benchmark throughput against baseline
+ * tail latency and backtracking bounds (#3386).
+ */
+export function verifyRuleBenchmarkThroughput(input: {
+  baselineSamples: readonly ThroughputSampleInput[];
+  candidateSamples: readonly ThroughputSampleInput[];
+  maxP95UsPerKbRatio?: number;
+  maxSingleRunUsPerKb?: number;
+  minPayloadFloorKb?: number;
+}): RuleThroughputRegressionResult {
+  return evaluateRuleThroughputRegression(input);
 }
