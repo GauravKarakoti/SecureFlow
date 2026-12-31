@@ -389,11 +389,16 @@ export async function runRulePacksInSandbox(
   options: {
     policy?: HostRulePackPolicy;
     repositoryId?: string;
+    previousPackSnapshots?: Readonly<
+      Record<string, { version: string; permissions: RulePackPermissions }>
+    >;
+    approvedEscalationPackIds?: readonly string[];
   } = {},
 ): Promise<RunRulePacksResult> {
   const findings: ScanFinding[] = [];
   const reports: RulePackExecutionReport[] = [];
   const disabledPacks: DisabledRulePackReport[] = [];
+  const approvedSet = new Set(options.approvedEscalationPackIds ?? []);
 
   for (const rawPack of rawPacks) {
     const verified = verifyRulePackManifest(rawPack, options.policy);
@@ -416,6 +421,37 @@ export async function runRulePacksInSandbox(
       });
       logger.warn(`[RulePack] Disabled pack '${verified.packId}': ${verified.error}`);
       continue;
+    }
+
+    const previousSnapshot = options.previousPackSnapshots?.[verified.pack.metadata.id];
+    if (previousSnapshot && !approvedSet.has(verified.pack.metadata.id)) {
+      const capabilityDiff = diffRulePackCapabilities(
+        previousSnapshot.permissions,
+        verified.pack.permissions,
+        previousSnapshot.version,
+        verified.pack.metadata.version,
+      );
+      if (capabilityDiff.requiresAdminApproval) {
+        const detail = `Capability escalation detected (${capabilityDiff.reasons.join(" ")}); explicit admin approval required before sandbox execution.`;
+        const disabledReport: DisabledRulePackReport = {
+          packId: verified.pack.metadata.id,
+          version: verified.pack.metadata.version,
+          reason: "permission_denied",
+          detail,
+          elapsedMs: 0,
+        };
+        disabledPacks.push(disabledReport);
+        reports.push({
+          packId: verified.pack.metadata.id,
+          version: verified.pack.metadata.version,
+          status: "disabled",
+          findingsCount: 0,
+          elapsedMs: 0,
+          disabledReport,
+        });
+        logger.warn(`[RulePack] Blocked unapproved escalation '${verified.pack.metadata.id}': ${detail}`);
+        continue;
+      }
     }
 
     const outcome = await executeVerifiedRulePackInWorker({
@@ -453,3 +489,5 @@ export async function runRulePacksInSandbox(
 
   return { findings, reports, disabledPacks };
 }
+
+import { diffRulePackCapabilities } from "./capability-crl-guard";
