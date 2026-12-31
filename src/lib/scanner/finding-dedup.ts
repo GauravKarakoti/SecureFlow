@@ -67,7 +67,6 @@ export function normalizeFindingSnippet(snippet: string | null | undefined): str
 
 export function extractCanonicalCwe(finding: {
   cwe?: string | null;
-  title?: string | null;
   description?: string | null;
   type?: string | null;
 }): string {
@@ -79,7 +78,6 @@ export function extractCanonicalCwe(finding: {
   }
   const resolved = resolveCwe({
     cwe: finding.cwe ?? undefined,
-    title: finding.title ?? "",
     description: finding.description ?? "",
     type: finding.type ?? "",
   });
@@ -89,7 +87,7 @@ export function extractCanonicalCwe(finding: {
 export function computeCrossCommitKey(
   finding: Pick<
     EnrichedScanFinding,
-    "fileLocation" | "type" | "codeSnippet" | "cwe" | "title" | "description"
+    "fileLocation" | "type" | "codeSnippet" | "cwe" | "description"
   >,
   repositoryId?: string,
 ): string {
@@ -102,7 +100,7 @@ export function computeCrossCommitKey(
   const identity =
     cweKey ||
     typeKey ||
-    String(finding.title ?? "")
+    String(finding.description ?? "")
       .trim()
       .toLowerCase();
   const payload = [repositoryId ?? "", normPath, identity, normSnippet].join("\0");
@@ -190,9 +188,6 @@ export function lineIntervalDistance(a: LineSpan, b: LineSpan): number {
 }
 
 function confidenceValue(finding: EnrichedScanFinding): number {
-  if (typeof finding.confidenceScore === "number" && Number.isFinite(finding.confidenceScore)) {
-    return finding.confidenceScore;
-  }
   const tier = String(finding.confidence ?? "").toUpperCase();
   if (tier === "HIGH") return 0.9;
   if (tier === "MEDIUM") return 0.6;
@@ -293,8 +288,7 @@ function mergeTwoFindings<T extends EnrichedScanFinding>(primary: T, secondary: 
     ...winner,
     cwe: winner.cwe || loser.cwe,
     fingerprint: primary.fingerprint ?? secondary.fingerprint,
-    confidenceScore:
-      Math.max(confidenceValue(primary), confidenceValue(secondary)) || winner.confidenceScore,
+    confidence: winner.confidence ?? loser.confidence,
     ...(mergedSources.length > 1 ? { sources: mergedSources } : {}),
     ...(winner.detectionSource ? { detectionSource: winner.detectionSource } : {}),
     ...(attachedModelExp !== undefined && mergedSources.includes("model")
@@ -634,9 +628,13 @@ export function deduplicateFindings<T extends EnrichedScanFinding>(
 
   const afterNearDuplicate = nearMerged.findings;
   const finalFindings = options.enableCrossPass
-    ? deduplicateCrossPassFindings(afterNearDuplicate, {
-        lineWindow,
-      }).findings
+    ? (deduplicateCrossPassFindings(
+        afterNearDuplicate.map((f) => ({
+          ...f,
+          confidence: confidenceValue(f),
+        })),
+        { lineWindow },
+      ).findings as unknown as T[])
     : afterNearDuplicate;
 
   const groupsMerged =

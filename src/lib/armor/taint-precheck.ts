@@ -23,14 +23,16 @@ const TAINT_SINK_RULES: readonly TaintSinkRule[] = [
     title: "Potential OS Command Injection from untrusted input",
     sinkRegex: /\b(?:exec|execSync|spawnSync)\s*\(\s*(?:`[^`]*\$\{|[^)]*\+)/,
     sanitizerRegex: /\b(?:execFile|execFileSync)\b/,
-    remediation: "Use execFile/spawn with an explicit argument array instead of shell interpolation.",
+    remediation:
+      "Use execFile/spawn with an explicit argument array instead of shell interpolation.",
   },
   {
     id: "taint-sql-injection",
     cwe: "CWE-89",
     severity: "CRITICAL",
     title: "Potential SQL Injection via interpolated query",
-    sinkRegex: /\.(?:query|execute|\$queryRawUnsafe)\s*\(\s*`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i,
+    sinkRegex:
+      /\.(?:query|execute|\$queryRawUnsafe)\s*\(\s*`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i,
     sanitizerRegex: /\$(?:queryRaw\b|1\b)|\?\s*,/,
     remediation: "Use parameterized queries ($1, ?) or Prisma tagged template literals.",
   },
@@ -49,7 +51,8 @@ const TAINT_SINK_RULES: readonly TaintSinkRule[] = [
     severity: "CRITICAL",
     title: "Potential Code Injection via dynamic evaluation",
     sinkRegex: /\b(?:eval|Function)\s*\(/,
-    remediation: "Avoid dynamic eval()/new Function() on runtime strings; use safe JSON/AST parsers.",
+    remediation:
+      "Avoid dynamic eval()/new Function() on runtime strings; use safe JSON/AST parsers.",
   },
 ];
 
@@ -97,8 +100,7 @@ export function analyzeDiffTaintFlows(
 
       for (const rule of TAINT_SINK_RULES) {
         const isShellWrapperBypass =
-          rule.id === "taint-command-injection" &&
-          bypass.codes.includes("SHELL_WRAPPER_BYPASS");
+          rule.id === "taint-command-injection" && bypass.codes.includes("SHELL_WRAPPER_BYPASS");
         if (!isShellWrapperBypass && !rule.sinkRegex.test(line.content)) continue;
         if (
           !bypass.bypassDetected &&

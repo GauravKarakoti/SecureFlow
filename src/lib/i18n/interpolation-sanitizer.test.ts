@@ -3,11 +3,7 @@ import {
   auditAllLocalesAgainstBase,
   escapeHtmlInterpolationValue,
 } from "./interpolation-sanitizer";
-import {
-  auditAllLocaleCatalogs,
-  formatSafeIcuMessage,
-  translate,
-} from "./messages";
+import { auditAllLocaleCatalogs, formatSafeIcuMessage, translate } from "./messages";
 
 describe("interpolation-sanitizer", () => {
   it("escapes HTML/script characters in interpolated parameters and preserves fallback locale", () => {
@@ -20,9 +16,7 @@ describe("interpolation-sanitizer", () => {
       repo: '<img src=x onerror="alert(1)">',
       count: 3,
     });
-    expect(rendered).toBe(
-      "Repo &lt;img src=x onerror=&quot;alert(1)&quot;&gt; has 3 alert(s)",
-    );
+    expect(rendered).toBe("Repo &lt;img src=x onerror=&quot;alert(1)&quot;&gt; has 3 alert(s)");
 
     // Unknown locale falls back to canonical 'en' without throwing
     expect(translate("xx-unknown", "nav.dashboard")).toBeTruthy();

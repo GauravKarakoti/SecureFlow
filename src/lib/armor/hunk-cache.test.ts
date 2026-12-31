@@ -3,19 +3,13 @@ import { compareHunkHashes, extractPatchHunkHashes } from "./hunk-cache";
 
 describe("hunk-cache (#2514)", () => {
   it("produces identical hunk hashes when only line numbers shift", () => {
-    const patchA = [
-      "@@ -10,3 +10,3 @@",
-      " const a = 1;",
-      "-const b = 2;",
-      "+const b = 3;",
-    ].join("\n");
+    const patchA = ["@@ -10,3 +10,3 @@", " const a = 1;", "-const b = 2;", "+const b = 3;"].join(
+      "\n",
+    );
 
-    const patchB = [
-      "@@ -42,3 +45,3 @@",
-      " const a = 1;",
-      "-const b = 2;",
-      "+const b = 3;",
-    ].join("\n");
+    const patchB = ["@@ -42,3 +45,3 @@", " const a = 1;", "-const b = 2;", "+const b = 3;"].join(
+      "\n",
+    );
 
     const hunksA = extractPatchHunkHashes("src/math.ts", patchA);
     const hunksB = extractPatchHunkHashes("src/math.ts", patchB);

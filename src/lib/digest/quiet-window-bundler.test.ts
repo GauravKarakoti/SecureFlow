@@ -42,7 +42,7 @@ describe("quiet-window-bundler", () => {
         tzOffsetMinutes: 330,
         quietHours: { startHourLocal: 22, endHourLocal: 7 },
         bypassForCritical: true,
-      }
+      },
     );
     expect(criticalBypass.window.decision).toBe("CRITICAL_BYPASS");
   });
@@ -75,7 +75,7 @@ describe("quiet-window-bundler", () => {
           createdAt: "2026-12-27T01:00:00Z",
         },
       ],
-      1
+      1,
     );
 
     expect(res.included).toHaveLength(1);

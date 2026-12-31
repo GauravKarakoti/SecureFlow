@@ -5,6 +5,11 @@ import {
   type PatchScopeViolation,
   type PatchScopeViolationCode,
 } from "./patch-scope-guard";
+import {
+  executeAtomicMultiFilePatchBatch,
+  type AtomicMultiFilePatchBatchResult,
+  type AtomicPatchBatchEntry,
+} from "./eol-atomic-batch-guard";
 
 export { evaluatePatchScopeGuard };
 export type {
@@ -239,4 +244,19 @@ export function verifyRemediationPatchWithScope(
     scope,
     overallAllowed: safety.safe && scope.allowed,
   };
+}
+
+/**
+ * Verifies safety and atomically applies a multi-file patch batch, rolling back
+ * every file using its SHA-256 pre-image manifest on any conflict (#3378).
+ */
+export function verifyAndApplyAtomicPatchBatch(
+  entries: readonly AtomicPatchBatchEntry[],
+  options?: {
+    allowWhitespaceTolerance?: boolean;
+    preserveEol?: boolean;
+    maxFuzzyOffset?: number;
+  },
+): AtomicMultiFilePatchBatchResult {
+  return executeAtomicMultiFilePatchBatch(entries, options);
 }

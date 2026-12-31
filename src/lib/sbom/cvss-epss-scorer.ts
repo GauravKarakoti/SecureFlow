@@ -106,14 +106,22 @@ export function parseCvssV31Vector(vector: string): ParsedCvssV31 | null {
   const a = kv.get("A");
 
   if (
-    !av || !(av in AV_WEIGHT) ||
-    !ac || !(ac in AC_WEIGHT) ||
-    !pr || !(pr in PR_WEIGHT_UNCHANGED) ||
-    !ui || !(ui in UI_WEIGHT) ||
-    !s || (s !== "U" && s !== "C") ||
-    !c || !(c in CIA_WEIGHT) ||
-    !i || !(i in CIA_WEIGHT) ||
-    !a || !(a in CIA_WEIGHT)
+    !av ||
+    !(av in AV_WEIGHT) ||
+    !ac ||
+    !(ac in AC_WEIGHT) ||
+    !pr ||
+    !(pr in PR_WEIGHT_UNCHANGED) ||
+    !ui ||
+    !(ui in UI_WEIGHT) ||
+    !s ||
+    (s !== "U" && s !== "C") ||
+    !c ||
+    !(c in CIA_WEIGHT) ||
+    !i ||
+    !(i in CIA_WEIGHT) ||
+    !a ||
+    !(a in CIA_WEIGHT)
   ) {
     return null;
   }
@@ -133,9 +141,7 @@ export function parseCvssV31Vector(vector: string): ParsedCvssV31 | null {
   const iss =
     1 - (1 - CIA_WEIGHT[metrics.C]) * (1 - CIA_WEIGHT[metrics.I]) * (1 - CIA_WEIGHT[metrics.A]);
   const impact =
-    metrics.S === "U"
-      ? 6.42 * iss
-      : 7.52 * (iss - 0.029) - 3.25 * Math.pow(iss - 0.02, 15);
+    metrics.S === "U" ? 6.42 * iss : 7.52 * (iss - 0.029) - 3.25 * Math.pow(iss - 0.02, 15);
 
   const prWeight =
     metrics.S === "U" ? PR_WEIGHT_UNCHANGED[metrics.PR] : PR_WEIGHT_CHANGED[metrics.PR];
@@ -169,22 +175,15 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function computeExploitabilityScore(
-  input: ExploitabilityInput,
-): ExploitabilityScore {
+export function computeExploitabilityScore(input: ExploitabilityInput): ExploitabilityScore {
   const parsed = input.cvssVector ? parseCvssV31Vector(input.cvssVector) : null;
-  const cvssBaseScore = clamp(
-    parsed ? parsed.baseScore : (input.cvssScore ?? 0),
-    0,
-    10,
-  );
+  const cvssBaseScore = clamp(parsed ? parsed.baseScore : (input.cvssScore ?? 0), 0, 10);
   const epssScore = clamp(input.epssScore ?? 0, 0, 1);
   const kevListed = Boolean(input.kevListed);
 
   // Weighted deterministic composite (0..100):
   // 55% CVSS base severity + 30% EPSS probability + 15% KEV active-exploitation boost
-  const raw =
-    (cvssBaseScore / 10) * 55 + epssScore * 30 + (kevListed ? 15 : 0);
+  const raw = (cvssBaseScore / 10) * 55 + epssScore * 30 + (kevListed ? 15 : 0);
   const compositeScore = Number(clamp(raw, 0, 100).toFixed(2));
 
   const slaTier: RemediationSlaTier =
@@ -219,9 +218,7 @@ export function prioritizeVulnerabilityMatches(
   const scored: ScoredVulnerabilityMatch[] = matches.map((m) => {
     const signal = signalsById[m.cveId] ?? {};
     const fallbackScore =
-      signal.cvssScore ??
-      SEVERITY_FALLBACK_SCORE[String(m.severity).toUpperCase()] ??
-      0;
+      signal.cvssScore ?? SEVERITY_FALLBACK_SCORE[String(m.severity).toUpperCase()] ?? 0;
     const exploitability = computeExploitabilityScore({
       cvssVector: signal.cvssVector,
       cvssScore: fallbackScore,

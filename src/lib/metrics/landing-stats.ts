@@ -1,6 +1,10 @@
 import prisma from "@/lib/prisma";
 import { fairQueueScheduler } from "@/lib/queue/fair-scheduler";
 import { getGitHubThrottleMetrics } from "@/lib/github/throttling";
+import {
+  pruneStaleInstallationGauges,
+  type PruneInstallationGaugesResult,
+} from "./openmetrics-histogram-guard";
 
 export interface LandingStats {
   prsCount: number;
@@ -44,6 +48,25 @@ export const BASELINE_FALLBACK_METRICS: LandingStats = {
  * on `ScanResult` for this to average over.
  */
 export const ADVERTISED_SCAN_AVERAGE_SECONDS = 1.4;
+export const DEFAULT_QUEUE_GAUGE_TTL_MS = 15 * 60 * 1000;
+export const DEFAULT_QUEUE_GAUGE_MAX_SERIES = 200;
+
+export function pruneLandingQueueDepthSnapshot(
+  rawQueueDepth: Record<string, number>,
+  options: { nowMs?: number; staleTtlMs?: number; maxSeries?: number } = {},
+): PruneInstallationGaugesResult {
+  const nowMs = options.nowMs ?? Date.now();
+  const samples = Object.entries(rawQueueDepth).map(([installationId, depth]) => ({
+    installationId,
+    depth,
+    updatedAtMs: nowMs,
+  }));
+  return pruneStaleInstallationGauges(samples, {
+    nowMs,
+    staleTtlMs: options.staleTtlMs ?? DEFAULT_QUEUE_GAUGE_TTL_MS,
+    maxSeries: options.maxSeries ?? DEFAULT_QUEUE_GAUGE_MAX_SERIES,
+  });
+}
 
 /** One count that may have failed. `null` means the query did not come back. */
 type CountResult = number | null;
@@ -168,7 +191,9 @@ export async function getDetailedLandingMetrics(): Promise<DetailedLandingMetric
       prisma.pullRequest.count({ where: { status: "PASS" } }).catch(() => 0),
     ]);
 
-    const queueDepthPerInstallation = fairQueueScheduler.getQueueDepthPerInstallation();
+    const rawQueueDepth = fairQueueScheduler.getQueueDepthPerInstallation();
+    const queueDepthPerInstallation =
+      pruneLandingQueueDepthSnapshot(rawQueueDepth).queueDepthPerInstallation;
     const throttleMetrics = getGitHubThrottleMetrics();
 
     return {

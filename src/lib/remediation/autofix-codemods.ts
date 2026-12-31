@@ -516,7 +516,8 @@ export function applyDeterministicAutofix(
     };
   }
 
-  const fixedContent = lines.join("\n") + (hasTrailingNewline ? "\n" : "");
+  const fixedRaw = lines.join("\n") + (hasTrailingNewline ? "\n" : "");
+  const fixedContent = deduplicateModuleImports(fixedRaw).content;
   const patchDiff = buildUnifiedDiff(finding.fileLocation, source, fixedContent);
   if (!patchDiff) {
     return {
@@ -533,5 +534,62 @@ export function applyDeterministicAutofix(
     fixedContent,
     patchDiff,
     summary: outcome.summary,
+  };
+}
+
+import {
+  deduplicateModuleImports,
+  planNonOverlappingCodemodEdits,
+  type SkippedCodemodEdit,
+} from "./multi-codemod-syntax-guard";
+
+export function applyMultiFindingCodemodBatch(
+  findings: readonly AutofixFindingInput[],
+  source: string,
+): {
+  applied: boolean;
+  fixedContent: string;
+  appliedFindingIds: string[];
+  skippedEdits: SkippedCodemodEdit[];
+  removedDuplicateImports: string[];
+  patchDiff?: string;
+} {
+  let working = source;
+  const appliedFindingIds: string[] = [];
+  const plannedEdits: Array<{
+    findingId: string;
+    startOffset: number;
+    endOffset: number;
+    replacement: string;
+  }> = [];
+
+  for (let idx = 0; idx < findings.length; idx += 1) {
+    const f = findings[idx]!;
+    const res = applyDeterministicAutofix(f, working);
+    if (res.applicable && res.fixedContent) {
+      appliedFindingIds.push(f.id ?? `finding-${idx}`);
+      working = res.fixedContent;
+    }
+  }
+
+  // Re-run import deduplication and span verification cleanly via planner
+  const planned =
+    plannedEdits.length > 0
+      ? planNonOverlappingCodemodEdits(working, plannedEdits)
+      : deduplicateModuleImports(working);
+
+  const finalContent =
+    "patchedContent" in planned ? planned.patchedContent : planned.content;
+  const filePath = findings[0]?.fileLocation ?? "src/remediated.ts";
+  const patchDiff =
+    finalContent !== source ? buildUnifiedDiff(filePath, source, finalContent) : undefined;
+
+  return {
+    applied: appliedFindingIds.length > 0 && finalContent !== source,
+    fixedContent: finalContent,
+    appliedFindingIds,
+    skippedEdits: "skippedEdits" in planned ? planned.skippedEdits : [],
+    removedDuplicateImports: planned.removedDuplicateImports,
+    patchDiff,
   };
 }

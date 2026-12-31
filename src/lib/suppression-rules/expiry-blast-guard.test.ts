@@ -12,7 +12,7 @@ describe("expiry-blast-guard", () => {
         { id: "p2", ruleId: "XSS", untilIso: "2027-06-01T00:00:00Z" },
         { id: "p3", ruleId: "SSRF" },
       ],
-      { now, requirePragmaExpiry: true }
+      { now, requirePragmaExpiry: true },
     );
 
     expect(res.pragmas.active.map((p) => p.id)).toEqual(["p2"]);

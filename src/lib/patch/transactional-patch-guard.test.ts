@@ -32,7 +32,12 @@ describe("transactional-patch-guard", () => {
   });
 
   it("wires applyPatchWithPathGuard into patch-applier", () => {
-    const blocked = applyPatchWithPathGuard("/repo", "../secret.txt", "abc\n", "--- a/secret.txt\n+++ b/secret.txt\n@@ -1 +1 @@\n-abc\n+def\n");
+    const blocked = applyPatchWithPathGuard(
+      "/repo",
+      "../secret.txt",
+      "abc\n",
+      "--- a/secret.txt\n+++ b/secret.txt\n@@ -1 +1 @@\n-abc\n+def\n",
+    );
     expect(blocked.success).toBe(false);
     expect(blocked.blockedReason).toBe("PATH_TRAVERSAL_BLOCKED");
 
@@ -40,7 +45,7 @@ describe("transactional-patch-guard", () => {
       "/repo",
       "src/app.ts",
       "const a = 1;\n",
-      "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-const a = 1;\n+const a = 2;\n"
+      "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-const a = 1;\n+const a = 2;\n",
     );
     expect(ok.success).toBe(true);
     expect(ok.patchedContent).toBe("const a = 2;\n");

@@ -173,8 +173,7 @@ export function verifyCheckpointChainAndProofs(
   proofBatch: { allValid: boolean; verifiedCount: number; failedEventIds: string[] };
 } {
   const sequenceResult = verifyCheckpointSequence(checkpoints);
-  const latestRoot =
-    checkpoints.length > 0 ? checkpoints[checkpoints.length - 1]!.merkleRoot : "";
+  const latestRoot = checkpoints.length > 0 ? checkpoints[checkpoints.length - 1]!.merkleRoot : "";
   const proofBatch = verifyAuditProofBatch(bundles, latestRoot);
   return {
     valid: sequenceResult.valid && (bundles.length === 0 || proofBatch.allValid),

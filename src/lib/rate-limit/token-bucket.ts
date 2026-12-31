@@ -7,6 +7,10 @@
  */
 
 import { SlidingWindowBurstSmoother } from "./sliding-penalty-smoother";
+import {
+  canonicalizeRateLimitSubjectKey,
+  reconcileTokenBucketFailoverCarryOver,
+} from "./failover-sync-guard";
 
 export interface TokenBucketEntry {
   tokens: number;
@@ -200,5 +204,72 @@ export function consumeWithPenaltySmoother(
     ...decision,
     retryAfterSeconds: decision.retryAfterSeconds * penalty.multiplier,
     penaltyMultiplier: penalty.multiplier,
+  };
+}
+
+export function consumeTokenBucketWithFailoverSync(
+  limiter: TokenBucketRateLimiter,
+  input: {
+    rawSubject: string;
+    scopePrefix?: string;
+    capacity: number;
+    windowSeconds: number;
+    cost?: number;
+    failoverRemainingPrimary?: number;
+    estimatedInstances?: number;
+    outageDeltaConsumed?: number;
+    now?: number;
+  },
+): TokenBucketDecision & { canonicalKey: string } {
+  const canonicalKey = canonicalizeRateLimitSubjectKey(input.rawSubject, input.scopePrefix);
+  const cost = Math.max(1, Math.floor(input.cost ?? 1));
+  if (typeof input.failoverRemainingPrimary === "number") {
+    const failover = reconcileTokenBucketFailoverCarryOver({
+      key: canonicalKey,
+      capacity: input.capacity,
+      remainingTokensInPrimary: input.failoverRemainingPrimary,
+      estimatedInstances: input.estimatedInstances,
+      outageDeltaConsumed: input.outageDeltaConsumed,
+      cost,
+    });
+    if (!failover.allowed) {
+      return {
+        canonicalKey,
+        allowed: false,
+        limit: failover.scaledCapacity,
+        remaining: failover.remainingTokens,
+        resetAt: (input.now ?? Date.now()) + Math.max(1, input.windowSeconds) * 1000,
+        retryAfterSeconds: Math.max(1, input.windowSeconds),
+        degraded: true,
+      };
+    }
+    const effectiveCapacity = Math.min(
+      failover.scaledCapacity,
+      Math.max(1, failover.availableAfterCarryOver),
+    );
+    const decision = limiter.consume(
+      canonicalKey,
+      effectiveCapacity,
+      input.windowSeconds,
+      cost,
+      input.now,
+    );
+    return {
+      ...decision,
+      degraded: true,
+      canonicalKey,
+    };
+  }
+
+  const decision = limiter.consume(
+    canonicalKey,
+    input.capacity,
+    input.windowSeconds,
+    cost,
+    input.now,
+  );
+  return {
+    ...decision,
+    canonicalKey,
   };
 }

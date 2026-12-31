@@ -105,7 +105,9 @@ const DEFAULT_STAGE_BUDGETS_MS: Record<ScanLatencyStage, number> = {
  */
 export function analyzeStageTimingsSuite(
   currentScans: ReadonlyArray<{ stageTimings?: unknown; gateConfig?: unknown } | null | undefined>,
-  baselineScans: ReadonlyArray<{ stageTimings?: unknown; gateConfig?: unknown } | null | undefined> = [],
+  baselineScans: ReadonlyArray<
+    { stageTimings?: unknown; gateConfig?: unknown } | null | undefined
+  > = [],
   currentBudgets: Partial<Record<ScanLatencyStage, number>> = {},
 ): StageSuiteEvaluation {
   const collectStage = (

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  reconcileReappearingFindings,
-  scoreSecretRotationUrgency,
-} from "./rotation-urgency";
+import { reconcileReappearingFindings, scoreSecretRotationUrgency } from "./rotation-urgency";
 import { prioritizeSecretRotations } from "./secret-rotation";
 import { filterStaleAutoResolveCandidates } from "./auto-resolve";
 

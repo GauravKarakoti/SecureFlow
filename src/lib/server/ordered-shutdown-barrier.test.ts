@@ -9,10 +9,14 @@ describe("ordered-shutdown-barrier", () => {
       [
         { phase: "storage", name: "close-db", run: () => void executionOrder.push("storage") },
         { phase: "ingress", name: "stop-http", run: () => void executionOrder.push("ingress") },
-        { phase: "telemetry", name: "flush-otel", run: () => void executionOrder.push("telemetry") },
+        {
+          phase: "telemetry",
+          name: "flush-otel",
+          run: () => void executionOrder.push("telemetry"),
+        },
         { phase: "workers", name: "drain-jobs", run: () => void executionOrder.push("workers") },
       ],
-      2000
+      2000,
     );
 
     expect(executionOrder).toEqual(["ingress", "workers", "telemetry", "storage"]);
@@ -34,7 +38,7 @@ describe("ordered-shutdown-barrier", () => {
           },
         },
       ],
-      50
+      50,
     );
 
     expect(report.completedCleanly).toBe(false);

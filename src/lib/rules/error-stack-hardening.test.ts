@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  analyzeErrorStackPatch,
-  runErrorStackHardeningRules,
-} from "./error-stack-hardening";
+import { analyzeErrorStackPatch, runErrorStackHardeningRules } from "./error-stack-hardening";
 import { runErrorStackDebugRules } from "./error-stack-debug-rules";
 
 describe("error-stack-hardening (#2740)", () => {

@@ -29,10 +29,7 @@ function deterministicJitterFactor(seedKey: string, attempt: number): number {
   return intVal / 0xffffffff;
 }
 
-export function computeDlqBackoffDelayMs(
-  attempt: number,
-  options: DlqBackoffOptions = {},
-): number {
+export function computeDlqBackoffDelayMs(attempt: number, options: DlqBackoffOptions = {}): number {
   const base = Math.max(100, Math.floor(options.baseDelayMs ?? 2_000));
   const maxDelay = Math.max(base, Math.floor(options.maxDelayMs ?? 300_000));
   const jitterRatio = Math.max(0, Math.min(0.5, options.jitterRatio ?? 0.25));
@@ -84,9 +81,7 @@ export function scheduleDlqRedelivery(
     };
   }
 
-  const circuitGate = options.endpointUrl
-    ? evaluateEndpointCircuitGate(options.endpointUrl)
-    : null;
+  const circuitGate = options.endpointUrl ? evaluateEndpointCircuitGate(options.endpointUrl) : null;
 
   if (
     entry.circuitBroken ||

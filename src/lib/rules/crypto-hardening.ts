@@ -8,9 +8,12 @@ export interface CryptoHardeningFinding extends ScanFinding {
 
 const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rb)$/i;
 const WEAK_HASH_RE = /\b(?:createHash\s*\(\s*["'](?:md5|sha1)["']\)|hashlib\.(?:md5|sha1)\s*\()/i;
-const INSECURE_CIPHER_RE = /\bcreateCipheriv\s*\(\s*["'](?:aes-\d+-ecb|des|des-ede3|rc4|bf-ecb)["']/i;
-const STATIC_IV_RE = /\bcreateCipheriv\s*\([^,]+,[^,]+,\s*(?:["'][^"']+["']|Buffer\.from\s*\(\s*["'][^"']+["']|Buffer\.alloc\s*\(\s*\d+\s*,\s*0\s*\))/i;
-const MATH_RANDOM_SECURITY_RE = /\b(?:token|secret|key|session|nonce|salt|otp|password)\b.*Math\.random\s*\(|Math\.random\s*\(.*\b(?:token|secret|key|session|nonce|salt|otp)\b/i;
+const INSECURE_CIPHER_RE =
+  /\bcreateCipheriv\s*\(\s*["'](?:aes-\d+-ecb|des|des-ede3|rc4|bf-ecb)["']/i;
+const STATIC_IV_RE =
+  /\bcreateCipheriv\s*\([^,]+,[^,]+,\s*(?:["'][^"']+["']|Buffer\.from\s*\(\s*["'][^"']+["']|Buffer\.alloc\s*\(\s*\d+\s*,\s*0\s*\))/i;
+const MATH_RANDOM_SECURITY_RE =
+  /\b(?:token|secret|key|session|nonce|salt|otp|password)\b.*Math\.random\s*\(|Math\.random\s*\(.*\b(?:token|secret|key|session|nonce|salt|otp)\b/i;
 
 export function analyzeCryptoHardening(
   files: readonly FileChange[],
@@ -41,7 +44,8 @@ export function analyzeCryptoHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["CRYPTO_WEAK_HASH"],
-          remediation: "Use SHA-256/SHA-512 for integrity digests or Argon2/scrypt/bcrypt for passwords.",
+          remediation:
+            "Use SHA-256/SHA-512 for integrity digests or Argon2/scrypt/bcrypt for passwords.",
         });
       }
 
@@ -61,7 +65,8 @@ export function analyzeCryptoHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["CRYPTO_INSECURE_CIPHER_MODE"],
-          remediation: "Use authenticated encryption such as aes-256-gcm with a unique random 12-byte IV.",
+          remediation:
+            "Use authenticated encryption such as aes-256-gcm with a unique random 12-byte IV.",
         });
       }
 
@@ -101,7 +106,8 @@ export function analyzeCryptoHardening(
           dynamicFingerprint: fp.fingerprint,
           signatureVersion: fp.signatureVersion,
           matchedSignatures: ["CRYPTO_INSECURE_RANDOM"],
-          remediation: "Use crypto.randomBytes() or crypto.randomUUID() for tokens, nonces, and keys.",
+          remediation:
+            "Use crypto.randomBytes() or crypto.randomUUID() for tokens, nonces, and keys.",
         });
       }
     }

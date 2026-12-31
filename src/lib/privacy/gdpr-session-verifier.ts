@@ -1,8 +1,5 @@
 import type { PrivacyExportManifest } from "./export-manifest";
-import {
-  evaluateSessionAnomaly,
-  type SessionFingerprint,
-} from "./session-anomaly-guard";
+import { evaluateSessionAnomaly, type SessionFingerprint } from "./session-anomaly-guard";
 
 export const REQUIRED_GDPR_EXPORT_DOMAINS = [
   "profile",

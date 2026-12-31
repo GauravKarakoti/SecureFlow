@@ -30,21 +30,14 @@ describe("obfuscation-hardening (#2693)", () => {
     expect(hex[0].kind).toBe("hex-unicode-escape");
     expect(hex[0].cwe).toBe("CWE-506");
 
-    const dynReq = analyzeObfuscationHardeningLine(
-      "const mod = require(prefix + '/plugin');",
-      8,
-    );
+    const dynReq = analyzeObfuscationHardeningLine("const mod = require(prefix + '/plugin');", 8);
     expect(dynReq).toHaveLength(1);
     expect(dynReq[0].kind).toBe("dynamic-require");
   });
 
   it("ignores static require() calls and comments", () => {
-    expect(
-      analyzeObfuscationHardeningLine("const fs = require('node:fs');", 1),
-    ).toEqual([]);
-    expect(
-      analyzeObfuscationHardeningLine("// eval(atob(x))", 2),
-    ).toEqual([]);
+    expect(analyzeObfuscationHardeningLine("const fs = require('node:fs');", 1)).toEqual([]);
+    expect(analyzeObfuscationHardeningLine("// eval(atob(x))", 2)).toEqual([]);
   });
 
   it("produces fingerprinted ScanFindings and integrates with runObfuscationSecurityRules", () => {

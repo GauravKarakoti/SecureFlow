@@ -248,9 +248,16 @@ export function verifyAutofixResolution(args: {
     }
   }
 
-  const passed = targetDisappeared && newFindings.length === 0;
+  const syntaxIntegrity = verifyPatchedSyntaxIntegrity(
+    args.originalSource,
+    args.patchedSource,
+    args.filePath,
+  );
+  const passed = targetDisappeared && newFindings.length === 0 && syntaxIntegrity.valid;
   let reason: string | undefined;
-  if (!targetDisappeared) {
+  if (!syntaxIntegrity.valid) {
+    reason = syntaxIntegrity.reason;
+  } else if (!targetDisappeared) {
     reason = "Verification scan detected the target finding still present on the patched branch.";
   } else if (newFindings.length > 0) {
     reason = `Verification scan detected ${newFindings.length} new finding(s) on the patched branch: ${newFindings[0]}`;
@@ -559,6 +566,18 @@ export async function runDeterministicAutofixPr(
       originalSource,
     );
 
+    const preCommitSyntax = verifyPatchedSyntaxIntegrity(
+      originalSource,
+      patchedContent,
+      finding.fileLocation,
+    );
+    if (!preCommitSyntax.valid) {
+      return await failAndCleanup(
+        422,
+        preCommitSyntax.reason ?? "Generated autofix failed delimiter syntax integrity check.",
+      );
+    }
+
     // Create branch with patched commit so we can rescan the branch before creating any PR
     const blob = await octokit.rest.git.createBlob({
       owner,
@@ -719,3 +738,5 @@ export async function runDeterministicAutofixPr(
     return await failAndCleanup(502, `Autofix failed: ${message}`);
   }
 }
+
+import { verifyPatchedSyntaxIntegrity } from "./multi-codemod-syntax-guard";

@@ -15,9 +15,14 @@ import prisma from "@/lib/prisma";
 import { normalizePromptVersion, UNKNOWN_PROMPT_VERSION } from "@/ai/prompt-registry";
 import { ANALYTICS_RANGES, DEFAULT_ANALYTICS_RANGE } from "./range";
 import { resolveFindingRuleIdentity } from "./rule-identity";
-import { LOW_CONFIDENCE_THRESHOLD, type PromptVersionDismissalMetric, type RuleDismissalAnalyticsResponse, type RuleDismissalMetric } from "@/lib/analytics/rule-dismissal.shared";
+import {
+  LOW_CONFIDENCE_THRESHOLD,
+  type PromptVersionDismissalMetric,
+  type RuleDismissalAnalyticsResponse,
+  type RuleDismissalMetric,
+} from "@/lib/analytics/rule-dismissal.shared";
 
-export { resolveFindingRuleIdentity } from "./rule-identity"
+export { resolveFindingRuleIdentity } from "./rule-identity";
 export {
   LOW_CONFIDENCE_THRESHOLD,
   type PromptVersionDismissalMetric,

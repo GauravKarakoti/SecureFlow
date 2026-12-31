@@ -38,10 +38,7 @@ export class MetricCardinalityLimiter {
     this.maxCardinality = Math.max(1, Math.floor(maxCardinality));
   }
 
-  resolveLabels(
-    metricFamily: string,
-    rawLabels: Record<string, string>,
-  ): BoundedLabelResolution {
+  resolveLabels(metricFamily: string, rawLabels: Record<string, string>): BoundedLabelResolution {
     let seen = this.seenByFamily.get(metricFamily);
     if (!seen) {
       seen = new Set<string>();

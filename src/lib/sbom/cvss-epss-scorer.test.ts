@@ -9,17 +9,13 @@ import {
 describe("cvss-epss-scorer (#2694)", () => {
   it("parses CVSS v3.1 vectors accurately including Scope Changed", () => {
     // Log4Shell-like CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H -> 10.0 CRITICAL
-    const critical = parseCvssV31Vector(
-      "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
-    );
+    const critical = parseCvssV31Vector("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H");
     expect(critical).not.toBeNull();
     expect(critical?.baseScore).toBe(10);
     expect(critical?.severity).toBe("CRITICAL");
 
     // Medium local vector
-    const med = parseCvssV31Vector(
-      "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:H/I:N/A:N",
-    );
+    const med = parseCvssV31Vector("CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:H/I:N/A:N");
     expect(med).not.toBeNull();
     expect(med?.baseScore).toBeGreaterThanOrEqual(4.0);
     expect(med?.baseScore).toBeLessThan(7.0);

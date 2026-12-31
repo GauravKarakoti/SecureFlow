@@ -541,7 +541,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runXxeRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("ssti-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {
@@ -553,7 +553,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runSstiRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("mass-assignment-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {
@@ -565,7 +565,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runMassAssignmentRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("missing-auth-")) {
     const virtualPath = filename.includes("-nextjs.")
       ? "src/app/api/orders/route.ts"
@@ -581,7 +581,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runMissingAuthRouteRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("file-upload-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {
@@ -593,7 +593,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runFileUploadRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("websocket-")) {
     const ext = filename.endsWith(".py") ? "py" : "ts";
     return {
@@ -605,7 +605,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runWebSocketSecurityRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("android-manifest-")) {
     return {
       id: filename,
@@ -616,7 +616,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runAndroidManifestRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("ios-ats-")) {
     return {
       id: filename,
@@ -627,7 +627,7 @@ export function resolveDiskFixtureSpec(filename: string, content: string): RuleF
       run: (files) => runMobileConfigRules(files, { repositoryId: repoId }),
     };
   }
-  
+
   if (filename.startsWith("dependency-confusion-")) {
     const virtualPath = filename.includes("-pip.")
       ? "requirements.txt"

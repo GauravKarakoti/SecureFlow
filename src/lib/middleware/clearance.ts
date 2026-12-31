@@ -244,3 +244,38 @@ export function withOperatorClearance(
     return handler(req, clearanceContext);
   };
 }
+
+import {
+  evaluateStepUpClearancePolicy,
+  type StepUpClearancePolicyResult,
+} from "./proxy-clearance-guard";
+
+export function requireFreshStepUpClearance(
+  session:
+    | { user?: { id?: string; roles?: string[]; clearance?: string | ClearanceLevel } }
+    | null
+    | undefined,
+  options: {
+    requiredClearance?: ClearanceLevel | ClearanceLevelName;
+    sessionIssuedAtMs?: number | null;
+    lastMfaAtMs?: number | null;
+    roleUpdatedAtMs?: number | null;
+    maxStepUpAgeMs?: number;
+    nowMs?: number;
+  } = {},
+): StepUpClearancePolicyResult {
+  const required = parseClearanceLevel(
+    options.requiredClearance ?? ClearanceLevel.SECURITY_LEAD,
+  );
+  const current = getUserClearance(session);
+  return evaluateStepUpClearancePolicy({
+    sessionClearance: current,
+    requiredClearance: required,
+    sessionIssuedAtMs: options.sessionIssuedAtMs,
+    lastMfaAtMs: options.lastMfaAtMs,
+    roleUpdatedAtMs: options.roleUpdatedAtMs,
+    maxStepUpAgeMs: options.maxStepUpAgeMs,
+    requireStepUpFromLevel: ClearanceLevel.SECURITY_LEAD,
+    nowMs: options.nowMs,
+  });
+}

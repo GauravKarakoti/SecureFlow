@@ -125,8 +125,7 @@ function parseGuardCidr(raw: string): GuardParsedCidr | null {
   if (ipV6 === null) return null;
   const prefix = prefixRaw === null ? 128 : Number(prefixRaw);
   if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return null;
-  const mask =
-    prefix === 0 ? BigInt(0) : (IPV6_ALL_ONES << BigInt(128 - prefix)) & IPV6_ALL_ONES;
+  const mask = prefix === 0 ? BigInt(0) : (IPV6_ALL_ONES << BigInt(128 - prefix)) & IPV6_ALL_ONES;
   return { family: 6, raw: `${addr}/${prefix}`, network: ipV6 & mask, mask, prefix };
 }
 
@@ -195,20 +194,15 @@ export function isWebhookSourceIpInCidrs(
   const effectiveV4 =
     v4 !== null
       ? v4
-      : v6 !== null && (v6 >> BigInt(32)) === BigInt(0xffff)
+      : v6 !== null && v6 >> BigInt(32) === BigInt(0xffff)
         ? Number(v6 & BigInt(0xffffffff)) >>> 0
         : null;
 
-  const effectiveV6 =
-    v6 !== null
-      ? v6
-      : v4 !== null
-        ? IPV4_MAPPED_PREFIX | BigInt(v4)
-        : null;
+  const effectiveV6 = v6 !== null ? v6 : v4 !== null ? IPV4_MAPPED_PREFIX | BigInt(v4) : null;
 
   for (const cidr of parsedCidrs) {
     if (cidr.family === 4 && effectiveV4 !== null) {
-      if (((effectiveV4 & cidr.mask) >>> 0) === cidr.network) {
+      if ((effectiveV4 & cidr.mask) >>> 0 === cidr.network) {
         return { allowed: true, matchedCidr: cidr.raw };
       }
     } else if (cidr.family === 6 && effectiveV6 !== null) {
@@ -231,7 +225,10 @@ export function evaluateSecondaryRateLimitGovernor(
 ): SecondaryRateLimitGovernorDecision {
   const nowMs = input.nowMs ?? Date.now();
   const maxWaitMs = Math.max(1_000, input.maxWaitMs ?? DEFAULT_MAX_RETRY_AFTER_MS);
-  const maxInRequestWaitMs = Math.max(1_000, input.maxInRequestWaitMs ?? DEFAULT_IN_REQUEST_WAIT_CAP_MS);
+  const maxInRequestWaitMs = Math.max(
+    1_000,
+    input.maxInRequestWaitMs ?? DEFAULT_IN_REQUEST_WAIT_CAP_MS,
+  );
   const defaultDelayMs = Math.max(1_000, input.defaultDelayMs ?? 60_000);
 
   let rawDelayMs: number | null = null;
@@ -252,7 +249,11 @@ export function evaluateSecondaryRateLimitGovernor(
     }
   }
 
-  if (rawDelayMs === null && input.rateLimitResetHeader !== undefined && input.rateLimitResetHeader !== null) {
+  if (
+    rawDelayMs === null &&
+    input.rateLimitResetHeader !== undefined &&
+    input.rateLimitResetHeader !== null
+  ) {
     const resetSec = Number(String(input.rateLimitResetHeader).trim());
     if (Number.isFinite(resetSec) && resetSec > 0) {
       const deltaMs = resetSec * 1000 - nowMs;

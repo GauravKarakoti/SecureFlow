@@ -29,25 +29,29 @@ const BYPASS_PATTERNS: ReadonlyArray<{
     code: "SHELL_WRAPPER_BYPASS",
     regex:
       /\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*['"`](?:\/bin\/)?(?:sh|bash|zsh|cmd|powershell)['"`]\s*,\s*\[\s*['"`](?:-c|\/c|-Command)['"`]/i,
-    reason: "Shell interpreter wrapper (-c / /c) re-introduces command injection despite execFile/spawn.",
+    reason:
+      "Shell interpreter wrapper (-c / /c) re-introduces command injection despite execFile/spawn.",
     penalty: 25,
   },
   {
     code: "INCOMPLETE_HTML_ESCAPE",
     regex: /\.replace\(\s*['"`]<['"`]\s*,/,
-    reason: "Single-character string replace('<', ...) misses quotes, ampersands, and multiple occurrences.",
+    reason:
+      "Single-character string replace('<', ...) misses quotes, ampersands, and multiple occurrences.",
     penalty: 18,
   },
   {
     code: "BLACKLIST_SANITIZER_BYPASS",
     regex: /\.replace\(\s*\/[^/]*(?:select|union|drop|script|onerror)[^/]*\/[a-z]*\s*,/i,
-    reason: "Naive keyword blacklist replacement can be trivially bypassed with nested or mixed-case tokens.",
+    reason:
+      "Naive keyword blacklist replacement can be trivially bypassed with nested or mixed-case tokens.",
     penalty: 20,
   },
   {
     code: "WEAK_PATH_NORMALIZATION",
     regex: /\.replace\(\s*['"`]\.\.\/['"`]\s*,/,
-    reason: "Replacing literal '../' without canonical path.resolve() boundary check leaves traversal bypasses open.",
+    reason:
+      "Replacing literal '../' without canonical path.resolve() boundary check leaves traversal bypasses open.",
     penalty: 15,
   },
 ];
@@ -56,9 +60,7 @@ const BYPASS_PATTERNS: ReadonlyArray<{
  * Inspects a single code line (or joined snippet) for sanitizer-bypass anti-patterns
  * such as `execFile("sh", ["-c", ...])`, single-occurrence HTML escaping, or naive blacklists.
  */
-export function detectSanitizerBypassVectors(
-  codeSnippet: string,
-): SanitizerBypassDetection {
+export function detectSanitizerBypassVectors(codeSnippet: string): SanitizerBypassDetection {
   if (!codeSnippet || !codeSnippet.trim()) {
     return {
       bypassDetected: false,
@@ -107,9 +109,7 @@ export function propagateInterProceduralTaint(
       if (!line) continue;
 
       // Destructuring: const { a, b } = req.body / taintedObj
-      const destructureMatch = line.match(
-        /\b(?:const|let|var)\s+\{\s*([^}]+)\s*\}\s*=\s*(.+)/,
-      );
+      const destructureMatch = line.match(/\b(?:const|let|var)\s+\{\s*([^}]+)\s*\}\s*=\s*(.+)/);
       if (destructureMatch) {
         const rhs = destructureMatch[2]!;
         const directHit = DIRECT_UNTRUSTED_RE.test(rhs);

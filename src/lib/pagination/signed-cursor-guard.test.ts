@@ -4,10 +4,7 @@ import {
   encodeScopeBoundPaginationCursor,
   verifyScopeBoundPaginationCursor,
 } from "./cursor";
-import {
-  decodeSignedFilterCursor,
-  encodeSignedFilterCursor,
-} from "../findings/cursor-filter";
+import { decodeSignedFilterCursor, encodeSignedFilterCursor } from "../findings/cursor-filter";
 
 describe("signed-cursor-guard", () => {
   const secret = "cursor-hmac-signing-secret-3236";
@@ -26,42 +23,42 @@ describe("signed-cursor-guard", () => {
     const token = encodeScopeBoundPaginationCursor(
       { id: "row-10", createdAt: "2026-12-27T00:00:00Z" },
       secret,
-      { scope: "tenant:org-1:findings", ttlMs: 10_000, nowMs: t0 }
+      { scope: "tenant:org-1:findings", ttlMs: 10_000, nowMs: t0 },
     );
 
     expect(
       verifyScopeBoundPaginationCursor(token, secret, {
         expectedScope: "tenant:org-1:findings",
         nowMs: t0 + 5_000,
-      }).valid
+      }).valid,
     ).toBe(true);
 
     expect(
       verifyScopeBoundPaginationCursor(token, secret, {
         expectedScope: "tenant:org-2:findings",
         nowMs: t0 + 5_000,
-      }).code
+      }).code,
     ).toBe("SCOPE_MISMATCH");
 
     expect(
       verifyScopeBoundPaginationCursor(`${token}x`, secret, {
         expectedScope: "tenant:org-1:findings",
         nowMs: t0 + 5_000,
-      }).code
+      }).code,
     ).toBe("TAMPERED_SIGNATURE");
 
     expect(
       verifyScopeBoundPaginationCursor(token, secret, {
         expectedScope: "tenant:org-1:findings",
         nowMs: t0 + 20_000,
-      }).code
+      }).code,
     ).toBe("CURSOR_EXPIRED");
   });
 
   it("wires HMAC-signed filter-bound cursors into findings/cursor-filter", () => {
     const token = encodeSignedFilterCursor(
       { id: "f-10", sortKey: "CRITICAL", dir: "next", filterHash: "hash-abc" },
-      secret
+      secret,
     );
     const ok = decodeSignedFilterCursor(token, secret, "hash-abc");
     expect(ok.valid).toBe(true);

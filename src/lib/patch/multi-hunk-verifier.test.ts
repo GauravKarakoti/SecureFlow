@@ -72,15 +72,12 @@ describe("multi-hunk-verifier", () => {
   });
 
   it("reports failure when rollback or target file verification fails", () => {
-    const verification = verifyMultiFilePatchWithRollback(
-      { "src/a.ts": "only one line\n" },
-      [
-        {
-          filePath: "src/missing.ts",
-          patch: "--- a/src/missing.ts\n+++ b/src/missing.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n",
-        },
-      ],
-    );
+    const verification = verifyMultiFilePatchWithRollback({ "src/a.ts": "only one line\n" }, [
+      {
+        filePath: "src/missing.ts",
+        patch: "--- a/src/missing.ts\n+++ b/src/missing.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n",
+      },
+    ]);
     expect(verification.allValid).toBe(false);
     expect(verification.rollbackVerified).toBe(false);
     expect(buildInverseUnifiedDiff("")).toBe("");

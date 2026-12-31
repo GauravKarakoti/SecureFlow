@@ -45,7 +45,7 @@ const ENV_SEED = process.env.FAST_CHECK_SEED ? Number(process.env.FAST_CHECK_SEE
  * Runs a fast-check property with deterministic CI bounds and explicit seed
  * passthrough (`FAST_CHECK_SEED=<seed>`) so failures remain reproducible.
  */
-function assertProperty<Ts extends unknown[]>(property: fc.IProperty<Ts>, numRuns = RUNS): void {
+function assertProperty<Ts extends unknown[]>(property: fc.Property<Ts>, numRuns = RUNS): void {
   try {
     fc.assert(property, {
       numRuns,

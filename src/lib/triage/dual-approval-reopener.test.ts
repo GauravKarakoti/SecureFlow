@@ -44,7 +44,7 @@ describe("dual-approval-reopener", () => {
         { id: "f-active", status: "IGNORED", expiresAt: "2027-03-01T00:00:00Z" },
         { id: "f-perm", status: "FALSE_POSITIVE", expiresAt: null },
       ],
-      now
+      now,
     );
 
     expect(res.reopened).toHaveLength(1);

@@ -36,9 +36,7 @@ export function validateSuppressionRule(
 
   if (input.expiresAt !== undefined && input.expiresAt !== null && input.expiresAt !== "") {
     const expMs =
-      typeof input.expiresAt === "number"
-        ? input.expiresAt
-        : new Date(input.expiresAt).getTime();
+      typeof input.expiresAt === "number" ? input.expiresAt : new Date(input.expiresAt).getTime();
     if (!Number.isFinite(expMs) || expMs <= nowMs) {
       reasons.push("EXPIRED");
       messages.push("Suppression rule has expired or has an invalid expiration timestamp.");
@@ -73,9 +71,7 @@ export function validateSuppressionRule(
 
   if (requiresJustification && !hasReason && !hasTicket) {
     reasons.push("MISSING_JUSTIFICATION");
-    messages.push(
-      `${sev} suppression requires a justification reason (>= 8 chars) or ticketId.`,
-    );
+    messages.push(`${sev} suppression requires a justification reason (>= 8 chars) or ticketId.`);
   }
 
   return {

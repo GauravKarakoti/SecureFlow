@@ -2,10 +2,7 @@ import type { AcquireResult } from "./request-guard";
 import type { FencedAcquireOutcome } from "./lease-fenced-guard";
 
 export type ReplayConflictCategory =
-  | "NEW_EXECUTION"
-  | "SAFE_REPLAY"
-  | "IN_FLIGHT_CONFLICT"
-  | "PAYLOAD_MISMATCH";
+  "NEW_EXECUTION" | "SAFE_REPLAY" | "IN_FLIGHT_CONFLICT" | "PAYLOAD_MISMATCH";
 
 export interface IdempotencyClassificationResult<T = unknown> {
   category: ReplayConflictCategory;
@@ -58,8 +55,9 @@ export function classifyIdempotencyOutcome<T = unknown>(
   }
 }
 
-export interface FencedClassificationResult<T = unknown>
-  extends IdempotencyClassificationResult<T> {
+export interface FencedClassificationResult<
+  T = unknown,
+> extends IdempotencyClassificationResult<T> {
   fencingToken?: number;
   retryAfterSeconds?: number;
 }

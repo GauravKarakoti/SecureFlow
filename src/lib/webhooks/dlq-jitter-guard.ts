@@ -106,9 +106,7 @@ export function classifyWebhookHttpStatusForDlq(input: {
  * to spread retry storms evenly without non-deterministic randomness.
  */
 function deterministicJitterFactor(seedKey: string, attemptCount: number): number {
-  const digest = createHash("sha256")
-    .update(`${seedKey}:${attemptCount}`, "utf8")
-    .digest();
+  const digest = createHash("sha256").update(`${seedKey}:${attemptCount}`, "utf8").digest();
   const sample = digest.readUInt32BE(0);
   return sample / 0xffffffff;
 }

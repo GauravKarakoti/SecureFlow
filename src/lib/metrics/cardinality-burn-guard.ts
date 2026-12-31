@@ -35,9 +35,7 @@ export function evaluateSliBurnRate(input: {
   const burnRate = Number((errorRate / Math.max(1e-9, errorBudgetRatio)).toFixed(2));
   const windowHours = Math.max(0.01, input.windowHours ?? 1);
   const periodHours = Math.max(1, input.sloPeriodHours ?? 720);
-  const consumedBudgetFraction = Number(
-    ((burnRate * windowHours) / periodHours).toFixed(4),
-  );
+  const consumedBudgetFraction = Number(((burnRate * windowHours) / periodHours).toFixed(4));
 
   let alertLevel: BurnRateAlertLevel = "HEALTHY";
   if (burnRate >= 14.4) {

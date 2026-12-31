@@ -39,7 +39,10 @@ export function computeSecretRotationUrgencyDecay(input: {
   const slaBudgetHours = Math.max(1, input.slaBudgetHours ?? (input.isPublicRepo ? 4 : 24));
   const branchBoost = input.onDefaultBranch ? 15 : 0;
   const ageDecayBoost = Math.min(25, Math.floor(Math.max(0, input.exposureHours) / 6) * 5);
-  const urgencyScore = Math.min(100, Math.max(0, input.baseUrgencyScore + branchBoost + ageDecayBoost));
+  const urgencyScore = Math.min(
+    100,
+    Math.max(0, input.baseUrgencyScore + branchBoost + ageDecayBoost),
+  );
   const slaRemainingHours = Math.max(
     0,
     Number((slaBudgetHours - Math.max(0, input.exposureHours)).toFixed(2)),

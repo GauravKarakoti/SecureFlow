@@ -3,10 +3,7 @@ import {
   defaultMetricCardinalityLimiter,
   type MetricCardinalityLimiter,
 } from "./cardinality-drain-guard";
-import {
-  evaluateSliBurnRate,
-  type SliBurnRateEvaluation,
-} from "./cardinality-burn-guard";
+import { evaluateSliBurnRate, type SliBurnRateEvaluation } from "./cardinality-burn-guard";
 
 export const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
 
@@ -63,7 +60,9 @@ export function formatPrometheusMetrics(metrics: DetailedLandingMetrics): string
       "# TYPE secureflow_queue_depth_per_installation gauge",
     );
     for (const [instId, depth] of Object.entries(metrics.queueDepthPerInstallation)) {
-      lines.push(`secureflow_queue_depth_per_installation{installation="${instId}"} ${depth}`);
+      lines.push(
+        `secureflow_queue_depth_per_installation{installation="${escapePrometheusLabelValue(instId)}"} ${depth}`,
+      );
     }
     lines.push("");
   }
@@ -126,4 +125,30 @@ export function formatSliBurnRateMetric(
     limiter,
   );
   return { evaluation, prometheusLine };
+}
+
+import {
+  buildPrometheusHistogramSeries,
+  escapePrometheusLabelValue,
+  type PrometheusHistogramSeries,
+} from "./openmetrics-histogram-guard";
+
+export function formatScanDurationHistogram(
+  observationsSec: readonly number[],
+  options: {
+    metricName?: string;
+    help?: string;
+    bucketsSec?: readonly number[];
+    labels?: Record<string, string>;
+    strictBuckets?: boolean;
+  } = {},
+): PrometheusHistogramSeries {
+  return buildPrometheusHistogramSeries({
+    metricName: options.metricName ?? "secureflow_scan_duration_histogram_seconds",
+    help: options.help ?? "Cumulative distribution of SecureFlow scan execution durations in seconds",
+    bucketsSec: options.bucketsSec ?? [0.25, 0.5, 1, 2.5, 5, 10, 30],
+    observationsSec,
+    labels: options.labels,
+    strictBuckets: options.strictBuckets,
+  });
 }

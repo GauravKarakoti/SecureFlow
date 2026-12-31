@@ -146,4 +146,3 @@ describe("RepositoryGroupsPanel (#3005)", () => {
     });
   });
 });
-

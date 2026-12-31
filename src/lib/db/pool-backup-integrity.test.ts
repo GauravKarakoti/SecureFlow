@@ -11,28 +11,28 @@ describe("pool-backup-integrity", () => {
     const bgShed = evaluatePoolAdmissionByPriority(
       { activeConnections: 8, waitingCount: 0 },
       "background",
-      env
+      env,
     );
     expect(bgShed).toMatchObject({ action: "SHED_LOW_PRIORITY", admitted: false });
 
     const stdAdmit = evaluatePoolAdmissionByPriority(
       { activeConnections: 8, waitingCount: 0 },
       "standard",
-      env
+      env,
     );
     expect(stdAdmit).toMatchObject({ action: "ADMIT", admitted: true });
 
     const circuitOpen = evaluatePoolAdmissionByPriority(
       { activeConnections: 9, waitingCount: 1 },
       "standard",
-      env
+      env,
     );
     expect(circuitOpen).toMatchObject({ action: "CIRCUIT_OPEN", admitted: false });
 
     const criticalReserve = evaluatePoolAdmissionByPriority(
       { activeConnections: 9, waitingCount: 1 },
       "critical",
-      env
+      env,
     );
     expect(criticalReserve).toMatchObject({ action: "CIRCUIT_OPEN", admitted: true });
   });

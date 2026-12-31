@@ -861,6 +861,14 @@ export interface paths {
     };
   };
   "/api/integrations/slack/actions": {
+    "get": {
+      responses: {
+        "200": {
+        };
+        "401": {
+        };
+      };
+    };
     "post": {
       parameters: {
         header?: {
@@ -2613,6 +2621,7 @@ export interface operations {
   "recoverWebhookDeliveries": paths["/api/admin/webhooks/recover"]["post"];
   "ingestGitLabWebhook": paths["/api/webhooks/gitlab"]["post"];
   "ingestBitbucketWebhook": paths["/api/webhooks/bitbucket"]["post"];
+  "getSlackInteractiveActionStatus": paths["/api/integrations/slack/actions"]["get"];
   "handleSlackInteractiveAction": paths["/api/integrations/slack/actions"]["post"];
   "handleGitHubWebhook": paths["/api/webhooks/github"]["post"];
   "getFindingAudioDebrief": paths["/api/findings/{id}/audio-debrief"]["get"];
