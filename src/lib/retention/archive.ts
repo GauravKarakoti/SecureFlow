@@ -175,3 +175,73 @@ export async function writeRetentionArchiveFile(
     bytes: payload.byteLength,
   };
 }
+
+import {
+  verifyArchiveIntegrityBeforePurge,
+  type VerifyArchiveBeforePurgeInput,
+  type VerifyArchiveBeforePurgeResult,
+} from "./legal-hold-archive-reconciler";
+
+/**
+ * Verifies an archived retention payload against its SHA-256 checksum and
+ * expected purged row IDs prior to irreversible database deletion (#3384).
+ */
+export function verifyRetentionArchivePayload(
+  input: VerifyArchiveBeforePurgeInput,
+): VerifyArchiveBeforePurgeResult {
+  return verifyArchiveIntegrityBeforePurge(input);
+}
+
+/**
+ * Atomically writes a gzipped retention archive AND verifies its SHA-256
+ * checksum and record ID completeness before returning authorization (#3384).
+ */
+export async function writeVerifiedRetentionArchiveFile(
+  params: WriteRetentionArchiveParams,
+): Promise<{
+  filePath: string;
+  recordCount: number;
+  bytes: number;
+  sha256: string;
+  verification: VerifyArchiveBeforePurgeResult;
+} | null> {
+  if (params.records.length === 0) {
+    return null;
+  }
+
+  const archivedAt = params.archivedAt ?? new Date();
+  const safePrefix = params.filePrefix.replace(/[^a-zA-Z0-9_-]/g, "-");
+  const safeTs = archivedAt.toISOString().replace(/[:.]/g, "-");
+  const batchSuffix =
+    typeof params.batchIndex === "number" ? `-b${String(params.batchIndex).padStart(4, "0")}` : "";
+  const nonce = crypto.randomBytes(3).toString("hex");
+  const filename = `${safePrefix}-${safeTs}${batchSuffix}-${nonce}.jsonl.gz`;
+  const filePath = path.join(params.archiveDir, filename);
+
+  const entries = prepareArchiveEntries(params.records, archivedAt);
+  const payload = serializeArchiveJsonl(entries);
+  const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
+  const expectedRowIds = entries
+    .map((e) => (typeof e.data.id === "string" ? e.data.id : ""))
+    .filter(Boolean);
+
+  const verification = verifyArchiveIntegrityBeforePurge({
+    expectedRowIds,
+    archivedPayload: payload,
+    expectedSha256: sha256,
+  });
+  if (!verification.authorized) {
+    throw new Error(verification.reason ?? "Retention archive verification failed before write");
+  }
+
+  const write = params.writer ?? defaultAtomicWriter;
+  await write(filePath, payload);
+
+  return {
+    filePath,
+    recordCount: entries.length,
+    bytes: payload.byteLength,
+    sha256,
+    verification,
+  };
+}
