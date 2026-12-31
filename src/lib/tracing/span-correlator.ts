@@ -222,3 +222,33 @@ export function correlateSpansWithSamplingBudget(
     forceSampledErrorSpanCount,
   };
 }
+
+import {
+  normalizeW3cTraceState,
+  type NormalizeW3cTraceStateResult,
+} from "./tracestate-pii-guard";
+
+export function correlateSpansWithTraceState(
+  spans: readonly ScanStageSpanRecord[],
+  options: {
+    traceStateHeader?: string | null;
+    secureflowVendorEntry?: string;
+    maxTraceStateBytes?: number;
+    budgetsMs?: Record<string, number>;
+    expectedStages?: readonly string[];
+  } = {},
+): {
+  report: ScanSpanCorrelationReport;
+  traceState: NormalizeW3cTraceStateResult;
+} {
+  const traceState = normalizeW3cTraceState(
+    options.traceStateHeader,
+    options.secureflowVendorEntry,
+    options.maxTraceStateBytes,
+  );
+  const report = correlateScanStageSpans(spans, {
+    budgetsMs: options.budgetsMs,
+    expectedStages: options.expectedStages,
+  });
+  return { report, traceState };
+}
