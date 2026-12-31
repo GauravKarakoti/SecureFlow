@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  signMerkleCheckpoint,
-  verifySignedMerkleCheckpoint,
-} from "./merkle-checkpoint-signer";
-import {
-  exportAuditEventMerkleProof,
-  verifyAuditEventMerkleProof,
-} from "./verify-chain";
+import { signMerkleCheckpoint, verifySignedMerkleCheckpoint } from "./merkle-checkpoint-signer";
+import { exportAuditEventMerkleProof, verifyAuditEventMerkleProof } from "./verify-chain";
 
 describe("merkle-checkpoint-signer (#2814)", () => {
   const events = [

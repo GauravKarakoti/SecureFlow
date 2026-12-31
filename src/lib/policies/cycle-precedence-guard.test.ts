@@ -28,7 +28,7 @@ describe("cycle-precedence-guard", () => {
         { ruleId: "SQLI", tier: "REPO", action: "WARN" },
         { ruleId: "SQLI", tier: "BRANCH", action: "OFF" },
       ],
-      { allowRepoRelaxation: false }
+      { allowRepoRelaxation: false },
     );
     expect(blocked).toMatchObject({
       ruleId: "SQLI",
@@ -42,7 +42,7 @@ describe("cycle-precedence-guard", () => {
         { ruleId: "INFO_RULE", tier: "ORG", action: "WARN" },
         { ruleId: "INFO_RULE", tier: "BRANCH", action: "OFF" },
       ],
-      { allowRepoRelaxation: true }
+      { allowRepoRelaxation: true },
     );
     expect(allowed).toMatchObject({
       ruleId: "INFO_RULE",

@@ -9,10 +9,7 @@ import { computeDynamicFingerprint } from "@/lib/armor/fingerprint";
 import { parseUnifiedPatch, addedLines } from "@/lib/armor/diff";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 
-export type ObfuscationHardeningKind =
-  | "encoded-eval"
-  | "hex-unicode-escape"
-  | "dynamic-require";
+export type ObfuscationHardeningKind = "encoded-eval" | "hex-unicode-escape" | "dynamic-require";
 
 export interface ObfuscationHardeningMatch {
   kind: ObfuscationHardeningKind;
@@ -31,8 +28,7 @@ export interface ObfuscationHardeningOptions {
 const ENCODED_EVAL_RE =
   /\b(?:eval|Function)\s*\(\s*(?:Buffer\.from\s*\([^)]*,\s*['"](?:base64|hex)['"]\s*\)|atob\s*\(|decodeURIComponent\s*\()/;
 const HEX_ESCAPE_RUN_RE = /(?:\\x[0-9a-fA-F]{2}){4,}|(?:\\u[0-9a-fA-F]{4}){4,}/;
-const DYNAMIC_REQUIRE_RE =
-  /\brequire\s*\(\s*(?!['"][^'"]+['"]\s*\))[^)\s][^)]*\)/;
+const DYNAMIC_REQUIRE_RE = /\brequire\s*\(\s*(?!['"][^'"]+['"]\s*\))[^)\s][^)]*\)/;
 
 export function analyzeObfuscationHardeningLine(
   line: string,
@@ -64,8 +60,7 @@ export function analyzeObfuscationHardeningLine(
       severity: "high",
       lineNumber,
       snippet: trimmed,
-      message:
-        "Dense hex/unicode escape sequence detected (potential obfuscated payload).",
+      message: "Dense hex/unicode escape sequence detected (potential obfuscated payload).",
     });
   }
 
@@ -84,15 +79,13 @@ export function analyzeObfuscationHardeningLine(
   return matches;
 }
 
-export function analyzeObfuscationHardening(
-  patch: string,
-): ObfuscationHardeningMatch[] {
+export function analyzeObfuscationHardening(patch: string): ObfuscationHardeningMatch[] {
   const parsed = parseUnifiedPatch(patch);
   const added = addedLines(parsed);
   const results: ObfuscationHardeningMatch[] = [];
 
   for (const line of added) {
-    results.push(...analyzeObfuscationHardeningLine(line.content, line.newLine));
+    results.push(...analyzeObfuscationHardeningLine(line.content, line.number));
   }
 
   return results;
@@ -127,19 +120,14 @@ export function runObfuscationHardeningRules(
 
       findings.push({
         type,
-        severity: match.severity,
-        confidence: 0.94,
-        title:
-          match.kind === "encoded-eval"
-            ? "Encoded payload passed to eval/Function"
-            : match.kind === "hex-unicode-escape"
-              ? "Obfuscated hex/unicode escape sequence"
-              : "Computed dynamic require() call",
+        severity: match.severity.toUpperCase() as "CRITICAL" | "HIGH",
+        confidence: "HIGH",
         description: match.message,
-        file: file.filename,
-        line: match.lineNumber,
+        fileLocation: file.filename,
+        lineStart: match.lineNumber,
+        lineEnd: match.lineNumber,
         cwe: match.cwe,
-        recommendation:
+        remediation:
           "Replace obfuscated or dynamically evaluated/imported code with explicit static imports and readable source.",
         codeSnippet: match.snippet,
         fingerprint,

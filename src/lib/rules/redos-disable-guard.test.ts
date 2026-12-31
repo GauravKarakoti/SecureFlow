@@ -20,11 +20,15 @@ describe("redos-disable-guard", () => {
       [
         { ruleId: "*" },
         { ruleId: "SEC_SQLI", reason: "short" },
-        { ruleId: "SEC_SQLI", reason: "Reviewed false positive in test fixture", expiresAtMs: now + 60_000 },
+        {
+          ruleId: "SEC_SQLI",
+          reason: "Reviewed false positive in test fixture",
+          expiresAtMs: now + 60_000,
+        },
         { ruleId: "INFO_STYLE" },
       ],
       ["SEC_SQLI"],
-      { requireReason: true, nowMs: now }
+      { requireReason: true, nowMs: now },
     );
 
     expect(report.blockedDirectives.map((b) => b.code)).toEqual([

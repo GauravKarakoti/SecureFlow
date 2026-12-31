@@ -5,6 +5,8 @@ import {
   redactIntakePiiAndSecrets,
   type IntakeRedactionResult,
 } from "./intake-confidence-guard";
+import { buildDegradedEmergencyFallbackPlan } from "./multimodal-degradation-guard";
+import type { LifeSavingAction } from "./schemas";
 
 export interface EmergencyAdvisory {
   advisoryId: string;
@@ -33,7 +35,11 @@ export interface BlastRadiusImpact {
 }
 
 export function parseSemverTuple(version: string): [number, number, number] | null {
-  const clean = version.trim().replace(/^[v^~]/, "").split("-")[0] ?? "";
+  const clean =
+    version
+      .trim()
+      .replace(/^[v^~]/, "")
+      .split("-")[0] ?? "";
   const match = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(clean);
   if (!match) return null;
   return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
@@ -76,7 +82,8 @@ export function parseP0AdvisoryPayload(raw: unknown): EmergencyAdvisory | null {
   const obj = raw as Record<string, unknown>;
   const advisoryId = typeof obj.advisoryId === "string" ? obj.advisoryId.trim() : "";
   const ecosystem = typeof obj.ecosystem === "string" ? obj.ecosystem.trim().toLowerCase() : "";
-  const packageName = typeof obj.packageName === "string" ? obj.packageName.trim().toLowerCase() : "";
+  const packageName =
+    typeof obj.packageName === "string" ? obj.packageName.trim().toLowerCase() : "";
   const affectedRange = typeof obj.affectedRange === "string" ? obj.affectedRange.trim() : "";
 
   if (!advisoryId || !ecosystem || !packageName || !affectedRange) {
@@ -128,9 +135,7 @@ export function matchAdvisoryBlastRadius(
   }
 
   return impacts.sort(
-    (a, b) =>
-      b.exposureScore - a.exposureScore ||
-      a.repositoryName.localeCompare(b.repositoryName),
+    (a, b) => b.exposureScore - a.exposureScore || a.repositoryName.localeCompare(b.repositoryName),
   );
 }
 
@@ -145,4 +150,27 @@ export function sanitizeIntakeAndMatchAdvisory(
   const redaction = redactIntakePiiAndSecrets(rawIntakeTranscript);
   const impacts = matchAdvisoryBlastRadius(advisory, snapshots);
   return { redaction, impacts };
+}
+
+/**
+ * Matches a P0 advisory against repository SBOM snapshots and synthesizes a
+ * deterministic degraded fallback containment plan when upstream AI/MCP calls fail.
+ */
+export function summarizeAdvisoryDegradedFallback(
+  advisory: EmergencyAdvisory,
+  snapshots: readonly RepoSbomSnapshot[],
+  failureReason?: string,
+): {
+  impacts: BlastRadiusImpact[];
+  fallbackAction: LifeSavingAction;
+} {
+  const impacts = matchAdvisoryBlastRadius(advisory, snapshots);
+  const fallbackAction = buildDegradedEmergencyFallbackPlan({
+    rawText: `${advisory.advisoryId} ${advisory.packageName}`,
+    advisoryId: advisory.advisoryId,
+    advisorySeverity: advisory.severity,
+    impacts,
+    failureReason,
+  });
+  return { impacts, fallbackAction };
 }

@@ -87,9 +87,7 @@ function percentileSorted(sorted: readonly number[], p: number): number | null {
 /**
  * Computes min, p50, p95, p99, and max latency percentiles across valid samples.
  */
-export function computeLatencyPercentiles(
-  samplesMs: readonly number[],
-): StageLatencyPercentiles {
+export function computeLatencyPercentiles(samplesMs: readonly number[]): StageLatencyPercentiles {
   const sorted = sanitizeSamples(samplesMs);
   if (sorted.length === 0) {
     return {
@@ -116,9 +114,7 @@ export function computeLatencyPercentiles(
  * Detects p95/p99 latency regressions between a historical baseline and recent
  * scan-stage samples, guarding against sub-millisecond jitter via floor thresholds.
  */
-export function detectStageLatencyRegression(
-  input: StageRegressionInput,
-): StageRegressionResult {
+export function detectStageLatencyRegression(input: StageRegressionInput): StageRegressionResult {
   const baseline = computeLatencyPercentiles(input.baselineSamplesMs);
   const current = computeLatencyPercentiles(input.currentSamplesMs);
   const minSampleCount = Math.max(1, input.minSampleCount ?? 5);
@@ -189,9 +185,7 @@ export function detectStageLatencyRegression(
  * Recommends an adaptive stage timeout budget derived from observed p99 latency
  * with safety headroom, hard min/max bounds, and damped step transitions.
  */
-export function tuneAdaptiveStageBudget(
-  input: AdaptiveBudgetInput,
-): AdaptiveBudgetRecommendation {
+export function tuneAdaptiveStageBudget(input: AdaptiveBudgetInput): AdaptiveBudgetRecommendation {
   const currentBudgetMs = Math.max(1, Math.round(input.currentBudgetMs));
   const headroomMultiplier = input.headroomMultiplier ?? 1.25;
   const minBudgetMs = Math.max(100, Math.round(input.minBudgetMs ?? 1_000));

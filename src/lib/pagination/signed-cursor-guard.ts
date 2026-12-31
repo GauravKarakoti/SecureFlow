@@ -1,10 +1,7 @@
 import crypto from "node:crypto";
 
 export type SignedCursorFailureCode =
-  | "MALFORMED_CURSOR"
-  | "TAMPERED_SIGNATURE"
-  | "SCOPE_MISMATCH"
-  | "CURSOR_EXPIRED";
+  "MALFORMED_CURSOR" | "TAMPERED_SIGNATURE" | "SCOPE_MISMATCH" | "CURSOR_EXPIRED";
 
 export interface ScopedSignedCursorResult<T> {
   valid: boolean;
@@ -42,10 +39,7 @@ export function encodeScopeBoundCursor<T>(
     payload,
   };
   const encodedBody = Buffer.from(JSON.stringify(envelope), "utf8").toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", secret)
-    .update(encodedBody, "utf8")
-    .digest("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(encodedBody, "utf8").digest("base64url");
   return `${encodedBody}.${sig}`;
 }
 
@@ -69,7 +63,10 @@ export function decodeAndVerifyScopeBoundCursor<T>(
 
   const bufProvided = Buffer.from(providedSig, "utf8");
   const bufExpected = Buffer.from(expectedSig, "utf8");
-  if (bufProvided.length !== bufExpected.length || !crypto.timingSafeEqual(bufProvided, bufExpected)) {
+  if (
+    bufProvided.length !== bufExpected.length ||
+    !crypto.timingSafeEqual(bufProvided, bufExpected)
+  ) {
     return { valid: false, code: "TAMPERED_SIGNATURE" };
   }
 

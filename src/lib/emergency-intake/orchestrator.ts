@@ -14,6 +14,10 @@ import {
   type EmergencyAdvisory,
   type RepoSbomSnapshot,
 } from "./advisory-matcher";
+import {
+  buildDegradedEmergencyFallbackPlan,
+  verifyMediaBufferIntegrity,
+} from "./multimodal-degradation-guard";
 
 type GroqMessageContentPart =
   | { type: "text"; text: string }
@@ -26,15 +30,6 @@ type GroqMessageContentPart =
 const DEFAULT_MODEL = env.AI_MODEL || "openai/gpt-oss-20b";
 const MAX_AUDIO_BASE64_CHARS = 4000;
 const MAX_IMAGE_BASE64_CHARS = 4000;
-
-function bufferToBase64(buffer: Buffer): string {
-  return buffer.toString("base64");
-}
-
-function truncateBase64(base64: string, maxChars: number): string {
-  if (base64.length <= maxChars) return base64;
-  return base64.slice(0, maxChars);
-}
 
 /**
  * Extract threat-intelligence-relevant keywords from the raw text input so the
@@ -114,22 +109,49 @@ export function validateLifeSavingAction(rawOutput: unknown): LifeSavingAction {
 export async function runEmergencyIntakePipeline(
   input: EmergencyIntakeInput,
   mediaBuffers?: Record<string, Buffer>,
+  degradedContext?: {
+    advisory?: EmergencyAdvisory | null;
+    impacts?: readonly BlastRadiusImpact[];
+    enableDegradedFallback?: boolean;
+  },
 ): Promise<LifeSavingAction> {
   const validatedInput = EmergencyIntakeInputSchema.parse(input);
 
   const media: Array<{ kind: "audio" | "image"; mimeType: string; base64: string }> = [];
   if ((validatedInput.hasAudio ?? false) && mediaBuffers?.audio) {
+    const audioCheck = verifyMediaBufferIntegrity(
+      mediaBuffers.audio,
+      validatedInput.audioMimeType || "audio/wav",
+      "audio",
+      { maxBase64Chars: MAX_AUDIO_BASE64_CHARS },
+    );
+    if (!audioCheck.valid) {
+      throw new LifeSavingActionValidationError(
+        audioCheck.reason ?? "Invalid emergency audio attachment.",
+      );
+    }
     media.push({
       kind: "audio",
       mimeType: validatedInput.audioMimeType || "audio/wav",
-      base64: truncateBase64(bufferToBase64(mediaBuffers.audio), MAX_AUDIO_BASE64_CHARS),
+      base64: audioCheck.safeBase64,
     });
   }
   if ((validatedInput.hasImage ?? false) && mediaBuffers?.image) {
+    const imageCheck = verifyMediaBufferIntegrity(
+      mediaBuffers.image,
+      validatedInput.imageMimeType || "image/jpeg",
+      "image",
+      { maxBase64Chars: MAX_IMAGE_BASE64_CHARS },
+    );
+    if (!imageCheck.valid) {
+      throw new LifeSavingActionValidationError(
+        imageCheck.reason ?? "Invalid emergency image attachment.",
+      );
+    }
     media.push({
       kind: "image",
       mimeType: validatedInput.imageMimeType || "image/jpeg",
-      base64: truncateBase64(bufferToBase64(mediaBuffers.image), MAX_IMAGE_BASE64_CHARS),
+      base64: imageCheck.safeBase64,
     });
   }
 
@@ -163,24 +185,38 @@ export async function runEmergencyIntakePipeline(
   // 4. Call configured LLM provider to parse into a strict JSON LifeSavingAction
   const aiConfig = resolveAiConfig();
   const provider = createLlmProvider(aiConfig);
-  const response = await provider.chatCompletion({
-    model: aiConfig.provider === "groq" ? DEFAULT_MODEL : aiConfig.model,
-    temperature: 0.2,
-    maxTokens: 1024,
-    responseFormat: { type: "json_object" },
-    messages: [
-      { role: "system", content: systemPrompt },
-      {
-        role: "user",
-        content: contentParts,
-      },
-    ],
-  });
+  try {
+    const response = await provider.chatCompletion({
+      model: aiConfig.provider === "groq" ? DEFAULT_MODEL : aiConfig.model,
+      temperature: 0.2,
+      maxTokens: 1024,
+      responseFormat: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        {
+          role: "user",
+          content: contentParts,
+        },
+      ],
+    });
 
-  const rawOutput = response.content ?? "";
+    const rawOutput = response.content ?? "";
 
-  // 5. Validate the structured output, then apply the confidence threshold
-  return applyConfidenceThreshold(validateLifeSavingAction(rawOutput));
+    // 5. Validate the structured output, then apply the confidence threshold
+    return applyConfidenceThreshold(validateLifeSavingAction(rawOutput));
+  } catch (err) {
+    if (degradedContext?.enableDegradedFallback) {
+      const fallback = buildDegradedEmergencyFallbackPlan({
+        rawText: validatedInput.text,
+        advisoryId: degradedContext.advisory?.advisoryId,
+        advisorySeverity: degradedContext.advisory?.severity,
+        impacts: degradedContext.impacts,
+        failureReason: err instanceof Error ? err.message : String(err),
+      });
+      return applyConfidenceThreshold(validateLifeSavingAction(fallback));
+    }
+    throw err;
+  }
 }
 
 /**

@@ -145,10 +145,7 @@ function resolveEsbuildBinary(repoRoot = REPO_ROOT) {
           path.join(repoRoot, "node_modules", ".bin", "esbuild.cmd"),
           "esbuild.exe",
         ]
-      : [
-          path.join(repoRoot, "node_modules", ".bin", "esbuild"),
-          "esbuild",
-        ];
+      : [path.join(repoRoot, "node_modules", ".bin", "esbuild"), "esbuild"];
 
   for (const candidate of candidates) {
     if (!candidate.includes(path.sep) && !candidate.includes("/")) {

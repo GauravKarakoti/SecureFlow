@@ -2,10 +2,7 @@
  * Tenant scan-quota enforcement & temporary admin override evaluator (#2867).
  */
 
-export type TenantQuotaDecision =
-  | "ALLOW"
-  | "WARN_SOFT_LIMIT"
-  | "BLOCK_QUOTA_EXCEEDED";
+export type TenantQuotaDecision = "ALLOW" | "WARN_SOFT_LIMIT" | "BLOCK_QUOTA_EXCEEDED";
 
 export interface TenantQuotaInput {
   used: number;
@@ -28,9 +25,7 @@ export interface TenantQuotaEvaluation {
   reason: string;
 }
 
-export function evaluateTenantQuota(
-  input: TenantQuotaInput,
-): TenantQuotaEvaluation {
+export function evaluateTenantQuota(input: TenantQuotaInput): TenantQuotaEvaluation {
   const nowMs = input.nowMs ?? Date.now();
   const used = Math.max(0, input.used);
   const baseLimit = Math.max(0, input.limit);
@@ -112,4 +107,59 @@ export function evaluateTenantQuota(
     overrideExpired,
     reason: "Within tenant quota.",
   };
+}
+
+import {
+  TenantQuotaReservationLedger,
+  evaluateMultiDimensionalQuota,
+  type CommitReservationInput,
+  type CommitReservationResult,
+  type MultiDimensionalQuotaInput,
+  type ReserveQuotaResult,
+} from "./quota-reservation-governor";
+
+export type {
+  CommitReservationInput,
+  CommitReservationResult,
+  MultiDimensionalQuotaInput,
+  ReserveQuotaResult,
+};
+
+export const defaultTenantQuotaLedger = new TenantQuotaReservationLedger();
+
+/**
+ * Evaluates concurrency, daily scan quota, and monthly token budget atomically
+ * against an active two-phase reservation ledger (#3374).
+ */
+export function evaluateInstallationMultiDimensionalQuota(
+  input: MultiDimensionalQuotaInput,
+  ledger: TenantQuotaReservationLedger = defaultTenantQuotaLedger,
+): ReserveQuotaResult {
+  return evaluateMultiDimensionalQuota(input, ledger);
+}
+
+/**
+ * Commits or releases a previously allocated multi-dimensional quota lease (#3374).
+ */
+export function reconcileTenantQuotaReservation(
+  input: CommitReservationInput & { released?: boolean },
+  ledger: TenantQuotaReservationLedger = defaultTenantQuotaLedger,
+): CommitReservationResult {
+  if (input.released) {
+    const releaseResult = ledger.release(input.reservationId, input.nowMs);
+    const snapshot = releaseResult.reservation
+      ? ledger.getTenantSnapshot(releaseResult.reservation.tenantId, input.nowMs)
+      : undefined;
+    return {
+      committed: false,
+      idempotentNoOp: releaseResult.idempotentNoOp,
+      refundedTokens: releaseResult.reservation?.estimatedTokens ?? 0,
+      overageTokens: 0,
+      committedDailyScans: snapshot?.committedDailyScans ?? 0,
+      committedMonthlyTokens: snapshot?.committedMonthlyTokens ?? 0,
+      reservation: releaseResult.reservation,
+      reason: releaseResult.reason,
+    };
+  }
+  return ledger.commit(input);
 }

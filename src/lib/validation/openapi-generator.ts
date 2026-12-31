@@ -48,7 +48,12 @@ function unwrapZodDef(schema: z.ZodTypeAny): {
     const typeName = def.typeName as string | undefined;
     const typeTag = def.type as string | undefined;
 
-    if (typeName === "ZodOptional" || typeTag === "optional" || typeName === "ZodDefault" || typeTag === "default") {
+    if (
+      typeName === "ZodOptional" ||
+      typeTag === "optional" ||
+      typeName === "ZodDefault" ||
+      typeTag === "default"
+    ) {
       optional = true;
       current = (def.innerType as z.ZodTypeAny) ?? current;
       continue;
@@ -76,7 +81,9 @@ export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): JsonSchemaObject {
   let out: JsonSchemaObject = { type: "string" };
 
   if (typeName === "ZodEnum" || typeName === "enum") {
-    const values = (def.values as string[] | undefined) ?? Object.values((def.entries as Record<string, string>) ?? {});
+    const values =
+      (def.values as string[] | undefined) ??
+      Object.values((def.entries as Record<string, string>) ?? {});
     out = { type: "string", enum: [...values] };
   } else if (typeName === "ZodNumber" || typeName === "number") {
     out = { type: "number" };
@@ -92,7 +99,7 @@ export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): JsonSchemaObject {
     const rawShape =
       typeof def.shape === "function"
         ? (def.shape as () => Record<string, z.ZodTypeAny>)()
-        : (def.shape as Record<string, z.ZodTypeAny> | undefined) ?? {};
+        : ((def.shape as Record<string, z.ZodTypeAny> | undefined) ?? {});
     const properties: Record<string, JsonSchemaObject> = {};
     const required: string[] = [];
     for (const [key, fieldSchema] of Object.entries(rawShape)) {

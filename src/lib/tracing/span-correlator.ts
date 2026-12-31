@@ -123,9 +123,7 @@ export function correlateScanStageSpans(
       }
     }
 
-    const missingStages = expectedStages.filter(
-      (s) => entry.stageDurationsMs[s] === undefined,
-    );
+    const missingStages = expectedStages.filter((s) => entry.stageDurationsMs[s] === undefined);
 
     traces.push({
       scanId: entry.scanId,

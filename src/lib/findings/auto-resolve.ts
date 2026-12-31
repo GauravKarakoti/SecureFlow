@@ -24,6 +24,12 @@ import {
   type ReappearableFindingLike,
 } from "@/lib/findings/rotation-urgency";
 import { extractDiffFileMetadata, type FileRename } from "@/lib/armor/diff";
+import {
+  detectFindingFlappingState,
+  resolveTransitiveRenamePath,
+  type FindingTransitionPoint,
+  type RenameEdge,
+} from "@/lib/findings/flapping-lineage-guard";
 
 export interface AutoResolveCandidate {
   fingerprint: string;
@@ -622,4 +628,53 @@ export function filterStaleAutoResolveCandidates<T extends ReappearableFindingLi
   currentScanFingerprints: ReadonlySet<string> | readonly string[],
 ): FindingReappearanceReconciliation<T> {
   return reconcileReappearingFindings(candidates, currentScanFingerprints);
+}
+
+/**
+ * Resolves a chronological sequence of commit file renames onto its final target path.
+ */
+export function resolveCommitChainRenames(
+  pathHistory: readonly RenameEdge[],
+  originalPath: string,
+) {
+  return resolveTransitiveRenamePath(pathHistory, originalPath);
+}
+
+/**
+ * Filters auto-resolve candidates by blocking both reappearing fingerprints and
+ * oscillating (flapping) findings until `minConsecutiveCleanScans` clean commits confirm remediation.
+ */
+export function filterAutoResolveWithFlapDamping<T extends ReappearableFindingLike>(
+  candidates: readonly T[],
+  currentScanFingerprints: ReadonlySet<string> | readonly string[],
+  transitionsByFingerprint: Readonly<Record<string, readonly FindingTransitionPoint[]>>,
+  options?: {
+    flapThreshold?: number;
+    cooldownWindowMs?: number;
+    minConsecutiveCleanScans?: number;
+  },
+): FindingReappearanceReconciliation<T> & { heldForFlapping: T[] } {
+  const base = reconcileReappearingFindings(candidates, currentScanFingerprints);
+  const eligibleForAutoResolve: T[] = [];
+  const heldForFlapping: T[] = [];
+
+  for (const cand of base.eligibleForAutoResolve) {
+    const history = transitionsByFingerprint[cand.fingerprint];
+    if (!history || history.length === 0) {
+      eligibleForAutoResolve.push(cand);
+      continue;
+    }
+    const flapEval = detectFindingFlappingState(history, options);
+    if (flapEval.eligibleForAutoResolve) {
+      eligibleForAutoResolve.push(cand);
+    } else {
+      heldForFlapping.push(cand);
+    }
+  }
+
+  return {
+    eligibleForAutoResolve,
+    blockedByReappearance: base.blockedByReappearance,
+    heldForFlapping,
+  };
 }

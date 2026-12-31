@@ -19,19 +19,25 @@ export const redisCircuitBreaker = new CircuitBreaker({
 // Use an in-memory fallback if REDIS_URL is not provided (useful for local dev without Docker)
 let redisInstance: Redis | null = null;
 
-if (env.REDIS_URL && env.REDIS_URL.trim() !== "") {
+const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
+
+if (env.REDIS_URL && env.REDIS_URL.trim() !== "" && !isBuildPhase) {
   redisInstance =
     globalForRedis.rateLimitRedis ??
     new Redis(env.REDIS_URL, {
+      lazyConnect: true,
       retryStrategy(times) {
-        const delay = Math.min(times * 50, 2000);
-        return delay; // Reconnect after a slight delay
+        return Math.min(times * 50, 2000);
       },
       maxRetriesPerRequest: 3,
     });
 
+  redisInstance.on("error", (err) => {
+    console.error("[RateLimitRedis] Connection error:", err.message);
+  });
+
   if (env.NODE_ENV !== "production") globalForRedis.rateLimitRedis = redisInstance;
-} else {
+} else if (!isBuildPhase) {
   console.warn(
     "⚠️ REDIS_URL is not set. Rate limiting will fall back to an in-memory Map (not suitable for production multi-instance).",
   );

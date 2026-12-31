@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  clearCircuitBreakerRegistry,
-  getCircuitBreaker,
-} from "./circuit-breaker";
-import {
-  evaluateEndpointCircuitGate,
-  recordDlqDeliveryOutcome,
-} from "./dlq-probe-coordinator";
+import { clearCircuitBreakerRegistry, getCircuitBreaker } from "./circuit-breaker";
+import { evaluateEndpointCircuitGate, recordDlqDeliveryOutcome } from "./dlq-probe-coordinator";
 import { scheduleDlqRedelivery } from "./dlq-scheduler";
 
 describe("dlq-probe-coordinator (#2813)", () => {

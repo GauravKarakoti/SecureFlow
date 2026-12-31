@@ -11,10 +11,7 @@ import {
 } from "./drift-promotion-guard";
 
 export type BaselinePromotionDecision =
-  | "APPROVED"
-  | "BLOCKED_DRIFT"
-  | "BLOCKED_REGRESSION"
-  | "BLOCKED_BRANCH_POLICY";
+  "APPROVED" | "BLOCKED_DRIFT" | "BLOCKED_REGRESSION" | "BLOCKED_BRANCH_POLICY";
 
 export interface BaselinePromotionPolicy {
   protectedBranches?: readonly string[];
@@ -24,7 +21,9 @@ export interface BaselinePromotionPolicy {
   allowInitialBaseline?: boolean;
 }
 
-export interface EvaluateBaselinePromotionInput<T extends BaselineFindingLike = BaselineFindingLike> {
+export interface EvaluateBaselinePromotionInput<
+  T extends BaselineFindingLike = BaselineFindingLike,
+> {
   sourceBranch: string;
   targetBranch?: string;
   baselineFindings: T[];
@@ -136,9 +135,7 @@ export function evaluateBaselinePromotion<T extends BaselineFindingLike = Baseli
   }
 
   if (!isInitialBaseline && driftRatio > maxDriftRatio) {
-    reasons.push(
-      `Fingerprint drift ratio (${driftRatio}) exceeds threshold (${maxDriftRatio})`,
-    );
+    reasons.push(`Fingerprint drift ratio (${driftRatio}) exceeds threshold (${maxDriftRatio})`);
     return {
       decision: "BLOCKED_DRIFT",
       approved: false,

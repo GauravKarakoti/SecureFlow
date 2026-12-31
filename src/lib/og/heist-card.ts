@@ -21,10 +21,7 @@
  * next to the thing that decides it — see {@link cacheControlFor}.
  */
 
-import {
-  containsActiveSvgMarkupVector,
-  renderSafeHeistSvgMarkup,
-} from "./svg-font-guard";
+import { containsActiveSvgMarkupVector, renderSafeHeistSvgMarkup } from "./svg-font-guard";
 
 /** Frame the card is rendered into. Here so the caps below have a reason. */
 export const CARD_WIDTH = 1200;

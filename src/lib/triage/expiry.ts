@@ -1,8 +1,5 @@
 import { isSuppressedStatus } from "./statuses";
-import type {
-  DismissedFindingCandidate,
-  ReopenExpiredResult,
-} from "./dual-approval-reopener";
+import type { DismissedFindingCandidate, ReopenExpiredResult } from "./dual-approval-reopener";
 
 export interface TriageSuppressionCandidate {
   status: string;

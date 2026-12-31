@@ -14,13 +14,7 @@ import {
 } from "./tenant-resync-multiplexer";
 
 export type ScanProgressPhase =
-  | "QUEUED"
-  | "PRECHECK"
-  | "DETERMINISTIC"
-  | "LLM_ANALYSIS"
-  | "PERSISTING"
-  | "COMPLETED"
-  | "FAILED";
+  "QUEUED" | "PRECHECK" | "DETERMINISTIC" | "LLM_ANALYSIS" | "PERSISTING" | "COMPLETED" | "FAILED";
 
 export interface BufferedSseEvent<T = unknown> {
   id: string;
@@ -45,11 +39,7 @@ export function computeScanPhaseProgress(phase: ScanProgressPhase | string): num
   return PHASE_PROGRESS[key] ?? 0;
 }
 
-export function formatSseFrame(input: {
-  id?: string;
-  event?: string;
-  data: unknown;
-}): string {
+export function formatSseFrame(input: { id?: string; event?: string; data: unknown }): string {
   const lines: string[] = [];
   if (input.id) lines.push(`id: ${input.id}`);
   if (input.event) lines.push(`event: ${input.event}`);

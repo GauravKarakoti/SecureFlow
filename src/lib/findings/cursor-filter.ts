@@ -59,11 +59,7 @@ export function computeFilterSignature(query: NormalizedFindingsQuery): string {
     pathPrefix: query.pathPrefix ?? null,
   };
 
-  return crypto
-    .createHash("sha256")
-    .update(JSON.stringify(canonical))
-    .digest("hex")
-    .slice(0, 16);
+  return crypto.createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
 }
 
 export function encodeFilterBoundCursor(input: {
@@ -113,9 +109,7 @@ export function decodeFilterBoundCursor(
   }
 }
 
-export function buildCursorPaginationPlan(
-  query: NormalizedFindingsQuery,
-): CursorPaginationPlan {
+export function buildCursorPaginationPlan(query: NormalizedFindingsQuery): CursorPaginationPlan {
   const filterHash = computeFilterSignature(query);
   const limit = clampCursorLimit(query.limit ?? query.pageSize, query.pageSize);
   const rawCursor = query.cursor?.trim();

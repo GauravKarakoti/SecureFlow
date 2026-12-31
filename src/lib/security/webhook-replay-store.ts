@@ -1,8 +1,5 @@
 import crypto from "node:crypto";
-import {
-  evaluateReplayBucketHealth,
-  type ReplayBucketHealthReport,
-} from "./rotation-replay-guard";
+import { evaluateReplayBucketHealth, type ReplayBucketHealthReport } from "./rotation-replay-guard";
 
 /**
  * Bounded TTL Nonce & Delivery-ID Anti-Replay Store (#2188).

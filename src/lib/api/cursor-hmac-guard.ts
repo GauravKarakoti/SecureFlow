@@ -12,11 +12,7 @@ export interface VerifiedCursorPayload {
   expiresAtMs: number | null;
 }
 
-export type CursorVerifyFailureReason =
-  | "MISSING"
-  | "MALFORMED"
-  | "INVALID_SIGNATURE"
-  | "EXPIRED";
+export type CursorVerifyFailureReason = "MISSING" | "MALFORMED" | "INVALID_SIGNATURE" | "EXPIRED";
 
 export interface CursorVerificationResult {
   valid: boolean;
@@ -46,9 +42,7 @@ export function signPaginationCursor(
 ): string {
   const rawDate = item.createdAt ?? item.timestamp;
   const dateStr =
-    rawDate instanceof Date
-      ? rawDate.toISOString()
-      : new Date(rawDate ?? Date.now()).toISOString();
+    rawDate instanceof Date ? rawDate.toISOString() : new Date(rawDate ?? Date.now()).toISOString();
   const nowMs = options.nowMs ?? Date.now();
   const exp =
     typeof options.ttlMs === "number" && options.ttlMs > 0
@@ -135,7 +129,9 @@ export function buildStandardDeprecationHeaders(options: {
   const headers: Record<string, string> = {};
   if (options.deprecationDate instanceof Date || typeof options.deprecationDate === "string") {
     const d = new Date(options.deprecationDate);
-    headers["Deprecation"] = Number.isNaN(d.getTime()) ? "true" : `@${Math.floor(d.getTime() / 1000)}`;
+    headers["Deprecation"] = Number.isNaN(d.getTime())
+      ? "true"
+      : `@${Math.floor(d.getTime() / 1000)}`;
   } else if (options.deprecationDate !== false) {
     headers["Deprecation"] = "true";
   }

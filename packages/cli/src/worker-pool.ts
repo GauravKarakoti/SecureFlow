@@ -326,8 +326,7 @@ function applyDiffLineFilter(
   result: FileScanResult,
   filePath: string,
   repoRoot: string | undefined,
-  getDiffLineNumbers:
-    ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined,
+  getDiffLineNumbers: ((filePath: string, repoRoot?: string) => Set<number> | null) | undefined,
   requireNonEmptyLines: boolean,
 ): FileScanResult {
   if (!getDiffLineNumbers) {

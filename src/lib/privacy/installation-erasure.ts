@@ -327,6 +327,7 @@ export interface EraseInstallationDataOptions {
   keyId?: string;
   now?: () => Date;
   env?: Readonly<Record<string, string | undefined>>;
+  tombstoneRegistry?: ErasureTombstoneRegistry;
 }
 
 function sanitizeJsonText(value: string | null | undefined): string | null {
@@ -1304,6 +1305,12 @@ export async function eraseInstallationData(
     inMemoryCacheDeleted += defaultTenantAuditFilterCache.invalidateTenant(repoId).length;
   }
 
+  (options.tombstoneRegistry ?? defaultErasureTombstoneRegistry).recordErasureTombstone({
+    installationId,
+    repositoryIds: scope.repositoryIds,
+    erasedAtMs: Date.parse(deletedAt) || Date.now(),
+  });
+
   // Purge queued jobs & DLQ items across BullMQ queues
   const queues = options.queues ?? (await resolveDefaultQueues());
   const queuedJobs = await purgeQueuedJobsForScope(queues, scope);
@@ -1385,4 +1392,37 @@ export async function eraseInstallationData(
     keyId: options.keyId ?? "hmac-sha256-v1",
     signature,
   };
+}
+
+import {
+  auditMultiStoreErasureCompleteness,
+  createErasureTombstoneRegistry,
+  type AuditErasureCompletenessInput,
+  type ErasureCompletenessAudit,
+  type ErasureTombstoneRegistry,
+  type TombstoneWriteCheckResult,
+} from "./tombstone-completeness-guard";
+
+export const defaultErasureTombstoneRegistry = createErasureTombstoneRegistry();
+
+export function assertInstallationWriteNotTombstoned(
+  tenantRef: { installationId?: string | null; repositoryId?: string | null },
+  registry: ErasureTombstoneRegistry = defaultErasureTombstoneRegistry,
+  nowMs?: number,
+): TombstoneWriteCheckResult {
+  return registry.assertTenantWritePermitted(tenantRef, nowMs);
+}
+
+export function auditInstallationErasureCompleteness(
+  input: AuditErasureCompletenessInput,
+): ErasureCompletenessAudit {
+  return auditMultiStoreErasureCompleteness({
+    ...input,
+    cachePrefixes: input.cachePrefixes ?? [
+      FILE_SCAN_CACHE_PREFIX,
+      SCAN_CACHE_PREFIX,
+      SCAN_HUNK_CACHE_PREFIX,
+      WEBHOOK_DELIVERY_KEY_PREFIX,
+    ],
+  });
 }

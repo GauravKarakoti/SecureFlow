@@ -10,7 +10,11 @@ import type {
   GateLevel,
   GatePathRule,
 } from "@/lib/scanner/gate-config";
-import { DEFAULT_GATE_CONFIG } from "@/lib/scanner/gate-config";
+import {
+  DEFAULT_GATE_CONFIG,
+  DEFAULT_RISK_GATE_BLOCK_SCORE,
+  DEFAULT_RISK_GATE_REVIEW_SCORE,
+} from "@/lib/scanner/gate-config";
 import {
   evaluateGateExpressionAst,
   GateExpressionTimeoutError,
@@ -306,7 +310,7 @@ export class ArmorIQPolicyEngine {
         if (blockScore !== null) {
           const score = resolveFindingRiskAssessment(finding).score;
           if (score >= blockScore) {
-            return "BLOCKED";
+            return { decision: "BLOCKED", matchedExpressions, runtimeErrors };
           }
         }
       }
@@ -319,12 +323,12 @@ export class ArmorIQPolicyEngine {
         if (reviewScore !== null) {
           const score = resolveFindingRiskAssessment(finding).score;
           if (score >= reviewScore) {
-            return "REVIEW REQUIRED";
+            return { decision: "REVIEW REQUIRED", matchedExpressions, runtimeErrors };
           }
         }
       }
 
-      return "PASS";
+      return { decision: "PASS", matchedExpressions, runtimeErrors };
     }
 
     // Check BLOCKED condition across eligible findings
@@ -604,23 +608,28 @@ export class ArmorIQService {
       return { valid: false, reason: "ArmorIQ is not configured" };
     }
 
-    if (typeof token === "string" || !token.rawToken?.token) {
+    if (typeof token === "string" || !token.jwtToken || !token.planHash) {
       return { valid: false, reason: "Invalid intent token" };
     }
 
     try {
-      const tokenData = token.rawToken.token;
-      const tokenPublicKey = tokenData.public_key;
+      const sdkClient = client as unknown as {
+        ensureIapPublicKey?: () => Promise<import("node:crypto").KeyObject | null>;
+        verifyToken?: (t: IntentToken) => Promise<boolean>;
+      };
 
-      if (typeof tokenPublicKey !== "string" || !/^[0-9a-fA-F]{64}$/.test(tokenPublicKey)) {
-        return { valid: false, reason: "Invalid token signing key" };
+      if (
+        typeof sdkClient.ensureIapPublicKey !== "function" ||
+        typeof sdkClient.verifyToken !== "function"
+      ) {
+        return {
+          valid: false,
+          reason: "ArmorIQ SDK token verification methods unavailable",
+        };
       }
 
-      // One breaker execution covers both SDK calls. Wrapping them separately let the
-      // successful key fetch reset the failure count, so a failing verifyToken never tripped it.
       return await withArmorIQBreaker(async () => {
-        const trustedKey = await client.ensureIapPublicKey();
-
+        const trustedKey = await sdkClient.ensureIapPublicKey!();
         if (!trustedKey || trustedKey.asymmetricKeyType !== "ed25519") {
           return {
             valid: false,
@@ -628,29 +637,13 @@ export class ArmorIQService {
           };
         }
 
-        const trustedDer = trustedKey.export({
-          format: "der",
-          type: "spki",
-        });
-        const trustedRawKey = trustedDer.subarray(-32);
-        const suppliedRawKey = Buffer.from(tokenPublicKey, "hex");
-
-        if (!trustedRawKey.equals(suppliedRawKey)) {
-          return {
-            valid: false,
-            reason: "Token signing key is not trusted",
-          };
-        }
-
-        const isValid = await client.verifyToken(token);
-
+        const isValid = await sdkClient.verifyToken!(token);
         return {
           valid: Boolean(isValid),
           reason: isValid ? undefined : "Cryptographic proof validation failed",
         };
       });
     } catch (error: unknown) {
-      // Fail closed: an unreachable ArmorIQ never validates a token.
       return {
         valid: false,
         ...(error instanceof ArmorIQUnavailableError ? { unavailable: true } : {}),

@@ -3,6 +3,7 @@ import {
   parseCursorDirection,
   type CursorDirection,
 } from "@/lib/pagination/cursor";
+import { computeCanonicalFilterDigest } from "./paginated-range-proof";
 
 export const MERGED_CRITICAL_ACTION = "MERGED_WITH_CRITICAL_FINDINGS";
 export const MAX_AUDIT_SEARCH_LENGTH = 200;
@@ -151,6 +152,27 @@ export function parseAuditLogsSearchParams(
   };
 }
 
+import {
+  decodeAndVerifySortBoundCursor,
+  type KeysetSortOrder,
+  type SortBoundCursorResult,
+} from "@/lib/pagination/keyset-affinity-slice";
+
+/**
+ * Verifies that a sort-bound audit cursor matches the active `sort` order
+ * before keyset comparison, blocking cross-sort cursor replay (#3377).
+ */
+export function validateAuditCursorSortParity(
+  rawCursor: string | null | undefined,
+  activeSort: KeysetSortOrder,
+  sortKey = "timestamp",
+): SortBoundCursorResult {
+  return decodeAndVerifySortBoundCursor(rawCursor, {
+    sortKey,
+    sortOrder: activeSort,
+  });
+}
+
 /**
  * Builds an indexed, user-scoped Prisma `where` filter for `AuditLog` queries.
  *
@@ -265,4 +287,28 @@ export function serializeAuditLogsUrl(
 ): string {
   const qs = buildAuditLogsUrlSearchParams(filters).toString();
   return qs ? `${pathname}?${qs}` : pathname;
+}
+
+/**
+ * Computes a deterministic filter-binding digest for a `UserAuditLogQuery` so
+ * paginated exports can assert filter parity across all exported slices.
+ */
+export function computeAuditQueryFilterDigest(query: UserAuditLogQuery): string {
+  const action = query.mergedCriticalOnly
+    ? MERGED_CRITICAL_ACTION
+    : normalizeAuditFilterValue(query.action);
+  const actor = normalizeAuditFilterValue(query.actor);
+  const decision = normalizeAuditFilterValue(query.decision);
+  const search = query.search?.trim().slice(0, MAX_AUDIT_SEARCH_LENGTH);
+
+  return computeCanonicalFilterDigest({
+    action,
+    actor,
+    decision,
+    search: search || undefined,
+    mergedCriticalOnly: Boolean(query.mergedCriticalOnly),
+    sort: query.sort === "oldest" ? "oldest" : "newest",
+    startDateIso: query.startDate ? query.startDate.toISOString() : null,
+    endDateIso: query.endDate ? query.endDate.toISOString() : null,
+  });
 }

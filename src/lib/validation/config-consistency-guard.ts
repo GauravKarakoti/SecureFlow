@@ -1,7 +1,5 @@
 export type ZeroRetentionViolationCode =
-  | "ZDR_SNIPPET_PERSISTENCE_CONFLICT"
-  | "ZDR_PROMPT_LOGGING_CONFLICT"
-  | "LOCAL_ENDPOINT_MISSING";
+  "ZDR_SNIPPET_PERSISTENCE_CONFLICT" | "ZDR_PROMPT_LOGGING_CONFLICT" | "LOCAL_ENDPOINT_MISSING";
 import {
   evaluateProductionSecurityConfig,
   type SecurityConfigAuditInput,

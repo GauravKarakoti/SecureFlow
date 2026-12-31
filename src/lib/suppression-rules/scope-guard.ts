@@ -9,17 +9,10 @@ import {
   type SuppressionReapReport,
   type SuppressionRuleAuditCandidate,
 } from "./collision-reaper";
-import {
-  evaluateSuppressionBlastCap,
-  type BlastCapResult,
-} from "./expiry-blast-guard";
+import { evaluateSuppressionBlastCap, type BlastCapResult } from "./expiry-blast-guard";
 
 export { validateSuppressionRule };
-export type {
-  SuppressionRejectionCode,
-  SuppressionValidationInput,
-  SuppressionValidationResult,
-};
+export type { SuppressionRejectionCode, SuppressionValidationInput, SuppressionValidationResult };
 
 export type BlastRadiusLevel = "LOW" | "MEDIUM" | "HIGH" | "BLOCKED";
 

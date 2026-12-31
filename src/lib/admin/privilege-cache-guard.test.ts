@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  TenantAuditFilterCache,
-} from "./privilege-cache-guard";
+import { TenantAuditFilterCache } from "./privilege-cache-guard";
 import { guardTenantPrivilegeMutation } from "./role-guard";
 import { invalidateTenantCachedActions } from "./audit-filter-cache";
 
@@ -63,9 +61,7 @@ describe("privilege-cache-guard", () => {
     expect(cache.read("tenant-1")).toBeNull();
     expect(cache.read("tenant-2")).toEqual(["SCAN_TRIGGERED"]);
 
-    expect(invalidateTenantCachedActions("tenant-2", cache)).toEqual([
-      "audit-filter:tenant-2",
-    ]);
+    expect(invalidateTenantCachedActions("tenant-2", cache)).toEqual(["audit-filter:tenant-2"]);
     expect(cache.read("tenant-2")).toBeNull();
   });
 });

@@ -217,8 +217,8 @@ export function conditionalJsonResponse(
     options.headers instanceof Headers
       ? options.headers.get("vary")
       : options.headers && !Array.isArray(options.headers)
-        ? (options.headers as Record<string, string>)["Vary"] ??
-          (options.headers as Record<string, string>)["vary"]
+        ? ((options.headers as Record<string, string>)["Vary"] ??
+          (options.headers as Record<string, string>)["vary"])
         : undefined,
   );
 

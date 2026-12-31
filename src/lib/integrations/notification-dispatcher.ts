@@ -28,6 +28,11 @@ import {
   guardChatProviderPayload,
   type ChatProviderKind,
 } from "./circuit-payload-guard";
+import {
+  buildScrubbedChatDeadLetterEnvelope,
+  scrubChatWebhookSecrets,
+  type ScrubbedChatDeadLetterEnvelope,
+} from "./chat-envelope-verifier";
 
 export const NOTIFICATION_DEDUPE_TTL_SECONDS = 86_400; // 24 hours
 export const NOTIFICATION_DEDUPE_PREFIX = "notification:scan:blocked:";
@@ -223,7 +228,8 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
         }
       } catch (err) {
         defaultProviderCircuitBreaker.recordFailure("slack");
-        log.error("[NotificationDispatch] Slack dispatch error", { error: err });
+        const safeErrMsg = scrubChatWebhookSecrets(err instanceof Error ? err.message : String(err));
+        log.error("[NotificationDispatch] Slack dispatch error", { error: safeErrMsg });
       }
     }
 
@@ -280,7 +286,8 @@ export async function notifyBlockedScan(params: NotifyBlockedScanParams): Promis
         }
       } catch (err) {
         defaultProviderCircuitBreaker.recordFailure("teams");
-        log.error("[NotificationDispatch] Teams dispatch error", { error: err });
+        const safeErrMsg = scrubChatWebhookSecrets(err instanceof Error ? err.message : String(err));
+        log.error("[NotificationDispatch] Teams dispatch error", { error: safeErrMsg });
       }
     }
 
@@ -333,4 +340,25 @@ export async function dispatchProviderTextWithGuard(input: {
     truncated: guarded.truncated,
     state: probe.state,
   };
+}
+
+/**
+ * Produces a credential-scrubbed dead-letter record for failed provider alerts
+ * suitable for queue retry or audit persistence.
+ */
+export function buildNotificationDeadLetterRecord(input: {
+  provider: string;
+  webhookUrl: string;
+  repositoryFullName: string;
+  prNumber: number;
+  errorMessage: string;
+  attemptCount: number;
+}): ScrubbedChatDeadLetterEnvelope {
+  return buildScrubbedChatDeadLetterEnvelope({
+    provider: input.provider,
+    webhookUrl: input.webhookUrl,
+    payloadSummary: `${input.repositoryFullName}#${input.prNumber}`,
+    errorMessage: input.errorMessage,
+    attemptCount: input.attemptCount,
+  });
 }

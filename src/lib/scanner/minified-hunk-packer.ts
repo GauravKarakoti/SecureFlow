@@ -26,7 +26,10 @@ export function detectMinifiedBundleCharacteristics(
     };
   }
 
-  const lines = content.replace(/\r\n/g, "\n").split("\n").filter((l) => l.length > 0);
+  const lines = content
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((l) => l.length > 0);
   if (lines.length === 0) {
     return {
       likelyMinified: false,

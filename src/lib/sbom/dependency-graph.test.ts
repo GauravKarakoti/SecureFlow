@@ -19,9 +19,7 @@ describe("sbom dependency-graph (#2790)", () => {
       ],
     });
 
-    expect(findShortestIntroductionPaths(graph, "qs")).toEqual([
-      ["express", "qs"],
-    ]);
+    expect(findShortestIntroductionPaths(graph, "qs")).toEqual([["express", "qs"]]);
 
     const advice = advisePackageUpgrade(graph, "qs", "6.13.1");
     expect(advice.upgradeStrategy).toBe("transitive-override");
@@ -60,8 +58,6 @@ describe("sbom dependency-graph (#2790)", () => {
     const result = parsePackageLockWithGraph(lockJson, "package-lock.json");
     expect(result.dependencies.length).toBe(2);
     expect(result.graph.directDependencies).toEqual(["express"]);
-    expect(findShortestIntroductionPaths(result.graph, "qs")).toEqual([
-      ["express", "qs"],
-    ]);
+    expect(findShortestIntroductionPaths(result.graph, "qs")).toEqual([["express", "qs"]]);
   });
 });

@@ -14,12 +14,7 @@ import {
 } from "./cycle-precedence-guard";
 
 export { compareScopedPolicyRules, evaluatePolicyPrecedence };
-export type {
-  PolicyPrecedenceDecision,
-  PolicyScopeLevel,
-  PrecedenceAction,
-  ScopedPolicyRule,
-};
+export type { PolicyPrecedenceDecision, PolicyScopeLevel, PrecedenceAction, ScopedPolicyRule };
 
 export type PolicyAction = "BLOCK" | "REVIEW" | "WARN" | "IGNORE";
 
@@ -42,12 +37,10 @@ export interface PolicyConflictDiagnostic {
   winningRuleId: string;
   losingRuleId: string;
   resolutionRule:
-    | "SPECIFICITY"
-    | "EXPLICIT_PRIORITY"
-    | "SEVERITY"
-    | "ACTION_STRICTNESS"
-    | "LEXICAL_ID";
+    "SPECIFICITY" | "EXPLICIT_PRIORITY" | "SEVERITY" | "ACTION_STRICTNESS" | "LEXICAL_ID";
 }
+
+export type PolicyResolutionResult = PolicyConflictResolutionReport;
 
 export interface PolicyConflictResolutionReport {
   conflicts: PolicyConflictDiagnostic[];

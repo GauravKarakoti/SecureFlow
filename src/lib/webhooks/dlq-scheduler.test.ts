@@ -3,13 +3,25 @@ import { computeDlqBackoffDelayMs, scheduleDlqRedelivery } from "./dlq-scheduler
 
 describe("dlq-scheduler (#2629)", () => {
   it("computes capped exponential backoff with deterministic seeded jitter", () => {
-    const a = computeDlqBackoffDelayMs(3, { baseDelayMs: 1000, maxDelayMs: 60_000, seedKey: "dlq-1" });
-    const b = computeDlqBackoffDelayMs(3, { baseDelayMs: 1000, maxDelayMs: 60_000, seedKey: "dlq-1" });
+    const a = computeDlqBackoffDelayMs(3, {
+      baseDelayMs: 1000,
+      maxDelayMs: 60_000,
+      seedKey: "dlq-1",
+    });
+    const b = computeDlqBackoffDelayMs(3, {
+      baseDelayMs: 1000,
+      maxDelayMs: 60_000,
+      seedKey: "dlq-1",
+    });
     expect(a).toBe(b);
     expect(a).toBeGreaterThanOrEqual(3000);
     expect(a).toBeLessThanOrEqual(5000);
 
-    const capped = computeDlqBackoffDelayMs(10, { baseDelayMs: 1000, maxDelayMs: 10_000, seedKey: "dlq-1" });
+    const capped = computeDlqBackoffDelayMs(10, {
+      baseDelayMs: 1000,
+      maxDelayMs: 10_000,
+      seedKey: "dlq-1",
+    });
     expect(capped).toBeLessThanOrEqual(10_000);
   });
 

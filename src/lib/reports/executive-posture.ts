@@ -3,6 +3,13 @@
  * and CWE hotspot aggregation (#2866).
  */
 import { createHash } from "node:crypto";
+import {
+  compareExecutivePostureSnapshots,
+  verifyRenderedDossierSafety,
+  type DossierSafetyReport,
+  type ExecutivePostureDiffResult,
+  type ExecutivePostureSnapshotInput,
+} from "./dossier-sanitization-diff";
 
 export interface ExecutiveFindingInput {
   type: string;
@@ -135,12 +142,12 @@ export function buildExecutivePostureSummary(input: {
 export function renderExecutivePostureHtml(input: {
   repositoryName: string;
   findings: readonly ExecutiveFindingInput[];
-}): { summary: ExecutivePostureSummary; html: string } {
+}): { summary: ExecutivePostureSummary; html: string; safety?: DossierSafetyReport } {
   const summary = buildExecutivePostureSummary(input);
   const safeRepo = escapeReportHtml(summary.repositoryName);
   const hotspotRows =
     summary.topCweHotspots.length === 0
-      ? "<tr><td colspan=\"3\">No findings detected</td></tr>"
+      ? '<tr><td colspan="3">No findings detected</td></tr>'
       : summary.topCweHotspots
           .map(
             (h) =>
@@ -149,6 +156,19 @@ export function renderExecutivePostureHtml(input: {
           .join("");
 
   const html = `<section class="executive-posture" data-fingerprint="${summary.fingerprint}"><h2>Executive Security Posture: ${safeRepo} (Grade ${summary.grade})</h2><p>Total: ${summary.totalFindings} | Critical: ${summary.severityCounts.critical} | High: ${summary.severityCounts.high}</p><table><thead><tr><th>CWE</th><th>Count</th><th>Highest Severity</th></tr></thead><tbody>${hotspotRows}</tbody></table></section>`;
+  const safety = verifyRenderedDossierSafety(html);
+  if (!safety.safe) {
+    throw new Error(
+      `Rendered executive posture HTML failed safety verification: ${safety.violations.map((v) => v.code).join(", ")}`,
+    );
+  }
 
-  return { summary, html };
+  return { summary, html, safety };
+}
+
+export function diffExecutivePostureSnapshots(
+  previous: ExecutivePostureSnapshotInput,
+  current: ExecutivePostureSnapshotInput,
+): ExecutivePostureDiffResult {
+  return compareExecutivePostureSnapshots(previous, current);
 }

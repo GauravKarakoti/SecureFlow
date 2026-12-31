@@ -189,10 +189,7 @@ export function buildOpenVexStatement(
   return statement;
 }
 
-import {
-  convertOpenVexToCycloneDxVex,
-  type CycloneDxVexDocument,
-} from "./cyclonedx-vex-exporter";
+import { convertOpenVexToCycloneDxVex, type CycloneDxVexDocument } from "./cyclonedx-vex-exporter";
 
 /**
  * Generate an OpenVEX v0.2.0 document from statement inputs.

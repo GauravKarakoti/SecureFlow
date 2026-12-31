@@ -208,3 +208,19 @@ export class TenantQuotaBurstLimiter {
     };
   }
 }
+
+import {
+  FailoverRateLimitReconciler,
+  canonicalizeRateLimitSubjectKey,
+  type FailoverFallbackConsumeDecision,
+} from "./failover-sync-guard";
+
+export function evaluateFailoverSafeSlidingWindow(input: {
+  key: string;
+  scopePrefix?: string;
+  cost?: number;
+  reconciler: FailoverRateLimitReconciler;
+}): FailoverFallbackConsumeDecision {
+  const canonicalKey = canonicalizeRateLimitSubjectKey(input.key, input.scopePrefix);
+  return input.reconciler.recordFallbackConsumption(canonicalKey, input.cost ?? 1);
+}

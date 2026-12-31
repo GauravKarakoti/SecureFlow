@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateEnterpriseRetentionPolicy } from "../armor/zero-retention-config";
-import {
-  buildGeneratedOpenApiSpec,
-  checkOpenApiRouteCoverage,
-} from "./openapi-generator";
+import { buildGeneratedOpenApiSpec, checkOpenApiRouteCoverage } from "./openapi-generator";
 
 describe("config-consistency-guard", () => {
   it("flags conflicting zero-retention and snippet/prompt persistence settings via zero-retention-config", () => {
@@ -44,10 +41,7 @@ describe("config-consistency-guard", () => {
     expect(ok.complete).toBe(true);
     expect(ok.undocumentedRoutes).toEqual([]);
 
-    const drifted = checkOpenApiRouteCoverage([
-      ...Object.keys(spec.paths),
-      "/api/admin/tenants",
-    ]);
+    const drifted = checkOpenApiRouteCoverage([...Object.keys(spec.paths), "/api/admin/tenants"]);
     expect(drifted.complete).toBe(false);
     expect(drifted.undocumentedRoutes).toEqual(["/api/admin/tenants"]);
   });

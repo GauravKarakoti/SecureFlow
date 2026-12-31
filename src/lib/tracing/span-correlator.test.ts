@@ -10,7 +10,13 @@ describe("span-correlator", () => {
       { scanId: "scan-1", traceId: "tr-1", stage: "taint-precheck", durationMs: 300 },
       { scanId: "scan-1", traceId: "tr-1", stage: "llm-review", durationMs: 3200 },
       { scanId: "scan-2", traceId: "tr-2", stage: "fetch-diff", durationMs: 2200 }, // breaches 1500ms
-      { scanId: "scan-2", traceId: "tr-2", stage: "deterministic-rules", durationMs: 500, status: "ERROR" as const },
+      {
+        scanId: "scan-2",
+        traceId: "tr-2",
+        stage: "deterministic-rules",
+        durationMs: 500,
+        status: "ERROR" as const,
+      },
     ];
 
     const report = correlateScanStageSpans(spans);

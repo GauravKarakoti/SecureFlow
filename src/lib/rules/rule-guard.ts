@@ -5,10 +5,7 @@ import {
   evaluateRuleExecutionBudget,
   type RuleExecutionBudgetReport,
 } from "./budget-override-auditor";
-import {
-  analyzeRegexComplexity,
-  type RegexComplexityResult,
-} from "./redos-disable-guard";
+import { analyzeRegexComplexity, type RegexComplexityResult } from "./redos-disable-guard";
 
 export const DEFAULT_RULE_TIMEOUT_MS = 2_000;
 export const DEFAULT_REGEX_WORKER_TIMEOUT_MS = 100;

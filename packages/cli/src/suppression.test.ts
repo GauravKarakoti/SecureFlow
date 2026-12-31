@@ -283,7 +283,7 @@ console.log(secret_key); // secureflow-ignore: test fixture credentials
       expect(jsonSummary[1].suppressedViolations).toHaveLength(1);
     });
   });
-  
+
   describe("hardened directive validation and ruleId matching (#2452)", () => {
     const fixedNow = new Date("2026-06-01T12:00:00Z");
 

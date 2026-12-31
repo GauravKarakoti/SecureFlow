@@ -72,9 +72,7 @@ export async function GET(request: Request) {
       cleanup = teardown;
 
       try {
-        controller.enqueue(
-          encoder.encode(formatSseFrame({ data: { type: "connected" } })),
-        );
+        controller.enqueue(encoder.encode(formatSseFrame({ data: { type: "connected" } })));
         for (const missed of replayBuffer.replaySince(lastEventId)) {
           controller.enqueue(
             encoder.encode(

@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import {
+  canonicalizeHttpJsonEquivalent,
+  reapExpiredIdempotencyEntries,
+  type IdempotencyReapReport,
+} from "./payload-equivalence-reaper";
 
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 export const IDEMPOTENCY_REPLAYED_HEADER = "Idempotency-Replayed";
@@ -61,13 +66,13 @@ export function hashIdempotencyBody(body: unknown): string {
       serialized = "";
     } else {
       try {
-        serialized = JSON.stringify(canonicalizeValue(JSON.parse(trimmed)));
+        serialized = canonicalizeHttpJsonEquivalent(JSON.parse(trimmed));
       } catch {
         serialized = trimmed;
       }
     }
   } else {
-    serialized = JSON.stringify(canonicalizeValue(body));
+    serialized = canonicalizeHttpJsonEquivalent(body);
   }
   return crypto.createHash("sha256").update(serialized).digest("hex");
 }
@@ -98,6 +103,23 @@ export class InMemoryIdempotencyStorage implements IdempotencyStorageAdapter {
       }
     }
     this.store.set(composite, record);
+  }
+
+  /**
+   * Purges expired idempotency entries using the centralized lease reaper and
+   * returns counts of purged entries.
+   */
+  async purgeExpiredRecords(nowMs: number = Date.now()): Promise<IdempotencyReapReport> {
+    const candidates = Array.from(this.store.entries()).map(([key, rec]) => ({
+      key,
+      state: "COMPLETED" as const,
+      expiresAtMs: rec.expiresAt.getTime(),
+    }));
+    const report = reapExpiredIdempotencyEntries(candidates, nowMs);
+    for (const k of report.allReapedKeys) {
+      this.store.delete(k);
+    }
+    return report;
   }
 
   async delete(userId: string, scope: string, key: string): Promise<void> {

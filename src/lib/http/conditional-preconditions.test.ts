@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  evaluateIfMatchPrecondition,
-  normalizeVaryHeader,
-} from "./conditional-preconditions";
-import {
-  checkIfMatchPrecondition,
-  conditionalJsonResponse,
-  generateWeakEtag,
-} from "./etag";
+import { evaluateIfMatchPrecondition, normalizeVaryHeader } from "./conditional-preconditions";
+import { checkIfMatchPrecondition, conditionalJsonResponse, generateWeakEtag } from "./etag";
 
 describe("conditional-preconditions", () => {
   it("evaluates strong If-Match preconditions and rejects weak or mismatched tags with 412", () => {
@@ -42,9 +35,9 @@ describe("conditional-preconditions", () => {
   });
 
   it("normalizes Vary headers case-insensitively and attaches Vary on conditionalJsonResponse", () => {
-    expect(
-      normalizeVaryHeader("accept-encoding, Accept-Language, authorization"),
-    ).toBe("accept-encoding, Accept-Language, authorization, Cookie");
+    expect(normalizeVaryHeader("accept-encoding, Accept-Language, authorization")).toBe(
+      "accept-encoding, Accept-Language, authorization, Cookie",
+    );
 
     const payload = { count: 3 };
     const etag = generateWeakEtag(payload);

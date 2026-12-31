@@ -295,11 +295,10 @@ const { formatRow: formatDbRow } = require("./fmt");
 
     for (const { name, source } of cases) {
       const defs = extractFunctionDefinitions(source, `src/${name}.ts`);
-      expect(defs.map((d) => d.symbolName), `${name} symbols`).toEqual([
-        "firstHelper",
-        "secondHelper",
-        "eofHelper",
-      ]);
+      expect(
+        defs.map((d) => d.symbolName),
+        `${name} symbols`,
+      ).toEqual(["firstHelper", "secondHelper", "eofHelper"]);
 
       expect(defs[0]?.startLine, `${name} firstHelper startLine`).toBe(3);
       expect(defs[0]?.endLine, `${name} firstHelper endLine`).toBe(5);

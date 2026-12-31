@@ -104,6 +104,9 @@ export interface HostRulePackPolicy {
   allowReadContent?: boolean;
   maxTimeoutMs?: number;
   maxMemoryMb?: number;
+  crlEntries?: readonly CrlEntry[];
+  requireKeyId?: boolean;
+  minSignedAtMs?: number;
 }
 
 export type PackVerificationFailureCode =
@@ -113,7 +116,9 @@ export type PackVerificationFailureCode =
   | "VERSION_MISMATCH"
   | "SIGNATURE_REQUIRED"
   | "UNTRUSTED_KEY"
-  | "INVALID_SIGNATURE";
+  | "INVALID_SIGNATURE"
+  | "KEY_REVOKED"
+  | "PACK_VERSION_YANKED";
 
 export type RulePackVerifyResult =
   | {
@@ -297,6 +302,32 @@ export function verifyRulePackManifest(
   }
 
   if (sig) {
+    const crlCheck = verifyRulePackAgainstCrl(
+      {
+        keyId: sig.keyId,
+        packId: pack.metadata.id,
+        version: pack.metadata.version,
+        algorithm: sig.algorithm,
+        requireKeyId: policy.requireKeyId,
+        minIssuedAtMs: policy.minSignedAtMs,
+      },
+      policy.crlEntries ?? [],
+    );
+    if (!crlCheck.valid) {
+      return {
+        ok: false,
+        packId: pack.metadata.id,
+        version: pack.metadata.version,
+        code:
+          crlCheck.code === "PACK_VERSION_YANKED"
+            ? "PACK_VERSION_YANKED"
+            : crlCheck.code === "KEY_ID_REQUIRED"
+              ? "UNTRUSTED_KEY"
+              : "KEY_REVOKED",
+        error: crlCheck.reason ?? "Rule pack failed CRL revocation validation.",
+      };
+    }
+
     const keyLookup = sig.keyId || pack.metadata.id;
     const payload = buildRulePackSigningPayload(pack);
 
@@ -381,4 +412,23 @@ export function verifyRulePackManifest(
     grantedPermissions,
     digest: computeRulePackDigest(pack),
   };
+}
+
+import {
+  diffRulePackCapabilities,
+  verifyRulePackAgainstCrl,
+  type CapabilityUpgradeDiff,
+  type CrlEntry,
+} from "./capability-crl-guard";
+
+export function diffRulePackVersionCapabilities(
+  previousPack: Pick<RulePack, "metadata" | "permissions">,
+  nextPack: Pick<RulePack, "metadata" | "permissions">,
+): CapabilityUpgradeDiff {
+  return diffRulePackCapabilities(
+    previousPack.permissions,
+    nextPack.permissions,
+    previousPack.metadata.version,
+    nextPack.metadata.version,
+  );
 }
