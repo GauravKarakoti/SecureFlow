@@ -606,3 +606,44 @@ export async function upsertRuleRegressionComment(params: {
     };
   }
 }
+
+import {
+  evaluateSeverityWeightedRecallRegression,
+  type RecallRegressionGateResult,
+} from "./recall-latency-gate";
+
+/**
+ * Combines rule snapshot delta reporting with strict CRITICAL / pinned sample
+ * recall regression enforcement (#3386).
+ */
+export function compareRuleSnapshotsWithRecallGate(input: {
+  baseline: RuleRegressionSnapshot;
+  candidate: RuleRegressionSnapshot;
+  pinnedCriticalSampleIds?: readonly string[];
+  minHighRecall?: number;
+  thresholds?: Partial<RuleRegressionThresholds>;
+  prLabels?: readonly string[];
+}): {
+  report: RuleRegressionReport;
+  recallGate: RecallRegressionGateResult;
+  passed: boolean;
+} {
+  const report = compareRuleSnapshots({
+    baseline: input.baseline,
+    candidate: input.candidate,
+    thresholds: input.thresholds,
+    prLabels: input.prLabels,
+  });
+  const recallGate = evaluateSeverityWeightedRecallRegression({
+    baselineFindings: input.baseline.findings,
+    candidateFindings: input.candidate.findings,
+    pinnedCriticalSampleIds: input.pinnedCriticalSampleIds,
+    minHighRecall: input.minHighRecall,
+  });
+
+  return {
+    report,
+    recallGate,
+    passed: recallGate.passed && (!report.gate.requiresApproval || report.gate.approved),
+  };
+}
