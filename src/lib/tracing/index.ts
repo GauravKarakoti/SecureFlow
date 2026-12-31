@@ -25,6 +25,7 @@ import {
   type ScanStageSpanRecord,
 } from "./span-correlator";
 import { createChildTraceContext } from "./traceparent-sampling-guard";
+import { scrubTelemetrySpanAttributes } from "./tracestate-pii-guard";
 
 const w3cPropagator = new W3CTraceContextPropagator();
 
@@ -435,4 +436,14 @@ export function extractOrMintChildTraceparent(
   sampled = true,
 ) {
   return createChildTraceContext(parentHeader, sampled);
+}
+
+/**
+ * Redacts credentials, URL userinfo, Bearer tokens, API keys, and emails
+ * across scalar and nested telemetry span attributes prior to span emission (#3389).
+ */
+export function withRedactedSpanAttributes(
+  attributes: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return scrubTelemetrySpanAttributes(attributes);
 }
