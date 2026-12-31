@@ -1008,3 +1008,20 @@ export function evaluateDualApprovalTransition(
 ): DualApprovalDecision {
   return evaluateTriageTransitionWithSoD(transition, policy);
 }
+
+import {
+  resolveTriageVoteQuorum,
+  type TriageQuorumResolutionResult,
+  type TriageQuorumVoteInput,
+} from "./quorum-drift-guard";
+
+/**
+ * Evaluates weighted multi-reviewer votes on a pending dismissal request,
+ * failing safe to PENDING_APPSEC_TIEBREAK whenever conflicting verdicts arise (#3390).
+ */
+export function resolveFindingTriageVoteQuorum(
+  votes: readonly TriageQuorumVoteInput[],
+  options: { requiredWeight?: number; severity?: string } = {},
+): TriageQuorumResolutionResult {
+  return resolveTriageVoteQuorum(votes, options);
+}

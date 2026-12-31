@@ -264,3 +264,45 @@ export function evaluatePortfolioSla(
     escalationRouting,
   };
 }
+
+import {
+  detectDismissalDriftAnomaly,
+  type DismissalDriftAnomalyResult,
+  type TriageDecisionHistoryEntry,
+  type TriageQuorumResolutionResult,
+} from "./quorum-drift-guard";
+
+/**
+ * Evaluates portfolio SLA breach status alongside triage dismissal-drift
+ * anomalies and multi-reviewer quorum deadlocks (#3390).
+ */
+export function evaluateEscalationWithTriageHealth(
+  findings: SlaFindingInput[],
+  options: SlaEvaluationOptions & {
+    triageHistory?: readonly TriageDecisionHistoryEntry[];
+    pendingVoteQuorums?: readonly TriageQuorumResolutionResult[];
+    rapidDismissalThresholdMs?: number;
+    criticalSpikeRatio?: number;
+  } = {},
+): PortfolioSlaSummary & {
+  dismissalDrift: DismissalDriftAnomalyResult;
+  quorumDeadlockCount: number;
+  requireAppSecSecondaryReview: boolean;
+} {
+  const portfolio = evaluatePortfolioSla(findings, options);
+  const dismissalDrift = detectDismissalDriftAnomaly(options.triageHistory ?? [], {
+    rapidDismissalThresholdMs: options.rapidDismissalThresholdMs,
+    criticalSpikeRatio: options.criticalSpikeRatio,
+  });
+  const quorumDeadlockCount = (options.pendingVoteQuorums ?? []).filter(
+    (q) => q.conflictDetected || q.requiresAppSecTiebreak,
+  ).length;
+
+  return {
+    ...portfolio,
+    dismissalDrift,
+    quorumDeadlockCount,
+    requireAppSecSecondaryReview:
+      dismissalDrift.requireSecondarySignOff || quorumDeadlockCount > 0,
+  };
+}
