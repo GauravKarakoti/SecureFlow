@@ -111,6 +111,7 @@ export class StreamManager {
   private totalReaped = 0;
   private readonly maxConnections: number;
   private readonly maxAgeMs: number;
+  private readonly tenantIndex = new Map<ConnectionId, { tenantId: string; registeredAt: number }>();
 
   constructor(options: StreamManagerOptions = {}) {
     this.maxConnections = Math.max(1, options.maxConnections ?? DEFAULT_MAX_CONNECTIONS);
@@ -148,7 +149,10 @@ export class StreamManager {
     this.connections.set(id, connection);
     this.totalRegistered++;
 
-    const release = () => this.cleanup(id);
+    const release = () => {
+      this.tenantIndex.delete(id);
+      this.cleanup(id);
+    };
 
     // When the upstream signal fires, clean up
     if (upstreamSignal) {
@@ -166,6 +170,56 @@ export class StreamManager {
     }
 
     return { id, signal: abortController.signal, release };
+  }
+
+  /**
+   * Registers a tenant-scoped SSE stream enforcing per-tenant connection limits
+   * so one noisy tenant never starves unrelated tenants.
+   */
+  registerScoped(
+    upstreamSignal: AbortSignal | undefined,
+    scope: {
+      tenantId: string;
+      maxPerTenant?: number;
+      policy?: "reject" | "evict_oldest";
+      label?: string;
+    },
+  ): Registration {
+    this.reapExpired();
+
+    const active: ActiveTenantStreamRef[] = [];
+    for (const [connId, info] of this.tenantIndex.entries()) {
+      if (this.isActive(connId)) {
+        active.push({ id: connId, tenantId: info.tenantId, registeredAt: info.registeredAt });
+      } else {
+        this.tenantIndex.delete(connId);
+      }
+    }
+
+    const maxPerTenant = scope.maxPerTenant ?? 50;
+    const quotaDecision = enforcePerTenantStreamQuota(
+      active,
+      scope.tenantId,
+      maxPerTenant,
+      scope.policy ?? "evict_oldest",
+    );
+    if (!quotaDecision.allowed) {
+      throw new TenantStreamQuotaError(scope.tenantId, maxPerTenant);
+    }
+
+    for (const evictId of quotaDecision.evictConnectionIds) {
+      this.tenantIndex.delete(evictId);
+      this.unregister(evictId);
+    }
+
+    const reg = this.register(upstreamSignal, scope.label ?? `tenant:${scope.tenantId}`);
+    if (this.isActive(reg.id)) {
+      this.tenantIndex.set(reg.id, {
+        tenantId: scope.tenantId.trim(),
+        registeredAt: Date.now(),
+      });
+    }
+    return reg;
   }
 
   /**
@@ -405,4 +459,16 @@ export function drainMultiplexedWireFrames<T>(
   subscriberId: string,
 ): string[] {
   return multiplexer.drainWireFrames(subscriberId);
+}
+
+import {
+  enforcePerTenantStreamQuota,
+  type ActiveTenantStreamRef,
+} from "./tenant-resync-multiplexer";
+
+export class TenantStreamQuotaError extends Error {
+  constructor(tenantId: string, maxPerTenant: number) {
+    super(`Tenant '${tenantId}' exceeded per-tenant SSE stream quota (${maxPerTenant})`);
+    this.name = "TenantStreamQuotaError";
+  }
 }
