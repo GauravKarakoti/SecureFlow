@@ -66,6 +66,8 @@ export interface CleanupOptions {
   archiveDir?: string | null;
   /** Optional writer hook used by tests to simulate storage writes/failures. */
   archiveWriter?: ArchiveFileWriter;
+  /** Optional active legal holds evaluated hierarchically before deletion (#3384). */
+  activeLegalHolds?: readonly CascadeLegalHoldRecord[];
 }
 
 export interface CleanupResult {
@@ -87,6 +89,7 @@ export interface CleanupResult {
   archiveDir: string | null;
   archiveFiles: string[];
   archivedCount: number;
+  skippedDueToLegalHoldCount?: number;
   message: string;
 }
 
@@ -147,32 +150,53 @@ function validateRetentionDays(days: number, label: string): void {
 
 async function deleteOldRecordsInBatches(
   store: {
-    findMany: (args: any) => Promise<Array<{ id: string }>>;
+    findMany: (args: any) => Promise<Array<Record<string, any> & { id: string }>>;
     deleteMany: (args: any) => Promise<{ count: number }>;
   },
   dateField: string,
   cutoff: Date,
   batchSize: number,
-): Promise<number> {
+  activeLegalHolds: readonly CascadeLegalHoldRecord[] = [],
+  nowMs: number = Date.now(),
+): Promise<{ deleted: number; skippedDueToLegalHoldCount: number }> {
   let deleted = 0;
+  let skippedDueToLegalHoldCount = 0;
+  const blockedIds: string[] = [];
+
   while (true) {
     const batch = await store.findMany({
-      where: { [dateField]: { lt: cutoff } },
-      select: { id: true },
+      where: {
+        [dateField]: { lt: cutoff },
+        ...(blockedIds.length > 0 ? { id: { notIn: blockedIds } } : {}),
+      },
+      ...(activeLegalHolds.length === 0 ? { select: { id: true } } : {}),
       take: batchSize,
     });
 
     if (batch.length === 0) break;
 
-    const ids = batch.map((r) => r.id);
-    const deleteResult = await store.deleteMany({
-      where: { id: { in: ids } },
-    });
+    let ids = batch.map((r) => r.id);
+    if (activeLegalHolds.length > 0) {
+      const filtered = resolveCascadeLegalHoldExclusions({
+        candidates: batch,
+        activeHolds: activeLegalHolds,
+        nowMs,
+      });
+      ids = filtered.eligibleIds;
+      skippedDueToLegalHoldCount += filtered.skippedDueToLegalHoldCount;
+      blockedIds.push(...filtered.heldIds);
+    }
 
-    deleted += deleteResult.count;
-    if (batch.length < batchSize) break;
+    if (ids.length > 0) {
+      const deleteResult = await store.deleteMany({
+        where: { id: { in: ids } },
+      });
+      deleted += deleteResult.count;
+    }
+
+    if (batch.length < batchSize || (activeLegalHolds.length > 0 && ids.length === 0)) break;
   }
-  return deleted;
+  return { deleted, skippedDueToLegalHoldCount };
 }
 
 async function deleteAndArchiveFindingsAndAuditLogs(
@@ -182,39 +206,76 @@ async function deleteAndArchiveFindingsAndAuditLogs(
   archiveDir: string,
   now: Date,
   writer?: ArchiveFileWriter,
+  activeLegalHolds: readonly CascadeLegalHoldRecord[] = [],
 ): Promise<{
   findingsDeleted: number;
   auditLogsDeleted: number;
   archiveFiles: string[];
   archivedCount: number;
+  skippedDueToLegalHoldCount: number;
 }> {
   let findingsDeleted = 0;
   let auditLogsDeleted = 0;
   let archivedCount = 0;
+  let skippedDueToLegalHoldCount = 0;
   const archiveFiles: string[] = [];
   const cutoffIso = cutoff.toISOString();
   let batchIndex = 0;
   let findingsDone = false;
   let auditLogsDone = false;
+  const blockedFindingIds: string[] = [];
+  const blockedAuditIds: string[] = [];
+  const nowMs = now.getTime();
 
   while (!findingsDone || !auditLogsDone) {
-    const findingBatch = findingsDone
+    const rawFindingBatch = findingsDone
       ? []
       : await db.finding.findMany({
-          where: { createdAt: { lt: cutoff } },
+          where: {
+            createdAt: { lt: cutoff },
+            ...(blockedFindingIds.length > 0 ? { id: { notIn: blockedFindingIds } } : {}),
+          },
           take: batchSize,
         });
-    const auditBatch = auditLogsDone
+    const rawAuditBatch = auditLogsDone
       ? []
       : await db.auditLog.findMany({
-          where: { timestamp: { lt: cutoff } },
+          where: {
+            timestamp: { lt: cutoff },
+            ...(blockedAuditIds.length > 0 ? { id: { notIn: blockedAuditIds } } : {}),
+          },
           take: batchSize,
         });
 
-    if (findingBatch.length < batchSize) findingsDone = true;
-    if (auditBatch.length < batchSize) auditLogsDone = true;
+    if (rawFindingBatch.length < batchSize) findingsDone = true;
+    if (rawAuditBatch.length < batchSize) auditLogsDone = true;
+
+    let findingBatch = rawFindingBatch;
+    let auditBatch = rawAuditBatch;
+
+    if (activeLegalHolds.length > 0) {
+      const fFiltered = resolveCascadeLegalHoldExclusions({
+        candidates: rawFindingBatch as Array<Record<string, any> & { id: string }>,
+        activeHolds: activeLegalHolds,
+        nowMs,
+      });
+      const aFiltered = resolveCascadeLegalHoldExclusions({
+        candidates: rawAuditBatch as Array<Record<string, any> & { id: string }>,
+        activeHolds: activeLegalHolds,
+        nowMs,
+      });
+      findingBatch = fFiltered.eligible;
+      auditBatch = aFiltered.eligible;
+      blockedFindingIds.push(...fFiltered.heldIds);
+      blockedAuditIds.push(...aFiltered.heldIds);
+      skippedDueToLegalHoldCount +=
+        fFiltered.skippedDueToLegalHoldCount + aFiltered.skippedDueToLegalHoldCount;
+    }
 
     if (findingBatch.length === 0 && auditBatch.length === 0) {
+      if (activeLegalHolds.length > 0 && (!findingsDone || !auditLogsDone)) {
+        continue;
+      }
       break;
     }
 
@@ -232,8 +293,8 @@ async function deleteAndArchiveFindingsAndAuditLogs(
       })),
     ];
 
-    // Write the masked gzip JSONL archive BEFORE issuing any delete statement.
-    const written = await writeRetentionArchiveFile({
+    // Write AND cryptographically verify the archive BEFORE issuing any delete statement.
+    const written = await writeVerifiedRetentionArchiveFile({
       archiveDir,
       filePrefix: "retention-archive",
       records,
@@ -261,7 +322,13 @@ async function deleteAndArchiveFindingsAndAuditLogs(
     }
   }
 
-  return { findingsDeleted, auditLogsDeleted, archiveFiles, archivedCount };
+  return {
+    findingsDeleted,
+    auditLogsDeleted,
+    archiveFiles,
+    archivedCount,
+    skippedDueToLegalHoldCount,
+  };
 }
 
 /**
@@ -374,10 +441,13 @@ export async function cleanupDataRetention(
   }
 
   // 2. Optionally archive findings and audit logs before batched deletion.
+  const activeLegalHolds = options.activeLegalHolds ?? [];
+  const nowMs = now.getTime();
   let findingsDeleted = 0;
   let auditLogsDeleted = 0;
   let archiveFiles: string[] = [];
   let archivedCount = 0;
+  let skippedDueToLegalHoldCount = 0;
 
   if (cutoff) {
     if (archiveDir) {
@@ -388,26 +458,49 @@ export async function cleanupDataRetention(
         archiveDir,
         now,
         options.archiveWriter,
+        activeLegalHolds,
       );
       findingsDeleted = archived.findingsDeleted;
       auditLogsDeleted = archived.auditLogsDeleted;
       archiveFiles = archived.archiveFiles;
       archivedCount = archived.archivedCount;
+      skippedDueToLegalHoldCount += archived.skippedDueToLegalHoldCount;
     } else {
-      findingsDeleted = await deleteOldRecordsInBatches(db.finding, "createdAt", cutoff, batchSize);
-      auditLogsDeleted = await deleteOldRecordsInBatches(
+      const fDel = await deleteOldRecordsInBatches(
+        db.finding,
+        "createdAt",
+        cutoff,
+        batchSize,
+        activeLegalHolds,
+        nowMs,
+      );
+      const aDel = await deleteOldRecordsInBatches(
         db.auditLog,
         "timestamp",
         cutoff,
         batchSize,
+        activeLegalHolds,
+        nowMs,
       );
+      findingsDeleted = fDel.deleted;
+      auditLogsDeleted = aDel.deleted;
+      skippedDueToLegalHoldCount += fDel.skippedDueToLegalHoldCount + aDel.skippedDueToLegalHoldCount;
     }
   }
 
-  const webhookEventsDeleted =
+  const webhookDel =
     webhookEventCutoff && db.webhookEvent
-      ? await deleteOldRecordsInBatches(db.webhookEvent, "createdAt", webhookEventCutoff, batchSize)
-      : 0;
+      ? await deleteOldRecordsInBatches(
+          db.webhookEvent,
+          "createdAt",
+          webhookEventCutoff,
+          batchSize,
+          activeLegalHolds,
+          nowMs,
+        )
+      : { deleted: 0, skippedDueToLegalHoldCount: 0 };
+  const webhookEventsDeleted = webhookDel.deleted;
+  skippedDueToLegalHoldCount += webhookDel.skippedDueToLegalHoldCount;
 
   const totalAffected = findingsDeleted + auditLogsDeleted + webhookEventsDeleted;
 
@@ -458,6 +551,13 @@ export async function cleanupDataRetention(
     archiveDir,
     archiveFiles,
     archivedCount,
+    ...(activeLegalHolds.length > 0 ? { skippedDueToLegalHoldCount } : {}),
     message: `Successfully deleted ${findingsDeleted} finding(s), ${auditLogsDeleted} audit log(s), and ${webhookEventsDeleted} webhook delivery record(s).`,
   };
 }
+
+import {
+  resolveCascadeLegalHoldExclusions,
+  type CascadeLegalHoldRecord,
+} from "./legal-hold-archive-reconciler";
+import { writeVerifiedRetentionArchiveFile } from "./archive";
