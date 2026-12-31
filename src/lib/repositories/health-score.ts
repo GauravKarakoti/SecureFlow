@@ -211,3 +211,35 @@ export function calculateHealthScoreBreakdown(input: HealthScoreInput): HealthSc
 export function calculateHealthScore(input: HealthScoreInput): number | null {
   return calculateHealthScoreBreakdown(input).score;
 }
+
+import {
+  mergeRenamedVelocitySeries,
+  type VelocitySeriesRecord,
+} from "./rename-health-cache-sync";
+
+/**
+ * Recomputes a repository's security health score across a rename or org
+ * transfer by merging pre- and post-transfer MTTR velocity records cleanly (#3383).
+ */
+export function computeHealthScoreAfterRename(input: {
+  openFindings: HealthScoreInput["openFindings"];
+  blockedPrsLast30Days: number;
+  hasScans: boolean;
+  previousVelocitySeries: readonly VelocitySeriesRecord[];
+  currentVelocitySeries: readonly VelocitySeriesRecord[];
+}): HealthScoreBreakdown & { deduplicatedOverlapCount: number } {
+  const merged = mergeRenamedVelocitySeries(
+    input.previousVelocitySeries,
+    input.currentVelocitySeries,
+  );
+  const breakdown = calculateHealthScoreBreakdown({
+    openFindings: input.openFindings,
+    blockedPrsLast30Days: input.blockedPrsLast30Days,
+    medianResolveTimeMs: merged.medianResolveTimeMs,
+    hasScans: input.hasScans,
+  });
+  return {
+    ...breakdown,
+    deduplicatedOverlapCount: merged.deduplicatedOverlapCount,
+  };
+}
