@@ -6,7 +6,8 @@
 export type SuppressionRejectionCode =
   | "EXPIRED"
   | "WILDCARD_ABUSE"
-  | "MISSING_JUSTIFICATION";
+  | "MISSING_JUSTIFICATION"
+  | "UNSAFE_GLOB";
 
 export interface SuppressionValidationInput {
   filePattern?: string | null;
@@ -46,8 +47,9 @@ export function validateSuppressionRule(
 
   const filePat = input.filePattern?.trim() ?? "";
   const rulePat = input.ruleId?.trim() ?? "";
+  const isBroadWildcard = Boolean(filePat && BROAD_WILDCARD_RE.test(filePat));
   if (
-    (filePat && BROAD_WILDCARD_RE.test(filePat)) ||
+    isBroadWildcard ||
     rulePat === "*" ||
     rulePat === "**" ||
     (!filePat && !rulePat)
@@ -56,6 +58,12 @@ export function validateSuppressionRule(
     messages.push(
       "Suppression scope is overly broad (global wildcard filePattern or ruleId).",
     );
+  } else if (filePat) {
+    const globCheck = validateSafePathGlob(filePat);
+    if (!globCheck.valid) {
+      reasons.push("UNSAFE_GLOB");
+      messages.push(...globCheck.reasons);
+    }
   }
 
   const sev = (input.severity ?? "").trim().toUpperCase();
@@ -74,5 +82,35 @@ export function validateSuppressionRule(
     valid: reasons.length === 0,
     reasons,
     messages,
+  };
+}
+
+import {
+  validateSafePathGlob,
+  type PathGlobValidationLimits,
+  type PathGlobValidationResult,
+} from "./glob-shadow-analyzer";
+
+export function validateSuppressionRuleInput(
+  input: SuppressionValidationInput,
+  globLimits?: PathGlobValidationLimits,
+): SuppressionValidationResult & { globValidation?: PathGlobValidationResult } {
+  const base = validateSuppressionRule(input);
+  const globValidation = input.filePattern?.trim()
+    ? validateSafePathGlob(input.filePattern, globLimits)
+    : undefined;
+
+  if (globValidation && !globValidation.valid && !base.reasons.includes("UNSAFE_GLOB") && !base.reasons.includes("WILDCARD_ABUSE")) {
+    return {
+      valid: false,
+      reasons: [...base.reasons, "UNSAFE_GLOB"],
+      messages: [...base.messages, ...globValidation.reasons],
+      globValidation,
+    };
+  }
+
+  return {
+    ...base,
+    globValidation,
   };
 }

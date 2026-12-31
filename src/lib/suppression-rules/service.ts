@@ -118,6 +118,12 @@ export async function createSuppressionRule(
   adminUserId: string,
 ): Promise<SuppressionRule> {
   const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+  if (input.pathGlob?.trim()) {
+    const globCheck = validateSafePathGlob(input.pathGlob);
+    if (!globCheck.valid) {
+      throw new Error(`Invalid suppression pathGlob: ${globCheck.reasons.join("; ")}`);
+    }
+  }
 
   const rule = await prisma.suppressionRule.create({
     data: {
@@ -265,4 +271,18 @@ export async function deleteSuppressionRule(
   }
 
   return deletedRule;
+}
+
+import {
+  detectSuppressionRuleShadowing,
+  validateSafePathGlob,
+  type SuppressionRuleAuditTarget,
+  type SuppressionShadowAuditResult,
+} from "./glob-shadow-analyzer";
+
+export function auditSuppressionRulePrecedence(
+  rules: readonly SuppressionRuleAuditTarget[],
+  nowMs?: number,
+): SuppressionShadowAuditResult {
+  return detectSuppressionRuleShadowing(rules, nowMs);
 }
