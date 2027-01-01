@@ -1,8 +1,4 @@
-import {
-  getUserRole,
-  ROLE_PERMISSIONS,
-  type InstallationRole,
-} from "./permissions";
+import { getUserRole, ROLE_PERMISSIONS, type InstallationRole } from "./permissions";
 import { attenuateScopes } from "./scope-attenuation";
 import {
   verifyDelegationChain,
@@ -10,6 +6,10 @@ import {
   type ChainVerificationResult,
   type DelegationHop,
 } from "./attenuated-chain-guard";
+import {
+  auditTokenScopeAttenuation,
+  type TokenScopeAttenuationAuditResult,
+} from "./breakglass-attenuation-audit";
 
 export type DelegationRejectionCode =
   | "PARENT_EXPIRED"
@@ -53,16 +53,12 @@ function isRoleSubset(child: InstallationRole, parent: InstallationRole): boolea
  * Validates and attenuates a time-boxed delegated RBAC grant so a child token
  * can never exceed its parent principal's effective role, scope set, or expiry.
  */
-export function validateDelegatedGrant(
-  input: DelegatedGrantInput,
-): DelegatedGrantValidationResult {
+export function validateDelegatedGrant(input: DelegatedGrantInput): DelegatedGrantValidationResult {
   const now = input.now ?? new Date();
   const rejectionReasons: DelegationRejectionCode[] = [];
 
   const parentRole = getUserRole(input.parentRole);
-  const requestedRole = input.requestedRole
-    ? getUserRole(input.requestedRole)
-    : parentRole;
+  const requestedRole = input.requestedRole ? getUserRole(input.requestedRole) : parentRole;
 
   if (!isRoleSubset(requestedRole, parentRole)) {
     rejectionReasons.push("ROLE_ESCALATION_DENIED");
@@ -115,4 +111,27 @@ export function validateDelegatedChain(
     (parentScopes, requestedScopes) => attenuateScopes(parentScopes, requestedScopes),
     options,
   );
+}
+
+/**
+ * Validates a delegated grant and emits a structured scope attenuation diff
+ * distinguishing granted, dropped, escalated, and unrecognized scopes (#3394).
+ */
+export function validateDelegatedGrantWithDiff(
+  input: DelegatedGrantInput,
+  options: { validScopeCatalog?: readonly string[] } = {},
+): DelegatedGrantValidationResult & {
+  scopeAudit: TokenScopeAttenuationAuditResult;
+} {
+  const validation = validateDelegatedGrant(input);
+  const scopeAudit = auditTokenScopeAttenuation({
+    parentScopes: input.parentScopes,
+    requestedScopes: input.requestedScopes,
+    validScopeCatalog: options.validScopeCatalog,
+  });
+  return {
+    ...validation,
+    valid: validation.valid && scopeAudit.clean,
+    scopeAudit,
+  };
 }
