@@ -772,3 +772,31 @@ export const enforceRuntimeIntent = armorIQRuntimeGatekeeper;
 export const verifyArmorIQToken = verifyArmorIQStep;
 export const verifyArmorIQIntentToken = verifyArmorIQStep;
 export const verifyArmorIQPolicy = verifyArmorIQStep;
+
+import {
+  sanitizeLlmOutputMarkers,
+  type LlmOutputMarkerSanitizationResult,
+} from "./structured-output-repair";
+
+/**
+ * Screens generated LLM output for compromised persona-hijack artifacts AND
+ * strips any leaked prompt boundary delimiters cleanly (#3391).
+ */
+export function screenGeneratedTransmissionAndMarkers(
+  rawText: string | null | undefined,
+  forbiddenDelimiters?: readonly string[],
+): TransmissionScreening & LlmOutputMarkerSanitizationResult {
+  const sanitized = sanitizeLlmOutputMarkers(rawText ?? "", forbiddenDelimiters);
+  const screening = screenTransmission(sanitized.sanitizedText);
+  return {
+    ...sanitized,
+    compromised: screening.compromised || sanitized.flaggedSuspicious,
+    reason:
+      screening.reason ??
+      (sanitized.strippedCount > 0
+        ? `stripped ${sanitized.strippedCount} leaked prompt delimiter(s)`
+        : sanitized.flaggedSuspicious
+          ? "output contains suspicious instruction echoes"
+          : null),
+  };
+}
