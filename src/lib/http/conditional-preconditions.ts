@@ -96,3 +96,25 @@ export function normalizeVaryHeader(
 
   return tokens.join(", ");
 }
+
+import {
+  evaluateConditionalHttpPreconditions,
+  sanitizeCrossOriginRedirectHeaders,
+  type EvaluateRfc9110PreconditionsInput,
+  type EvaluateRfc9110PreconditionsResult,
+  type SanitizeRedirectHeadersResult,
+} from "./rfc9110-cache-redirect-guard";
+
+export function evaluateRfc9110Preconditions(
+  input: EvaluateRfc9110PreconditionsInput,
+): EvaluateRfc9110PreconditionsResult {
+  return evaluateConditionalHttpPreconditions(input);
+}
+
+export function sanitizeOutboundRedirectHeaders(input: {
+  originalUrl: string;
+  targetUrl: string;
+  headers: Readonly<Record<string, string>>;
+}): SanitizeRedirectHeadersResult {
+  return sanitizeCrossOriginRedirectHeaders(input);
+}

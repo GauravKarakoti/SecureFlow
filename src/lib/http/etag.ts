@@ -5,6 +5,11 @@ import {
   normalizeVaryHeader,
   type IfMatchEvaluationResult,
 } from "./conditional-preconditions";
+import {
+  compareEtags,
+  parseHeaderEntityTagList,
+  parseStructuredEtag,
+} from "./rfc9110-cache-redirect-guard";
 
 export const PRIVATE_CACHE_CONTROL = "private, no-cache";
 
@@ -89,39 +94,17 @@ export function generateWeakEtag(payload: unknown): string {
   return `W/"${digest}"`;
 }
 
-function extractOpaqueEtag(tag: string): string | null {
-  const trimmed = tag.trim();
-  const match = /^(?:W\/)?"([^"]*)"$/.exec(trimmed);
-  return match ? match[1] : null;
+export function formatStrongEtag(payload: unknown): string {
+  const canonical = canonicalJsonStringify(payload);
+  const digest = createHash("sha256").update(canonical, "utf8").digest("hex").slice(0, 32);
+  return `"${digest}"`;
 }
 
 /**
  * Parses an HTTP `If-None-Match` header into individual entity-tag tokens.
  */
 export function parseIfNoneMatch(headerValue: string | null | undefined): string[] {
-  if (!headerValue) return [];
-
-  const tokens: string[] = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < headerValue.length; i++) {
-    const ch = headerValue[i]!;
-    if (ch === '"') {
-      inQuotes = !inQuotes;
-      current += ch;
-    } else if (ch === "," && !inQuotes) {
-      const trimmed = current.trim();
-      if (trimmed) tokens.push(trimmed);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-
-  const tail = current.trim();
-  if (tail) tokens.push(tail);
-  return tokens;
+  return parseHeaderEntityTagList(headerValue);
 }
 
 /**
@@ -133,14 +116,11 @@ export function matchesIfNoneMatch(
 ): boolean {
   const candidates = parseIfNoneMatch(headerValue);
   if (candidates.length === 0) return false;
-
-  const targetOpaque = extractOpaqueEtag(currentEtag);
-  if (targetOpaque === null) return false;
+  if (!parseStructuredEtag(currentEtag).valid) return false;
 
   return candidates.some((candidate) => {
     if (candidate === "*") return true;
-    const candidateOpaque = extractOpaqueEtag(candidate);
-    return candidateOpaque !== null && candidateOpaque === targetOpaque;
+    return compareEtags(candidate, currentEtag, "weak");
   });
 }
 
