@@ -148,13 +148,21 @@ export function parseInlineDirective(
           } else {
             const key = trimmedPart.slice(0, eqIdx).trim().toLowerCase();
             const val = trimmedPart.slice(eqIdx + 1).trim();
-            if ((key === "expires" || key === "until") && val) {
+            if (key === "expires" || key === "until") {
               if (rawExpiry !== undefined) {
                 syntaxError = 'Duplicate "expires" attribute';
                 break;
               }
+              if (!val) {
+                syntaxError = `Missing expiration date for "${key}" attribute`;
+                break;
+              }
               rawExpiry = val;
-            } else if ((key === "rule" || key === "rules") && val) {
+            } else if (key === "rule" || key === "rules") {
+              if (!val) {
+                syntaxError = `Missing rule filter for "${key}" attribute`;
+                break;
+              }
               pushRuleTokens(val);
             } else {
               syntaxError = `Unknown suppression attribute "${key}"`;
@@ -221,10 +229,15 @@ export function parseInlineDirective(
       if (eqIdx !== -1) {
         const key = token.slice(0, eqIdx).trim().toLowerCase();
         const val = token.slice(eqIdx + 1).trim();
-        if ((key === "rule" || key === "rules") && val) {
+        if (key === "rule" || key === "rules") {
+          if (!val) {
+            syntaxError = `Missing rule filter for "${key}" attribute`;
+            break;
+          }
           pushRuleTokens(val);
         } else {
           syntaxError = `Malformed inline suppression token "${token}"`;
+          break;
         }
       } else {
         pushRuleTokens(token);
@@ -306,16 +319,17 @@ function matchesRule(
   const rules = directive.rules ?? (directive.rule ? [directive.rule] : []);
   if (rules.length === 0) return true;
 
-  const candidates = [violation.ruleId, violation.reason]
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .map((v) => v.toLowerCase().trim());
+  const actualRuleId = violation.ruleId?.toLowerCase().trim() ?? "";
+  const actualReason = violation.reason?.toLowerCase().trim() ?? "";
 
   return rules.some((r) => {
     const target = r.toLowerCase().trim();
-    if (!target || target === "*" || target === "all") return true;
-    return candidates.some(
-      (actual) => actual === target || actual.includes(target) || target.includes(actual),
-    );
+    if (!target) return false;
+    if (target === "*" || target === "all") return true;
+    if (actualRuleId) {
+      return actualRuleId === target;
+    }
+    return actualReason.length > 0 && actualReason.includes(target);
   });
 }
 

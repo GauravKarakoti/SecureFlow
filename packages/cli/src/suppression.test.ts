@@ -308,6 +308,14 @@ console.log(secret_key); // secureflow-ignore: test fixture credentials
       expect(emptyExpiry?.isValid).toBe(false);
       expect(emptyExpiry?.rejectionReason).toMatch(/Missing expiration date/i);
 
+      const emptyUntil = parseInlineDirective(
+        "// secureflow-ignore[until=]: temp waiver",
+        1,
+        fixedNow,
+      );
+      expect(emptyUntil?.isValid).toBe(false);
+      expect(emptyUntil?.rejectionReason).toMatch(/Missing expiration date/i);
+
       const emptyRule = parseInlineDirective(
         "// secureflow-ignore[rule=]: missing filter",
         1,
@@ -315,6 +323,14 @@ console.log(secret_key); // secureflow-ignore: test fixture credentials
       );
       expect(emptyRule?.isValid).toBe(false);
       expect(emptyRule?.rejectionReason).toMatch(/Missing rule filter/i);
+
+      const emptyRules = parseInlineDirective(
+        "// secureflow-ignore[rules=]: missing filter",
+        1,
+        fixedNow,
+      );
+      expect(emptyRules?.isValid).toBe(false);
+      expect(emptyRules?.rejectionReason).toMatch(/Missing rule filter/i);
 
       const unknownAttr = parseInlineDirective(
         "// secureflow-ignore[expres=2099-12-31]: typo must fail closed",
@@ -365,6 +381,47 @@ console.log(secret_key); // secureflow-ignore: test fixture credentials
       expect(suppressedViolations[0]?.ruleId).toBe("CUSTOM-001");
       expect(activeViolations).toHaveLength(1);
       expect(activeViolations[0]?.ruleId).toBe("OTHER-999");
+
+      // Explicit ruleId takes precedence over reason substrings; legacy findings without ruleId never match reverse-substrings
+      const reasonMentionResult = applyInlineSuppressions(
+        [
+          {
+            line: 2,
+            text: 'const token = "custom";',
+            reason: "Similar to custom-001 pattern",
+            severity: "HIGH",
+            ruleId: "OTHER-999",
+          },
+          {
+            line: 2,
+            text: 'const token = "custom";',
+            reason: "custom",
+            severity: "HIGH",
+          },
+        ],
+        content,
+        { now: fixedNow },
+      );
+      expect(reasonMentionResult.suppressedViolations).toHaveLength(0);
+      expect(reasonMentionResult.activeViolations).toHaveLength(2);
+
+      const wildcardResult = applyInlineSuppressions(
+        [
+          {
+            line: 2,
+            text: 'const token = "secret";',
+            reason: "arbitrary finding",
+            severity: "HIGH",
+            ruleId: "OTHER-999",
+          },
+        ],
+        ["// secureflow-ignore[rule=*]: allow all on next line", 'const token = "secret";'].join(
+          "\n",
+        ),
+        { now: fixedNow },
+      );
+      expect(wildcardResult.suppressedViolations).toHaveLength(1);
+      expect(wildcardResult.activeViolations).toHaveLength(0);
     });
 
     it("checks cached suppression expiration via hasExpiredSuppression", () => {
