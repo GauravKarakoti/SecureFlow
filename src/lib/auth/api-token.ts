@@ -13,9 +13,16 @@ import {
 import { findMissingScopes } from "./scope-attenuation";
 import {
   validateDelegatedGrant,
+  validateDelegatedGrantWithDiff,
   type DelegatedGrantInput,
   type DelegatedGrantValidationResult,
 } from "./delegation-validator";
+import {
+  evaluateBreakGlassRoleElevation,
+  type BreakGlassElevationDecision,
+  type EvaluateBreakGlassInput,
+  type TokenScopeAttenuationAuditResult,
+} from "./breakglass-attenuation-audit";
 
 export { API_TOKEN_SCOPES, type ApiTokenScope, TOKEN_PREFIX, TOKEN_PREFIX_DISPLAY_LENGTH };
 
@@ -45,7 +52,7 @@ export function generateApiToken(): {
   tokenHash: string;
 } {
   const randomPart = crypto.randomBytes(32).toString("hex");
-  const token = `${TOKEN_PREFIX}${randomPart}`;
+  const token = TOKEN_PREFIX + randomPart;
   const tokenPrefix = token.slice(0, TOKEN_PREFIX_DISPLAY_LENGTH);
   const tokenHash = hashApiToken(token);
   return { token, tokenPrefix, tokenHash };
@@ -280,4 +287,24 @@ export function issueAttenuatedDelegatedTokenScopes(
   input: DelegatedGrantInput,
 ): DelegatedGrantValidationResult {
   return validateDelegatedGrant(input);
+}
+
+/**
+ * Issues attenuated delegated token scopes along with full scope diff audit diagnostics (#3394).
+ */
+export function issueAttenuatedDelegatedTokenScopesWithAudit(
+  input: DelegatedGrantInput,
+  options: { validScopeCatalog?: readonly string[] } = {},
+): DelegatedGrantValidationResult & { scopeAudit: TokenScopeAttenuationAuditResult } {
+  return validateDelegatedGrantWithDiff(input, options);
+}
+
+/**
+ * Audits and authorizes time-boxed P0 break-glass privilege elevation with
+ * dual-control enforcement and automatic baseline reversion (#3394).
+ */
+export function authorizeBreakGlassTokenElevation(
+  input: EvaluateBreakGlassInput,
+): BreakGlassElevationDecision {
+  return evaluateBreakGlassRoleElevation(input);
 }

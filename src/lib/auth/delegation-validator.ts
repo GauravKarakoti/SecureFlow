@@ -6,6 +6,10 @@ import {
   type ChainVerificationResult,
   type DelegationHop,
 } from "./attenuated-chain-guard";
+import {
+  auditTokenScopeAttenuation,
+  type TokenScopeAttenuationAuditResult,
+} from "./breakglass-attenuation-audit";
 
 export type DelegationRejectionCode =
   | "PARENT_EXPIRED"
@@ -107,4 +111,27 @@ export function validateDelegatedChain(
     (parentScopes, requestedScopes) => attenuateScopes(parentScopes, requestedScopes),
     options,
   );
+}
+
+/**
+ * Validates a delegated grant and emits a structured scope attenuation diff
+ * distinguishing granted, dropped, escalated, and unrecognized scopes (#3394).
+ */
+export function validateDelegatedGrantWithDiff(
+  input: DelegatedGrantInput,
+  options: { validScopeCatalog?: readonly string[] } = {},
+): DelegatedGrantValidationResult & {
+  scopeAudit: TokenScopeAttenuationAuditResult;
+} {
+  const validation = validateDelegatedGrant(input);
+  const scopeAudit = auditTokenScopeAttenuation({
+    parentScopes: input.parentScopes,
+    requestedScopes: input.requestedScopes,
+    validScopeCatalog: options.validScopeCatalog,
+  });
+  return {
+    ...validation,
+    valid: validation.valid && scopeAudit.clean,
+    scopeAudit,
+  };
 }
