@@ -230,12 +230,6 @@ function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage)
     }
   }
 
-  if (stackLang === "js" && trimmed.startsWith("`")) {
-    if (/^`\/[a-zA-Z0-9_\-\/]+(?:\$\{[^}]+\}[a-zA-Z0-9_\-\/]*)*`$/.test(trimmed)) {
-      return true;
-    }
-  }
-
   // Safe Python f-string starting with fixed single slash path: f"/users/{id}"
   if (
     isPython &&
@@ -244,12 +238,6 @@ function isConstantOrSafeLiteral(arg: string, stackLang: FrameworkStackLanguage)
   ) {
     const inner = trimmed.slice(2, -1).replace(/\{[^}]+\}/g, "x");
     if (/^\/[a-zA-Z0-9_\-\/]+$/.test(inner)) {
-      return true;
-    }
-  }
-
-  if (stackLang === "python" && (trimmed.startsWith('f"') || trimmed.startsWith("f'"))) {
-    if (/^f["']\/[a-zA-Z0-9_\-\/]+(?:\{[^}]+\}[a-zA-Z0-9_\-\/]*)*["']$/.test(trimmed)) {
       return true;
     }
   }

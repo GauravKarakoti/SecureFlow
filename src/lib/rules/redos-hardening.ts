@@ -7,8 +7,50 @@ export interface RedosHardeningFinding extends ScanFinding {
 }
 
 const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rb)$/i;
-const NESTED_QUANTIFIER_RE = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*?{]/;
 const OVERLAPPING_ALT_RE = /\(([^()|]+)\|([^()|]+)\)[+*]/;
+
+function hasNestedQuantifierGroup(line: string): boolean {
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (line[i] !== "(") continue;
+
+    let hasInnerQuantifier = false;
+    let closed = false;
+    let j = i + 1;
+    while (j < line.length) {
+      const ch = line[j]!;
+      if (ch === "\\") {
+        j += 2;
+        continue;
+      }
+      if (ch === "(") {
+        break;
+      }
+      if (ch === ")") {
+        closed = true;
+        break;
+      }
+      if (ch === "+" || ch === "*") {
+        hasInnerQuantifier = true;
+      }
+      j++;
+    }
+
+    if (!closed && j >= line.length) {
+      return false;
+    }
+    if (closed && hasInnerQuantifier) {
+      const next = line[j + 1];
+      if (next === "+" || next === "*" || next === "?" || next === "{") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 const DYNAMIC_REGEXP_RE = /\bnew\s+RegExp\s*\(\s*(?!["'`])([^,)]+)/;
 const ESCAPE_GUARD_RE = /\b(?:escapeRegExp|escapeRegex|lodash\.escapeRegExp)\b/;
 
@@ -25,7 +67,7 @@ export function analyzeRedosHardening(
     for (const line of lines) {
       const c = line.content;
 
-      if (NESTED_QUANTIFIER_RE.test(c)) {
+      if (hasNestedQuantifierGroup(c)) {
         const fp = computeDynamicFingerprint(repositoryId, file.filename, "Vulnerability", c);
         findings.push({
           ruleId: "REDOS_NESTED_QUANTIFIER",

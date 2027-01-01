@@ -23,7 +23,7 @@ export interface PrototypePollutionHardeningMatch {
 const PROTO_ACCESS_RE = /(?:__proto__|\[\s*['"]__proto__['"]\s*\])/;
 const CONSTRUCTOR_PROTO_RE = /\bconstructor\s*(?:\.\s*prototype|\[\s*['"]prototype['"]\s*\])/;
 const UNSAFE_ASSIGN_RE =
-  /Object\.assign\s*\(\s*[^,]+,\s*(?:req\.(?:body|query|params)|payload|input|rawBody)\b/;
+  /Object\.assign\s*\(\s*[^\s,][^,]*,\s*(?:req\.(?:body|query|params)|payload|input|rawBody)\b/;
 const MERGE_FN_RE = /\bfunction\s+(?:deep)?[Mm]erge\s*\(|\bconst\s+(?:deep)?[Mm]erge\s*=/;
 const KEY_GUARD_RE = /(?:__proto__|Object\.hasOwn|hasOwnProperty|Object\.create\s*\(\s*null\s*\))/;
 

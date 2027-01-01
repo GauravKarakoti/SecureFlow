@@ -72,8 +72,44 @@ interface ParsedCandidateMatch {
 }
 
 const URL_EXTRACT_RE = /https?:\/\/[^\s"'`<>()\\]+/gi;
-const BARE_QUERY_OR_CONN_RE =
-  /(?:SharedAccessSignature=[^\s"'`<>()]+|\??(?:[a-z]{2,3}=[^&\s"'`<>()]+&){2,}sig=[^&\s"'`<>()]+)/gi;
+const BARE_SAS_CONN_RE = /SharedAccessSignature=[^\s"'`<>()]+/gi;
+const SAS_PARAM_KV_RE = /^[a-z]{2,3}=.+$/i;
+const SAS_SIG_KV_RE = /^sig=.+$/i;
+
+function extractBareQuerySasTokens(line: string): string[] {
+  const results: string[] = [];
+  BARE_SAS_CONN_RE.lastIndex = 0;
+  let sasMatch: RegExpExecArray | null;
+  while ((sasMatch = BARE_SAS_CONN_RE.exec(line)) !== null) {
+    results.push(sasMatch[0]!);
+  }
+
+  if (!/&sig=/i.test(line)) {
+    return results;
+  }
+
+  for (const rawPiece of line.split(/[\s"'`<>()]+/)) {
+    if (!rawPiece || !rawPiece.toLowerCase().includes("&sig=")) continue;
+    const qIdx = rawPiece.indexOf("?");
+    const hadQ = qIdx >= 0;
+    const queryBody = hadQ ? rawPiece.slice(qIdx + 1) : rawPiece;
+    const parts = queryBody.split("&");
+
+    for (let sigIdx = 2; sigIdx < parts.length; sigIdx++) {
+      if (!SAS_SIG_KV_RE.test(parts[sigIdx]!)) continue;
+      let startIdx = sigIdx;
+      while (startIdx > 0 && SAS_PARAM_KV_RE.test(parts[startIdx - 1]!)) {
+        startIdx--;
+      }
+      if (sigIdx - startIdx >= 2) {
+        const prefix = startIdx === 0 && hadQ ? "?" : "";
+        results.push(`${prefix}${parts.slice(startIdx, sigIdx + 1).join("&")}`);
+      }
+    }
+  }
+
+  return results;
+}
 
 const PLACEHOLDER_SIG_RE =
   /^(?:your[_-].*|placeholder.*|dummy.*|example.*|sample.*|redacted|masked|0{6,}|x{6,}|[.\-*]+|\$\{[^}]+\}|<[^>]+>)$/i;
@@ -491,10 +527,7 @@ export function runPresignedUrlSecurityRules(
         candidateTokens.push(urlMatch[0]!);
       }
 
-      BARE_QUERY_OR_CONN_RE.lastIndex = 0;
-      let bareMatch: RegExpExecArray | null;
-      while ((bareMatch = BARE_QUERY_OR_CONN_RE.exec(line.content)) !== null) {
-        const tok = bareMatch[0]!;
+      for (const tok of extractBareQuerySasTokens(line.content)) {
         if (!candidateTokens.some((existing) => existing.includes(tok))) {
           candidateTokens.push(tok);
         }

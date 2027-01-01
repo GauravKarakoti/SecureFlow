@@ -25,6 +25,7 @@ import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { stripQuotedLiterals } from "./rule-contracts";
 
 export const GRAPHQL_RULE_IDS = {
   INTROSPECTION_ENABLED: "SEC_GRAPHQL_INTROSPECTION_ENABLED",
@@ -100,11 +101,11 @@ function extractLines(source: string): AnalyzedLine[] {
 }
 
 function scrubCommentsAndStringsForBraces(line: string): string {
-  return line
-    .replace(/\/\/.*$/, "")
-    .replace(/'(?:\\.|[^'\\])*'/g, "''")
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/`(?:\\.|[^`\\])*`/g, "``");
+  return stripQuotedLiterals(line, {
+    quotes: ["'", '"', "`"],
+    preserveEmptyQuotes: true,
+    stripLineComments: true,
+  });
 }
 
 function hasGraphqlContextInFile(lines: readonly AnalyzedLine[]): boolean {
