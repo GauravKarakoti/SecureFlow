@@ -24,6 +24,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const GRAPHQL_RULE_IDS = {
   INTROSPECTION_ENABLED: "SEC_GRAPHQL_INTROSPECTION_ENABLED",
@@ -376,16 +377,8 @@ export function runGraphqlSecurityRules(
   fileChanges: readonly FileChange[],
   options: GraphqlRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
-    return [];
-  }
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("graphql") ||
-    disabledSet.has("graphqlRules") ||
-    disabledSet.has("graphql-rules")
-  ) {
+  const filter = createRuleDisableFilter(options, "graphql");
+  if (filter.familyDisabled) {
     return [];
   }
 
@@ -410,7 +403,7 @@ export function runGraphqlSecurityRules(
     for (const block of blocks) {
       const blockFindings = analyzeServerBlock(block, lines);
       for (const item of blockFindings) {
-        if (disabledSet.has(item.ruleId)) continue;
+        if (filter.isRuleDisabled(item.ruleId)) continue;
 
         const dedupKey = `${file.filename}:${item.lineStart}:${item.ruleId}`;
         if (seenKeys.has(dedupKey)) continue;

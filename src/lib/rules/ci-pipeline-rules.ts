@@ -24,6 +24,7 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export type CiPipelineSystem = "jenkins" | "circleci" | "azure-pipelines" | "travis";
 
@@ -981,17 +982,8 @@ export function runCiPipelineSecurityRules(
   fileChanges: readonly FileChange[],
   options: CiPipelineRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
-    return [];
-  }
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("ciPipelines") ||
-    disabledSet.has("ci-pipelines") ||
-    disabledSet.has("ciPipeline") ||
-    disabledSet.has("ci-pipeline")
-  ) {
+  const filter = createRuleDisableFilter(options, "ciPipelines");
+  if (filter.familyDisabled) {
     return [];
   }
 
@@ -1017,7 +1009,7 @@ export function runCiPipelineSecurityRules(
 
     const systemLabel = CI_PIPELINE_SYSTEM_LABELS[system];
     for (const item of rawFindings) {
-      if (disabledSet.has(item.ruleId)) continue;
+      if (filter.isRuleDisabled(item.ruleId)) continue;
 
       const dedupKey = `${file.filename}:${item.line}:${item.ruleId}:${item.title}`;
       if (seenKeys.has(dedupKey)) continue;

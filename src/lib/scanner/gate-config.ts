@@ -2704,54 +2704,13 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
 
   // #2833: rules.notebook / notebookRules configuration
-  let notebookRulesEnabled: boolean | undefined = undefined;
-  const rawNotebook =
-    root.notebook ??
-    (root as Record<string, unknown>).notebooks ??
-    (root as Record<string, unknown>).notebookRules ??
-    gateObj.notebook ??
-    (gateObj as Record<string, unknown>).notebooks ??
-    (gateObj as Record<string, unknown>).notebookRules ??
-    rawRulesObj?.notebook ??
-    (rawRulesObj as Record<string, unknown>)?.notebooks ??
-    (rawRulesObj as Record<string, unknown>)?.notebookRules;
-  if (rawNotebook === false || gateObj.notebookRulesEnabled === false) {
-    notebookRulesEnabled = false;
-  } else if (rawNotebook === true) {
-    notebookRulesEnabled = true;
-  } else if (rawNotebook && typeof rawNotebook === "object" && !Array.isArray(rawNotebook)) {
-    const nbObj = rawNotebook as Record<string, unknown>;
-    if (typeof nbObj.enabled === "boolean") {
-      notebookRulesEnabled = nbObj.enabled;
-    }
-  }
+  const notebookRulesEnabled = ruleDisable.familyEnabled.notebook;
 
   // #2836: rules.apiCollectionHar / apiCollectionHarRules configuration
-  let apiCollectionHarRulesEnabled: boolean | undefined = undefined;
-  const rawApiCollectionHar =
-    root.apiCollectionHar ??
-    (root as Record<string, unknown>).apiCollectionHarRules ??
-    gateObj.apiCollectionHar ??
-    (gateObj as Record<string, unknown>).apiCollectionHarRules ??
-    rawRulesObj?.apiCollectionHar ??
-    (rawRulesObj as Record<string, unknown>)?.apiCollectionHarRules;
-  if (rawApiCollectionHar === false || gateObj.apiCollectionHarRulesEnabled === false) {
-    apiCollectionHarRulesEnabled = false;
-  } else if (rawApiCollectionHar === true) {
-    apiCollectionHarRulesEnabled = true;
-  } else if (
-    rawApiCollectionHar &&
-    typeof rawApiCollectionHar === "object" &&
-    !Array.isArray(rawApiCollectionHar)
-  ) {
-    const achObj = rawApiCollectionHar as Record<string, unknown>;
-    if (typeof achObj.enabled === "boolean") {
-      apiCollectionHarRulesEnabled = achObj.enabled;
-    }
-  }
+  const apiCollectionHarRulesEnabled = ruleDisable.familyEnabled.apiCollectionHar;
 
   // #2837: rules.pii / piiRules configuration
-  let piiRulesEnabled: boolean | undefined = undefined;
+  const piiRulesEnabled = ruleDisable.familyEnabled.pii;
   let piiSeverity: Severity | undefined = undefined;
   const rawPii =
     root.pii ??
@@ -2763,15 +2722,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     rawRulesObj?.pii ??
     (rawRulesObj as Record<string, unknown>)?.privacy ??
     (rawRulesObj as Record<string, unknown>)?.piiRules;
-  if (rawPii === false || gateObj.piiRulesEnabled === false) {
-    piiRulesEnabled = false;
-  } else if (rawPii === true) {
-    piiRulesEnabled = true;
-  } else if (rawPii && typeof rawPii === "object" && !Array.isArray(rawPii)) {
+  if (rawPii && typeof rawPii === "object" && !Array.isArray(rawPii)) {
     const piiObj = rawPii as Record<string, unknown>;
-    if (typeof piiObj.enabled === "boolean") {
-      piiRulesEnabled = piiObj.enabled;
-    }
     if (typeof piiObj.severity === "string" && piiObj.severity.trim()) {
       const parsedSev = parseSeverity(piiObj.severity.trim());
       if (parsedSev) piiSeverity = parsedSev;
@@ -2784,51 +2736,13 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
   }
 
   // #2838: rules.graphql / graphqlRules configuration
-  let graphqlRulesEnabled: boolean | undefined = undefined;
-  const rawGraphql =
-    root.graphql ??
-    (root as Record<string, unknown>).graphqlRules ??
-    gateObj.graphql ??
-    (gateObj as Record<string, unknown>).graphqlRules ??
-    rawRulesObj?.graphql ??
-    (rawRulesObj as Record<string, unknown>)?.graphqlRules;
-  if (rawGraphql === false || gateObj.graphqlRulesEnabled === false) {
-    graphqlRulesEnabled = false;
-  } else if (rawGraphql === true) {
-    graphqlRulesEnabled = true;
-  } else if (rawGraphql && typeof rawGraphql === "object" && !Array.isArray(rawGraphql)) {
-    const gqlObj = rawGraphql as Record<string, unknown>;
-    if (typeof gqlObj.enabled === "boolean") {
-      graphqlRulesEnabled = gqlObj.enabled;
-    }
-  }
+  const graphqlRulesEnabled = ruleDisable.familyEnabled.graphql;
 
   // #2839: rules.ciPipelines / ciPipelineRules configuration
-  let ciPipelineRulesEnabled: boolean | undefined = undefined;
-  const rawCiPipelines =
-    root.ciPipelines ??
-    (root as Record<string, unknown>).ciPipelineRules ??
-    gateObj.ciPipelines ??
-    (gateObj as Record<string, unknown>).ciPipelineRules ??
-    rawRulesObj?.ciPipelines ??
-    (rawRulesObj as Record<string, unknown>)?.ciPipelineRules;
-  if (rawCiPipelines === false || gateObj.ciPipelineRulesEnabled === false) {
-    ciPipelineRulesEnabled = false;
-  } else if (rawCiPipelines === true) {
-    ciPipelineRulesEnabled = true;
-  } else if (
-    rawCiPipelines &&
-    typeof rawCiPipelines === "object" &&
-    !Array.isArray(rawCiPipelines)
-  ) {
-    const ciObj = rawCiPipelines as Record<string, unknown>;
-    if (typeof ciObj.enabled === "boolean") {
-      ciPipelineRulesEnabled = ciObj.enabled;
-    }
-  }
+  const ciPipelineRulesEnabled = ruleDisable.familyEnabled.ciPipelines;
 
   // #2840: rules.clientEnv / clientEnvPrefixes configuration
-  let clientEnvRulesEnabled: boolean | undefined = undefined;
+  const clientEnvRulesEnabled = ruleDisable.familyEnabled.clientEnv;
   const clientEnvPrefixesSet = new Set<string>();
   const collectClientPrefixes = (arr: unknown) => {
     if (Array.isArray(arr)) {
@@ -2848,15 +2762,8 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     rawRulesObj?.clientEnv ??
     (rawRulesObj as Record<string, unknown>)?.clientEnvRules;
 
-  if (rawClientEnv === false || gateObj.clientEnvRulesEnabled === false) {
-    clientEnvRulesEnabled = false;
-  } else if (rawClientEnv === true) {
-    clientEnvRulesEnabled = true;
-  } else if (rawClientEnv && typeof rawClientEnv === "object" && !Array.isArray(rawClientEnv)) {
+  if (rawClientEnv && typeof rawClientEnv === "object" && !Array.isArray(rawClientEnv)) {
     const ceObj = rawClientEnv as Record<string, unknown>;
-    if (typeof ceObj.enabled === "boolean") {
-      clientEnvRulesEnabled = ceObj.enabled;
-    }
     if (Array.isArray(ceObj.prefixes)) {
       collectClientPrefixes(ceObj.prefixes);
     } else if (Array.isArray(ceObj.additionalPrefixes)) {
@@ -2875,16 +2782,11 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     clientEnvPrefixesSet.size > 0 ? Array.from(clientEnvPrefixesSet) : undefined;
 
   // #2846: rules.submodules / rules.submodule configuration
-  let submoduleRulesEnabled: boolean | undefined = undefined;
+  const submoduleRulesEnabled = ruleDisable.familyEnabled.submodule;
   const submoduleAllowedHostsSet = new Set<string>();
   const rawSubmodules = rawRulesObj?.submodules ?? rawRulesObj?.submodule;
-  if (typeof rawSubmodules === "boolean") {
-    submoduleRulesEnabled = rawSubmodules;
-  } else if (rawSubmodules && typeof rawSubmodules === "object" && !Array.isArray(rawSubmodules)) {
+  if (rawSubmodules && typeof rawSubmodules === "object" && !Array.isArray(rawSubmodules)) {
     const subObj = rawSubmodules as Record<string, unknown>;
-    if (typeof subObj.enabled === "boolean") {
-      submoduleRulesEnabled = subObj.enabled;
-    }
     const rawAllow = subObj.allowedHosts ?? subObj.allowHosts;
     if (Array.isArray(rawAllow)) {
       for (const item of rawAllow) {
@@ -2898,21 +2800,7 @@ export function parseSecureFlowConfig(rawJson: string): GateConfig {
     submoduleAllowedHostsSet.size > 0 ? Array.from(submoduleAllowedHostsSet) : undefined;
 
   // #2848: rules.ansible / rules.serverless / rules.ansibleServerless configuration
-  let ansibleServerlessRulesEnabled: boolean | undefined = undefined;
-  const rawAnsibleServerless =
-    rawRulesObj?.ansibleServerless ?? rawRulesObj?.ansible ?? rawRulesObj?.serverless;
-  if (typeof rawAnsibleServerless === "boolean") {
-    ansibleServerlessRulesEnabled = rawAnsibleServerless;
-  } else if (
-    rawAnsibleServerless &&
-    typeof rawAnsibleServerless === "object" &&
-    !Array.isArray(rawAnsibleServerless)
-  ) {
-    const asObj = rawAnsibleServerless as Record<string, unknown>;
-    if (typeof asObj.enabled === "boolean") {
-      ansibleServerlessRulesEnabled = asObj.enabled;
-    }
-  }
+  const ansibleServerlessRulesEnabled = ruleDisable.familyEnabled.ansibleServerless;
 
   // #3000: rules.grpc configuration
   const grpcAllowedTargetsSet = new Set<string>();
@@ -4341,19 +4229,7 @@ export function resolveNotebookRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.notebookRulesEnabled === false ||
-    disabled.includes("notebook") ||
-    disabled.includes("notebooks") ||
-    disabled.includes("ipynb");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "notebook");
 }
 
 /**
@@ -4363,20 +4239,10 @@ export function resolveApiCollectionHarRuleOptions(config?: GateConfig | null): 
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.apiCollectionHarRulesEnabled === false ||
-    disabled.includes("apiCollectionHar") ||
-    disabled.includes("api-collection-har") ||
-    disabled.includes("postman") ||
-    disabled.includes("har");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "apiCollectionHar",
+  );
 }
 
 /**
@@ -4387,20 +4253,13 @@ export function resolvePiiRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
   severity: Severity;
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [], severity: "HIGH" };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.piiRulesEnabled === false ||
-    disabled.includes("pii") ||
-    disabled.includes("privacy") ||
-    disabled.includes("piiRules") ||
-    disabled.includes("pii-rules");
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "pii",
+  );
   return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-    severity: config.piiSeverity ?? "HIGH",
+    ...base,
+    severity: config?.piiSeverity ?? "HIGH",
   };
 }
 
@@ -4411,19 +4270,7 @@ export function resolveGraphqlRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.graphqlRulesEnabled === false ||
-    disabled.includes("graphql") ||
-    disabled.includes("graphqlRules") ||
-    disabled.includes("graphql-rules");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(config as Record<string, unknown> | null | undefined, "graphql");
 }
 
 /**
@@ -4433,20 +4280,10 @@ export function resolveCiPipelineRuleOptions(config?: GateConfig | null): {
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.ciPipelineRulesEnabled === false ||
-    disabled.includes("ci-pipelines") ||
-    disabled.includes("ciPipelines") ||
-    disabled.includes("ci-pipeline") ||
-    disabled.includes("ciPipeline");
-  return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "ciPipelines",
+  );
 }
 
 /**
@@ -4457,26 +4294,16 @@ export function resolveClientEnvRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
   prefixes: string[];
 } {
-  if (!config) {
-    return {
-      enabled: true,
-      disabledRules: [],
-      prefixes: [...DEFAULT_CLIENT_ENV_PREFIXES],
-    };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.clientEnvRulesEnabled === false ||
-    disabled.includes("client-env") ||
-    disabled.includes("clientEnv") ||
-    disabled.includes("clientEnvRules");
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "clientEnv",
+  );
   const prefixes =
-    config.clientEnvPrefixes && config.clientEnvPrefixes.length > 0
+    config?.clientEnvPrefixes && config.clientEnvPrefixes.length > 0
       ? [...config.clientEnvPrefixes]
       : [...DEFAULT_CLIENT_ENV_PREFIXES];
   return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
+    ...base,
     prefixes,
   };
 }
@@ -4489,18 +4316,13 @@ export function resolveSubmoduleRuleOptions(config?: GateConfig | null): {
   disabledRules: string[];
   allowedHosts: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [], allowedHosts: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isRuleDisabled =
-    config.submoduleRulesEnabled === false ||
-    disabled.includes("submodule") ||
-    disabled.includes("submodules");
+  const base = resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "submodule",
+  );
   return {
-    enabled: !isRuleDisabled,
-    disabledRules: disabled,
-    allowedHosts: config.submoduleAllowedHosts ?? [],
+    ...base,
+    allowedHosts: config?.submoduleAllowedHosts ?? [],
   };
 }
 
@@ -4511,18 +4333,10 @@ export function resolveAnsibleServerlessRuleOptions(config?: GateConfig | null):
   enabled: boolean;
   disabledRules: string[];
 } {
-  if (!config) {
-    return { enabled: true, disabledRules: [] };
-  }
-  const disabled = config.disabledRules ?? [];
-  const isDisabled =
-    config.ansibleServerlessRulesEnabled === false ||
-    disabled.includes("ansible-serverless") ||
-    disabled.includes("ansibleServerless");
-  return {
-    enabled: !isDisabled,
-    disabledRules: disabled,
-  };
+  return resolveRuleFamilyOptions(
+    config as Record<string, unknown> | null | undefined,
+    "ansibleServerless",
+  );
 }
 
 /**

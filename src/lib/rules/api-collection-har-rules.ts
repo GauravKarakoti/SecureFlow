@@ -19,6 +19,7 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export type ApiArtifactKind = "postman-collection" | "postman-environment" | "har";
 
@@ -605,17 +606,8 @@ export function runApiCollectionHarRules(
   fileChanges: readonly FileChange[],
   options: ApiCollectionHarRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
-    return [];
-  }
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("apiCollectionHar") ||
-    disabledSet.has("api-collection-har") ||
-    disabledSet.has("postman") ||
-    disabledSet.has("har")
-  ) {
+  const filter = createRuleDisableFilter(options, "apiCollectionHar");
+  if (filter.familyDisabled) {
     return [];
   }
 
@@ -654,7 +646,7 @@ export function runApiCollectionHarRules(
 
     const langInfo = detectFileLanguage(file.filename, extracted.rawText);
     for (const item of rawFindings) {
-      if (disabledSet.has(item.ruleId)) continue;
+      if (filter.isRuleDisabled(item.ruleId)) continue;
 
       const dedupKey = `${file.filename}:${item.line}:${item.ruleId}:${item.targetName}:${item.codeSnippet}`;
       if (seenKeys.has(dedupKey)) continue;

@@ -1,6 +1,7 @@
 import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/fingerprint";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 /**
  * Deterministic Git Submodule & Gitlink Security Rules (#2846)
@@ -464,12 +465,8 @@ export function runSubmoduleSecurityRules(
   files: readonly FileChange[],
   options: SubmoduleRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set((options.disabledRules ?? []).map((r) => r.trim().toUpperCase()));
-  if (disabledSet.has("SUBMODULE") || disabledSet.has("SUBMODULES")) {
-    return [];
-  }
+  const filter = createRuleDisableFilter(options, "submodule");
+  if (filter.familyDisabled) return [];
 
   const repositoryId = options.repositoryId ?? "default-repo";
   const details: SubmoduleFindingDetail[] = [];
@@ -542,7 +539,7 @@ export function runSubmoduleSecurityRules(
   }
 
   return details
-    .filter((d) => !disabledSet.has(d.ruleId.toUpperCase()))
+    .filter((d) => !filter.isRuleDisabled(d.ruleId))
     .map((detail) => {
       const standardFp = computeFingerprint(
         repositoryId,

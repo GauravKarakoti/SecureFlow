@@ -3,6 +3,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 /**
  * Deterministic Ansible Playbook & Serverless Framework Security Rules (#2848)
@@ -887,15 +888,15 @@ export function scanFileWithAnsibleServerlessRules(
   file: FileChange,
   options: AnsibleServerlessRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const filter = createRuleDisableFilter(options, "ansibleServerless");
+  if (filter.familyDisabled) return [];
   const { source, addedLinesSet } = extractPatchNewSide(file);
   if (!source.trim()) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const repositoryId = options.repositoryId ?? "default-repo";
 
   return scanSourceForAnsibleAndServerless(source, file.filename)
-    .filter((finding) => !disabledSet.has(finding.ruleId))
+    .filter((finding) => !filter.isRuleDisabled(finding.ruleId))
     .filter((finding) => !addedLinesSet || addedLinesSet.has(finding.lineStart))
     .map((finding) => {
       const standardFp = computeFingerprint(
@@ -937,17 +938,8 @@ export function runAnsibleServerlessRules(
   files: readonly FileChange[],
   options: AnsibleServerlessRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("ansible") ||
-    disabledSet.has("serverless") ||
-    disabledSet.has("ansibleServerless") ||
-    disabledSet.has("ansible-serverless")
-  ) {
-    return [];
-  }
+  const filter = createRuleDisableFilter(options, "ansibleServerless");
+  if (filter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

@@ -3,6 +3,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { StoredSeverity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 /**
  * Deterministic Mobile Configuration Security Rules (#2849)
@@ -834,18 +835,18 @@ export function scanFileWithMobileConfigRules(
   file: FileChange,
   options: MobileConfigRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const filter = createRuleDisableFilter(options, "mobileConfig");
+  if (filter.familyDisabled) return [];
   const format = classifyMobileConfigFormat(file.filename);
   if (!format) return [];
 
   const { source, addedLineNumbers } = reconstructNewSideSource(file);
   if (!source.trim()) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const repositoryId = options.repositoryId ?? "default-repo";
 
   return scanSourceForMobileConfig(source, file.filename)
-    .filter((f) => !disabledSet.has(f.ruleId))
+    .filter((f) => !filter.isRuleDisabled(f.ruleId))
     .filter((f) => {
       if (!addedLineNumbers) return true;
       for (let ln = f.lineStart; ln <= f.lineEnd; ln++) {
@@ -893,16 +894,8 @@ export function runMobileConfigRules(
   files: readonly FileChange[],
   options: MobileConfigRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("mobile-config") ||
-    disabledSet.has("mobileConfig") ||
-    disabledSet.has("mobile")
-  ) {
-    return [];
-  }
+  const filter = createRuleDisableFilter(options, "mobileConfig");
+  if (filter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

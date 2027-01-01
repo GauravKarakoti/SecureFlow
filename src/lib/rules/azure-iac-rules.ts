@@ -3,6 +3,7 @@ import { parseUnifiedPatch } from "@/lib/armor/diff";
 import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 /**
  * Deterministic Azure Bicep & ARM JSON IaC Security Rules (#2847)
@@ -755,15 +756,15 @@ export function scanFileWithAzureIacRules(
   file: FileChange,
   options: AzureIacRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const filter = createRuleDisableFilter(options, "azureIac");
+  if (filter.familyDisabled) return [];
   const { source, addedLinesSet } = reconstructNewSideSource(file);
   if (!source.trim()) return [];
 
-  const disabledSet = new Set((options.disabledRules ?? []).map((r) => r.trim().toUpperCase()));
   const repositoryId = options.repositoryId ?? "default-repo";
 
   return scanSourceForAzureIac(source, file.filename)
-    .filter((f) => !disabledSet.has(f.ruleId.toUpperCase()))
+    .filter((f) => !filter.isRuleDisabled(f.ruleId))
     .filter((f) => !addedLinesSet || addedLinesSet.has(f.lineStart))
     .map((finding) => {
       const standardFp = computeFingerprint(
@@ -805,12 +806,8 @@ export function runAzureIacRules(
   files: readonly FileChange[],
   options: AzureIacRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set((options.disabledRules ?? []).map((r) => r.trim().toUpperCase()));
-  if (disabledSet.has("AZURE-IAC") || disabledSet.has("AZURE_IAC")) {
-    return [];
-  }
+  const filter = createRuleDisableFilter(options, "azureIac");
+  if (filter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

@@ -17,6 +17,7 @@ import { computeDynamicFingerprint, computeFingerprint } from "@/lib/armor/finge
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import { normalizeSeverity, type Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const PII_RULE_IDS = {
   PAYMENT_CARD: "SEC_PII_PAYMENT_CARD",
@@ -365,17 +366,8 @@ export function runPiiSecurityRules(
   fileChanges: readonly FileChange[],
   options: PiiRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
-    return [];
-  }
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("pii") ||
-    disabledSet.has("privacy") ||
-    disabledSet.has("piiRules") ||
-    disabledSet.has("pii-rules")
-  ) {
+  const filter = createRuleDisableFilter(options, "pii");
+  if (filter.familyDisabled) {
     return [];
   }
 
@@ -402,7 +394,7 @@ export function runPiiSecurityRules(
       const cardMatches: Array<{ raw: string; start: number; end: number }> = [];
 
       // 1. Payment Card Numbers (13-19 digits, optionally grouped by space or hyphen)
-      if (!disabledSet.has(PII_RULE_IDS.PAYMENT_CARD)) {
+      if (!filter.isRuleDisabled(PII_RULE_IDS.PAYMENT_CARD)) {
         const cardRegex = /(?<![A-Za-z0-9_./-])((?:\d[ -]?){12,18}\d)(?![A-Za-z0-9_./-])/g;
         let match: RegExpExecArray | null;
         while ((match = cardRegex.exec(content)) !== null) {
@@ -452,7 +444,7 @@ export function runPiiSecurityRules(
         cardMatches.some((cm) => start < cm.end && end > cm.start);
 
       // 2. Aadhaar Numbers (12 digits starting with 2-9, Verhoeff validated)
-      if (!disabledSet.has(PII_RULE_IDS.AADHAAR)) {
+      if (!filter.isRuleDisabled(PII_RULE_IDS.AADHAAR)) {
         const aadhaarRegex =
           /(?<![A-Za-z0-9_./-])([2-9]\d{3}[ -]?\d{4}[ -]?\d{4})(?![A-Za-z0-9_./-])/g;
         let match: RegExpExecArray | null;
@@ -500,7 +492,7 @@ export function runPiiSecurityRules(
       }
 
       // 3. US SSN formats (AAA-GG-SSSS or AAA GG SSSS, or 9 digits with explicit SSN context)
-      if (!disabledSet.has(PII_RULE_IDS.US_SSN)) {
+      if (!filter.isRuleDisabled(PII_RULE_IDS.US_SSN)) {
         const formattedSsnRegex =
           /(?<![A-Za-z0-9_./-])(\d{3}[ -]\d{2}[ -]\d{4})(?![A-Za-z0-9_./-])/g;
         let match: RegExpExecArray | null;

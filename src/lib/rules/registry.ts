@@ -59,6 +59,17 @@ import { runWebSocketSecurityRules } from "./websocket-security-rules";
 import { runAndroidManifestRules } from "./android-manifest-rules";
 import { runDependencyConfusionRules } from "./dependency-confusion-rules";
 import { runHelperContextSecurityRules } from "./helper-context-rules";
+import { runAnsibleServerlessRules } from "./ansible-serverless-rules";
+import { runApiCollectionHarRules } from "./api-collection-har-rules";
+import { runAzureIacRules } from "./azure-iac-rules";
+import { runCiPipelineSecurityRules } from "./ci-pipeline-rules";
+import { runClientEnvSecurityRules } from "./client-env-rules";
+import { runFrontendSecurityRules } from "./frontend-security-rules";
+import { runGraphqlSecurityRules } from "./graphql-rules";
+import { runMobileConfigRules } from "./mobile-config-rules";
+import { runNotebookSecurityRules } from "./notebook-rules";
+import { runPiiSecurityRules } from "./pii-rules";
+import { runSubmoduleSecurityRules } from "./submodule-rules";
 
 export interface RuleRunnerContext {
   repositoryId?: string;
@@ -624,6 +635,105 @@ export const REGISTERED_RULE_RUNNERS: readonly RegisteredRuleRunner[] = [
     moduleFile: "helper-context-rules.ts",
     run: (files, ctx) =>
       runHelperContextSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ansible-serverless-rules",
+    name: "Ansible Playbook & Serverless Framework Security Rules",
+    moduleFile: "ansible-serverless-rules.ts",
+    run: (files, ctx) =>
+      runAnsibleServerlessRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "api-collection-har-rules",
+    name: "API Collection & HAR Credential Rules",
+    moduleFile: "api-collection-har-rules.ts",
+    run: (files, ctx) =>
+      runApiCollectionHarRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "azure-iac-rules",
+    name: "Azure Bicep & ARM JSON IaC Security Rules",
+    moduleFile: "azure-iac-rules.ts",
+    run: (files, ctx) =>
+      runAzureIacRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "ci-pipeline-rules",
+    name: "CI Pipeline Security Rules",
+    moduleFile: "ci-pipeline-rules.ts",
+    run: (files, ctx) =>
+      runCiPipelineSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "client-env-rules",
+    name: "Client-Exposed Environment Variable Rules",
+    moduleFile: "client-env-rules.ts",
+    run: (files, ctx) =>
+      runClientEnvSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "frontend-security-rules",
+    name: "Frontend Browser Security Rules",
+    moduleFile: "frontend-security-rules.ts",
+    run: (files, ctx) =>
+      runFrontendSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "graphql-rules",
+    name: "GraphQL Security Rules",
+    moduleFile: "graphql-rules.ts",
+    run: (files, ctx) =>
+      runGraphqlSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "mobile-config-rules",
+    name: "Mobile Configuration Security Rules",
+    moduleFile: "mobile-config-rules.ts",
+    run: (files, ctx) =>
+      runMobileConfigRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "notebook-rules",
+    name: "Jupyter Notebook Secret Rules",
+    moduleFile: "notebook-rules.ts",
+    run: (files, ctx) =>
+      runNotebookSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "pii-rules",
+    name: "PII & Privacy Detection Rules",
+    moduleFile: "pii-rules.ts",
+    run: (files, ctx) =>
+      runPiiSecurityRules(files, {
+        repositoryId: ctx?.repositoryId ?? "safe-corpus",
+      }),
+  },
+  {
+    id: "submodule-rules",
+    name: "Git Submodule & Gitlink Security Rules",
+    moduleFile: "submodule-rules.ts",
+    run: (files, ctx) =>
+      runSubmoduleSecurityRules(files, {
         repositoryId: ctx?.repositoryId ?? "safe-corpus",
       }),
   },

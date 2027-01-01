@@ -81,7 +81,18 @@ export type RuleFamilyKey =
   | "websocket"
   | "androidManifest"
   | "dependencyConfusion"
-  | "helperContext";
+  | "helperContext"
+  | "ansibleServerless"
+  | "apiCollectionHar"
+  | "azureIac"
+  | "ciPipelines"
+  | "clientEnv"
+  | "frontendSecurity"
+  | "graphql"
+  | "mobileConfig"
+  | "notebook"
+  | "pii"
+  | "submodule";
 
 export interface RuleFamilySpec {
   readonly family: RuleFamilyKey;
@@ -883,6 +894,132 @@ export const RULE_FAMILY_SPECS: Record<RuleFamilyKey, RuleFamilySpec> = {
       "SEC_HELPER_SQL_INJECTION",
       "SEC_HELPER_XSS",
       "SEC_HELPER_CODE_INJECTION",
+    ],
+  },
+  ansibleServerless: {
+    family: "ansibleServerless",
+    canonicalKey: "ansibleServerless",
+    keyAliases: ["ansibleServerless", "ansible", "serverless", "ansibleServerlessRules"],
+    topLevelFlag: "ansibleServerlessRulesEnabled",
+    disableAliases: ["ansible-serverless", "ansibleServerless", "ansible", "serverless"],
+    ruleIds: [
+      "SEC_ANSIBLE_UNENCRYPTED_SECRET",
+      "SEC_ANSIBLE_MISSING_NO_LOG",
+      "SEC_ANSIBLE_DISABLED_CERT_VALIDATION",
+      "SEC_SERVERLESS_WILDCARD_IAM",
+      "SEC_SERVERLESS_ENVIRONMENT_SECRET",
+    ],
+  },
+  apiCollectionHar: {
+    family: "apiCollectionHar",
+    canonicalKey: "apiCollectionHar",
+    keyAliases: ["apiCollectionHar", "apiCollectionHarRules"],
+    topLevelFlag: "apiCollectionHarRulesEnabled",
+    disableAliases: ["apiCollectionHar", "api-collection-har", "postman", "har"],
+    ruleIds: [
+      "SEC_POSTMAN_COLLECTION_CREDENTIAL",
+      "SEC_POSTMAN_ENV_SECRET",
+      "SEC_HAR_CREDENTIAL_OR_COOKIE",
+    ],
+  },
+  azureIac: {
+    family: "azureIac",
+    canonicalKey: "azureIac",
+    keyAliases: ["azureIac", "azureIacRules"],
+    topLevelFlag: "azureIacRulesEnabled",
+    disableAliases: ["azure-iac", "azureIac", "azure_iac"],
+    ruleIds: [
+      "SEC_AZURE_STORAGE_PUBLIC_BLOB",
+      "SEC_AZURE_INSECURE_HTTP",
+      "SEC_AZURE_TLS_MIN_VERSION",
+      "SEC_AZURE_PLAINTEXT_SECRET_PARAM",
+    ],
+  },
+  ciPipelines: {
+    family: "ciPipelines",
+    canonicalKey: "ciPipelines",
+    keyAliases: ["ciPipelines", "ciPipelineRules"],
+    topLevelFlag: "ciPipelineRulesEnabled",
+    disableAliases: ["ci-pipelines", "ciPipelines", "ci-pipeline", "ciPipeline"],
+    ruleIds: [
+      "SEC_CI_PLAINTEXT_CREDENTIAL",
+      "SEC_CI_EMBEDDED_TOKEN_SCRIPT",
+      "SEC_CI_UNSAFE_PIPE_TO_SHELL",
+    ],
+  },
+  clientEnv: {
+    family: "clientEnv",
+    canonicalKey: "clientEnv",
+    keyAliases: ["clientEnv", "clientEnvRules"],
+    topLevelFlag: "clientEnvRulesEnabled",
+    disableAliases: ["client-env", "clientEnv", "clientEnvRules"],
+    ruleIds: ["SEC_CLIENT_EXPOSED_SECRET_ENV"],
+  },
+  frontendSecurity: {
+    family: "frontendSecurity",
+    canonicalKey: "frontendSecurity",
+    keyAliases: ["frontendSecurity", "frontend", "frontendSecurityRules"],
+    topLevelFlag: "frontendSecurityRulesEnabled",
+    disableAliases: ["frontend", "frontend-security", "frontendSecurity"],
+    ruleIds: [
+      "SEC_FE_WEB_STORAGE_TOKEN",
+      "SEC_FE_POSTMESSAGE_WILDCARD_ORIGIN",
+      "SEC_FE_POSTMESSAGE_MISSING_ORIGIN_CHECK",
+      "SEC_FE_TARGET_BLANK_NOOPENER",
+    ],
+  },
+  graphql: {
+    family: "graphql",
+    canonicalKey: "graphql",
+    keyAliases: ["graphql", "graphqlRules"],
+    topLevelFlag: "graphqlRulesEnabled",
+    disableAliases: ["graphql", "graphqlRules", "graphql-rules"],
+    ruleIds: ["SEC_GRAPHQL_INTROSPECTION_ENABLED", "SEC_GRAPHQL_NO_DEPTH_OR_COST_LIMIT"],
+  },
+  mobileConfig: {
+    family: "mobileConfig",
+    canonicalKey: "mobileConfig",
+    keyAliases: ["mobileConfig", "mobile", "mobileConfigRules"],
+    topLevelFlag: "mobileConfigRulesEnabled",
+    disableAliases: ["mobile-config", "mobileConfig", "mobile"],
+    ruleIds: [
+      "SEC_MOBILE_SERVICE_ACCOUNT_CREDENTIAL",
+      "SEC_MOBILE_SIGNING_OR_PRIVATE_KEY",
+      "SEC_MOBILE_PUBLIC_CLIENT_IDENTIFIER",
+      "SEC_MOBILE_IOS_ATS_ARBITRARY_LOADS",
+      "SEC_MOBILE_IOS_ATS_INSECURE_HTTP_DOMAIN",
+      "SEC_MOBILE_IOS_ATS_LOCAL_NETWORKING",
+    ],
+  },
+  notebook: {
+    family: "notebook",
+    canonicalKey: "notebook",
+    keyAliases: ["notebook", "notebooks", "notebookRules"],
+    topLevelFlag: "notebookRulesEnabled",
+    disableAliases: ["notebook", "notebooks", "ipynb"],
+    ruleIds: ["SEC_NOTEBOOK_CELL_SECRET", "SEC_NOTEBOOK_OUTPUT_SECRET"],
+  },
+  pii: {
+    family: "pii",
+    canonicalKey: "pii",
+    keyAliases: ["pii", "privacy", "piiRules"],
+    topLevelFlag: "piiRulesEnabled",
+    disableAliases: ["pii", "privacy", "piiRules", "pii-rules"],
+    ruleIds: ["SEC_PII_PAYMENT_CARD", "SEC_PII_AADHAAR", "SEC_PII_US_SSN"],
+  },
+  submodule: {
+    family: "submodule",
+    canonicalKey: "submodule",
+    keyAliases: ["submodule", "submodules", "submoduleRules"],
+    topLevelFlag: "submoduleRulesEnabled",
+    disableAliases: ["submodule", "submodules"],
+    ruleIds: [
+      "SEC_SUBMODULE_ADDED",
+      "SEC_SUBMODULE_URL_CHANGED",
+      "SEC_SUBMODULE_EMBEDDED_CREDENTIALS",
+      "SEC_SUBMODULE_NON_HTTPS_URL",
+      "SEC_SUBMODULE_UNTRUSTED_HOST",
+      "SEC_SUBMODULE_GITLINK_MODIFIED",
     ],
   },
 };

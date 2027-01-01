@@ -18,6 +18,7 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import type { Severity } from "@/lib/severity";
 import { isSupabaseAnonJwt } from "./data-platform-rules";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const CLIENT_ENV_RULE_IDS = {
   CLIENT_EXPOSED_SECRET_ENV: "SEC_CLIENT_EXPOSED_SECRET_ENV",
@@ -386,16 +387,8 @@ export function runClientEnvSecurityRules(
   fileChanges: readonly FileChange[],
   options: ClientEnvRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) {
-    return [];
-  }
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has(CLIENT_ENV_RULE_IDS.CLIENT_EXPOSED_SECRET_ENV) ||
-    disabledSet.has("clientEnv") ||
-    disabledSet.has("client-env")
-  ) {
+  const filter = createRuleDisableFilter(options, "clientEnv");
+  if (filter.familyDisabled) {
     return [];
   }
 
