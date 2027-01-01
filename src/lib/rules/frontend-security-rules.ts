@@ -3,6 +3,7 @@ import { addedLines, parseUnifiedPatch } from "@/lib/armor/diff";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 /**
  * Deterministic Frontend Browser Security Rules (#2851)
@@ -780,11 +781,11 @@ export function scanFileWithFrontendSecurityRules(
   file: FileChange,
   options: FrontendSecurityRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
+  const filter = createRuleDisableFilter(options, "frontendSecurity");
+  if (filter.familyDisabled) return [];
   if (!file.patch && !file.content) return [];
   if (!isFrontendCandidateFile(file.filename)) return [];
 
-  const disabledSet = new Set(options.disabledRules ?? []);
   const extracted = file.patch
     ? extractAddedSourceForPatch(file.patch)
     : {
@@ -801,7 +802,7 @@ export function scanFileWithFrontendSecurityRules(
   const repositoryId = options.repositoryId ?? "default-repo";
 
   return rawFindings
-    .filter((finding) => !disabledSet.has(finding.ruleId))
+    .filter((finding) => !filter.isRuleDisabled(finding.ruleId))
     .map((finding) => {
       const mappedStart = extracted.lineNumberMap[finding.lineStart - 1] ?? finding.lineStart;
       const mappedEnd = extracted.lineNumberMap[finding.lineEnd - 1] ?? finding.lineEnd;
@@ -844,16 +845,8 @@ export function runFrontendSecurityRules(
   files: readonly FileChange[],
   options: FrontendSecurityRuleOptions = {},
 ): ScanFinding[] {
-  if (options.enabled === false) return [];
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (
-    disabledSet.has("frontend") ||
-    disabledSet.has("frontend-security") ||
-    disabledSet.has("frontendSecurity")
-  ) {
-    return [];
-  }
+  const filter = createRuleDisableFilter(options, "frontendSecurity");
+  if (filter.familyDisabled) return [];
 
   const findings: ScanFinding[] = [];
   for (const file of files) {

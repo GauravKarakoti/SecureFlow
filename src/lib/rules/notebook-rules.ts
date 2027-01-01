@@ -23,6 +23,7 @@ import { maskFindingText } from "@/lib/armor/secret-masking";
 import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
+import { createRuleDisableFilter } from "./disable-resolver";
 
 export const NOTEBOOK_RULE_IDS = {
   CELL_SECRET: "SEC_NOTEBOOK_CELL_SECRET",
@@ -298,12 +299,8 @@ export function inspectNotebooks(
   fileChanges: readonly FileChange[],
   options: NotebookRuleOptions = {},
 ): NotebookScanResult {
-  if (options.enabled === false) {
-    return { findings: [], skippedNotebooks: [] };
-  }
-
-  const disabledSet = new Set(options.disabledRules ?? []);
-  if (disabledSet.has("notebook") || disabledSet.has("notebooks") || disabledSet.has("ipynb")) {
+  const filter = createRuleDisableFilter(options, "notebook");
+  if (filter.familyDisabled) {
     return { findings: [], skippedNotebooks: [] };
   }
 
@@ -366,7 +363,7 @@ export function inspectNotebooks(
         block.blockKind === "output"
           ? NOTEBOOK_RULE_IDS.OUTPUT_SECRET
           : NOTEBOOK_RULE_IDS.CELL_SECRET;
-      if (disabledSet.has(ruleId)) continue;
+      if (filter.isRuleDisabled(ruleId)) continue;
 
       const numberedLines = block.text
         .replace(/\r\n/g, "\n")
