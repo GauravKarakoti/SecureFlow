@@ -290,3 +290,52 @@ export async function fetchDirectoryHotspots(
   writeCachedHotspots(userId, repoHotspotGroups);
   return repoHotspotGroups;
 }
+
+import {
+  classifyStableHotspotTrend,
+  evaluateCohortSurvivorshipBias,
+  type CohortMetricEntry,
+  type CohortSurvivorshipEvaluation,
+  type StableHotspotTrendResult,
+} from "./cohort-ewma-guard";
+
+/**
+ * Evaluates a directory's 14d vs prior 15-30d trend with minimum-support
+ * suppression so `0 -> 1` flips do not fire noisy `+100%` alerts (#3392).
+ */
+export function computeStabilizedDirectoryTrend(
+  findingDates: readonly Date[],
+  now: Date = new Date(),
+  options?: { minSupportThreshold?: number; minDeltaPct?: number },
+): StableHotspotTrendResult {
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const cutoffRecent = now.getTime() - fourteenDaysMs;
+  const cutoffPrior = now.getTime() - thirtyDaysMs;
+
+  let recentCount = 0;
+  let priorCount = 0;
+  for (const date of findingDates) {
+    const time = date.getTime();
+    if (time >= cutoffRecent && time <= now.getTime()) {
+      recentCount++;
+    } else if (time >= cutoffPrior && time < cutoffRecent) {
+      priorCount++;
+    }
+  }
+
+  return classifyStableHotspotTrend(priorCount, recentCount, options);
+}
+
+/**
+ * Evaluates matched-cohort vs churned-repository hotspot metrics to surface
+ * survivorship bias across analytics observation windows (#3392).
+ */
+export function validateHotspotCohortDenominator(input: {
+  baselineRepos: ReadonlyArray<{ id: string } | string>;
+  currentRepos: ReadonlyArray<{ id: string } | string>;
+  metricValues: Readonly<Record<string, CohortMetricEntry>>;
+  churnWarningRatio?: number;
+}): CohortSurvivorshipEvaluation {
+  return evaluateCohortSurvivorshipBias(input);
+}
