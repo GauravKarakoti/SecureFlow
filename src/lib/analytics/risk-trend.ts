@@ -157,3 +157,31 @@ export function summarizeSeverityTrendVelocity(
     averageDailyFindings: round2(totalFindings / points.length),
   };
 }
+
+import {
+  computeEwmaRiskVelocity,
+  type EwmaVelocityCurveResult,
+} from "./cohort-ewma-guard";
+
+/**
+ * Generates UTC daily buckets paired with an EWMA smoothed velocity curve to
+ * damp weekend/sparse-bucket oscillations (#3392).
+ */
+export function summarizeSmoothedRiskTrend(
+  input: {
+    findings: readonly RiskTrendFindingInput[];
+    days?: number;
+    endDate?: Date;
+  },
+  alpha = 0.3,
+): {
+  buckets: DailyRiskTrendPoint[];
+  ewma: EwmaVelocityCurveResult;
+} {
+  const buckets = bucketRiskTrendUtc(input);
+  const ewma = computeEwmaRiskVelocity(
+    buckets.map((b) => b.opened),
+    alpha,
+  );
+  return { buckets, ewma };
+}
