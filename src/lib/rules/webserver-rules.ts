@@ -178,7 +178,8 @@ function parseNginxLines(source: string): AnalyzedLine[] {
 
   for (const item of rawLines) {
     const trimmed = item.content.trim();
-    const withoutComment = trimmed.replace(/#.*$/, "").trim();
+    const commentIdx = trimmed.indexOf("#");
+    const withoutComment = (commentIdx >= 0 ? trimmed.slice(0, commentIdx) : trimmed).trim();
     const currentBlock = stack.length > 0 ? stack.join(" > ") : "top-level";
 
     out.push({
@@ -187,12 +188,21 @@ function parseNginxLines(source: string): AnalyzedLine[] {
     });
 
     if (withoutComment) {
-      const openMatch = /^([^{};#]+?)\s*\{\s*$/.exec(withoutComment);
-      if (openMatch) {
-        stack.push(openMatch[1]!.trim());
-      } else {
-        const opens = (withoutComment.match(/\{/g) ?? []).length;
-        const closes = (withoutComment.match(/\}/g) ?? []).length;
+      const hasOpen = withoutComment.includes("{");
+      const hasClose = withoutComment.includes("}");
+      if (withoutComment.endsWith("{")) {
+        const header = withoutComment.slice(0, -1).trim();
+        if (header && !/[{};#]/.test(header)) {
+          stack.push(header);
+        }
+      } else if (hasOpen || hasClose) {
+        let opens = 0;
+        let closes = 0;
+        for (let k = 0; k < withoutComment.length; k++) {
+          const ch = withoutComment[k];
+          if (ch === "{") opens++;
+          else if (ch === "}") closes++;
+        }
         if (opens > closes) {
           stack.push(withoutComment.split("{")[0]!.trim() || "block");
         }
@@ -315,6 +325,42 @@ function findPrimaryBlockLine(lines: readonly AnalyzedLine[], server: WebServerT
       ? lines.find((l) => /^\s*(?:server|http)\s*\{/.test(l.content))
       : lines.find((l) => /^\s*<(?:VirtualHost|IfModule)\b/i.test(l.content));
   return preferred ?? lines.find((l) => !isCommentLine(l.content.trim())) ?? lines[0]!;
+}
+
+function hasNginxTlsConfig(text: string, includePort443: boolean): boolean {
+  if (/\b(?:ssl_certificate|ssl_protocols)\b/i.test(text)) {
+    return true;
+  }
+  const targetRe = includePort443 ? /(?:443|ssl)\b/i : /ssl\b/i;
+  const listenRe = /\blisten\s+/gi;
+  let match: RegExpExecArray | null;
+  while ((match = listenRe.exec(text)) !== null) {
+    const start = match.index + match[0].length;
+    const semi = text.indexOf(";", start);
+    const args = semi === -1 ? text.slice(start) : text.slice(start, semi);
+    if (targetRe.test(args)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasApacheTlsConfig(text: string): boolean {
+  if (/\b(?:SSLEngine\s+on|SSLProtocol)\b/i.test(text)) {
+    return true;
+  }
+  const vhostRe = /\b<VirtualHost\s+/gi;
+  let match: RegExpExecArray | null;
+  while ((match = vhostRe.exec(text)) !== null) {
+    const start = match.index + match[0].length;
+    const gt = text.indexOf(">", start);
+    if (gt === -1) continue;
+    const hostSpec = text.slice(start, gt);
+    if (hostSpec.endsWith(":443") && !/[*:]/.test(hostSpec.slice(0, -4))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function analyzeNginxConfig(
@@ -446,9 +492,7 @@ function analyzeNginxConfig(
   }
 
   // 5. Missing security headers on primary server/TLS config
-  const hasServerOrTlsBlock =
-    isPrimaryServerConfig ||
-    /\b(?:ssl_certificate|ssl_protocols|listen\s+[^;]*ssl)\b/i.test(fileText);
+  const hasServerOrTlsBlock = isPrimaryServerConfig || hasNginxTlsConfig(fileText, false);
   if (hasServerOrTlsBlock) {
     const hasNosniff = /add_header\s+["']?X-Content-Type-Options["']?\s+["']?nosniff/i.test(
       effectiveText,
@@ -456,10 +500,7 @@ function analyzeNginxConfig(
     const hasFrameGuard =
       /add_header\s+["']?X-Frame-Options["']?/i.test(effectiveText) ||
       /frame-ancestors/i.test(effectiveText);
-    const usesTls =
-      /\b(?:listen\s+[^;]*443|listen\s+[^;]*ssl|ssl_certificate|ssl_protocols)\b/i.test(
-        effectiveText,
-      );
+    const usesTls = hasNginxTlsConfig(effectiveText, true);
     const hasHsts = /add_header\s+["']?Strict-Transport-Security["']?/i.test(effectiveText);
 
     const missing: string[] = [];
@@ -715,9 +756,7 @@ function analyzeApacheConfig(
     const hasFrameGuard =
       /Header\s+(?:always\s+)?set\s+X-Frame-Options/i.test(effectiveText) ||
       /frame-ancestors/i.test(effectiveText);
-    const usesTls = /\b(?:SSLEngine\s+on|<VirtualHost\s+[^>*:]*:443>|SSLProtocol)\b/i.test(
-      effectiveText,
-    );
+    const usesTls = hasApacheTlsConfig(effectiveText);
     const hasHsts = /Header\s+(?:always\s+)?set\s+Strict-Transport-Security/i.test(effectiveText);
 
     const missing: string[] = [];

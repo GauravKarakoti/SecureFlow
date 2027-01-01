@@ -61,8 +61,28 @@ const NON_SECRET_VAR_RE =
 const TEMPLATE_OR_ENV_REF_RE =
   /^\$\{[^}]+\}$|^\$ENV\{[^}]+\}$|^\$[A-Z_][A-Z0-9_]*$|^\$[A-Za-z0-9_.-]+\$$|<[^>\r\n]+>/;
 
-const ENV_FILE_PATH_LIKE_RE =
-  /^(?:\$\{[^}]+\}|\$PROJECT_DIR\$|\.{0,2}\/|\/|[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.*-]*\.env(?:\.[A-Za-z0-9_-]+)?$/i;
+const ENV_VAR_PREFIX_RE = /^(?:\$\{[^}]+\}|\$PROJECT_DIR\$)/;
+const ENV_DIR_SEGMENT_RE = /^(?:\.{0,2}\/|\/|[A-Za-z0-9_.-]+\/)/;
+const ENV_BASENAME_RE = /^[A-Za-z0-9_.*-]*\.env(?:\.[A-Za-z0-9_-]+)?$/i;
+const ENV_SUFFIX_RE = /\.env(?:\.[A-Za-z0-9_-]+)?$/i;
+
+function isEnvFilePathLike(value: string): boolean {
+  if (!ENV_SUFFIX_RE.test(value)) {
+    return false;
+  }
+  let rest = value;
+  while (rest.length > 0) {
+    if (!rest.includes("/") && ENV_BASENAME_RE.test(rest)) {
+      return true;
+    }
+    const prefixMatch = ENV_VAR_PREFIX_RE.exec(rest) ?? ENV_DIR_SEGMENT_RE.exec(rest);
+    if (!prefixMatch || prefixMatch[0].length === 0) {
+      return false;
+    }
+    rest = rest.slice(prefixMatch[0].length);
+  }
+  return false;
+}
 
 const EXTRA_TOKEN_PATTERNS: readonly { name: string; re: RegExp }[] = [
   { name: "Stripe Key", re: /\b(?:sk|rk)_(?:test|live)_[A-Za-z0-9]{12,}\b/ },
@@ -401,7 +421,7 @@ function scanVscodeLaunchJson(
         ? [cfg.envFile]
         : [];
     for (const ef of envFiles) {
-      if (typeof ef === "string" && ENV_FILE_PATH_LIKE_RE.test(ef.trim())) continue;
+      if (typeof ef === "string" && isEnvFilePathLike(ef.trim())) continue;
       const hit = evaluateKeyValueSecret(
         "envFile",
         ef,
@@ -452,7 +472,7 @@ function scanVscodeSettingsJson(
     const lowerKey = settingKey.toLowerCase();
 
     if (lowerKey.endsWith("envfile")) {
-      if (typeof settingVal === "string" && !ENV_FILE_PATH_LIKE_RE.test(settingVal.trim())) {
+      if (typeof settingVal === "string" && !isEnvFilePathLike(settingVal.trim())) {
         const hit = evaluateKeyValueSecret(
           settingKey,
           settingVal,
@@ -600,7 +620,7 @@ function scanIdeaRunConfigXml(
         const tokens = splitCommandArgs(optVal);
         candidates.push(...inspectArgsTokens(tokens, configName, rawText, customPlaceholders));
       } else if (/envfile/i.test(optName)) {
-        if (!ENV_FILE_PATH_LIKE_RE.test(optVal.trim())) {
+        if (!isEnvFilePathLike(optVal.trim())) {
           const hit = evaluateKeyValueSecret(
             optName,
             optVal,

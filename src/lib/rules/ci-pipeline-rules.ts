@@ -25,6 +25,7 @@ import type { FileChange, ScanFinding } from "@/lib/armor/scanner";
 import { detectFileLanguage } from "@/lib/scanner/language-detector";
 import type { Severity } from "@/lib/severity";
 import { createRuleDisableFilter } from "./disable-resolver";
+import { stripQuotedLiterals } from "./rule-contracts";
 
 export type CiPipelineSystem = "jenkins" | "circleci" | "azure-pipelines" | "travis";
 
@@ -519,9 +520,7 @@ function inspectJenkinsLines(
       }
 
       // Count non-string braces roughly
-      const scrubbedForBraces = trimmed
-        .replace(/'(?:\\.|[^'\\])*'/g, "")
-        .replace(/"(?:\\.|[^"\\])*"/g, "");
+      const scrubbedForBraces = stripQuotedLiterals(trimmed, { quotes: ["'", '"'] });
 
       for (const ch of scrubbedForBraces) {
         if (ch === "{") {

@@ -34,3 +34,51 @@ export function getFindingLocationKey(finding: ScanFinding): string {
   const line = finding.lineStart ?? legacy.line ?? legacy.lineNumber ?? 0;
   return `${file}:${line}`;
 }
+
+/**
+ * Replaces single-line quoted literals (and optional `//` comments outside quotes)
+ * in linear time without backtracking regexes so brace/paren counters stay O(N).
+ */
+export function stripQuotedLiterals(
+  line: string,
+  options: {
+    quotes?: readonly string[];
+    preserveEmptyQuotes?: boolean;
+    stripLineComments?: boolean;
+  } = {},
+): string {
+  const quoteSet = new Set(options.quotes ?? ["'", '"']);
+  const preserve = options.preserveEmptyQuotes ?? false;
+  const stripComments = options.stripLineComments ?? false;
+
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (stripComments && ch === "/" && line[i + 1] === "/") {
+      break;
+    }
+    if (quoteSet.has(ch)) {
+      let j = i + 1;
+      let closed = false;
+      while (j < line.length) {
+        const cur = line[j]!;
+        if (cur === "\\") {
+          j += 2;
+          continue;
+        }
+        if (cur === ch) {
+          closed = true;
+          break;
+        }
+        j++;
+      }
+      if (closed) {
+        out += preserve ? `${ch}${ch}` : "";
+        i = j;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
